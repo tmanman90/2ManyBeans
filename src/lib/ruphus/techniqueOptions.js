@@ -63,7 +63,7 @@ const TECHNIQUE_NAMES = Object.freeze({
   'kasuya-46-v1': 'Tetsu Kasuya 4:6',
   'heart-continuous-v1': 'Heart Continuous Pour',
   'mameya-three-pour-observed-v1': 'Koffee Mameya Three-Pour',
-  'leaves-center-pour-observed-v1': 'Leaves Coffee Center Pour',
+  'leaves-two-kettle-v1': 'Leaves Coffee Two-Kettle',
 });
 
 // These are deliberately descriptive app-facing differences, assembled only
@@ -91,10 +91,10 @@ const DIFFERENCES = Object.freeze({
     'Spout held low with a thin stream, no stir or swirl, and the dripper is lifted off at about 1:30 before it finishes draining.',
     'Water at 90C, the house temperature.',
   ],
-  'leaves-center-pour-observed-v1': [
-    'Observed at Leaves Coffee Roasters, Tokyo (2026-11-28), not a published recipe: 12g to 180g, a 50g bloom, three short pulses to 90g, then two steady pours to 135g and 180g by about 1:10. Grams are estimated from pour lengths.',
-    'The spout stays still over the center with a thin stream: no circles, no stir, no swirl. The dripper comes off at about 1:35, before it finishes draining.',
-    'Brewed there on a fluted cone, run here on the V60 02. Kettle temperature was not visible; two kettles sat on the bar and Leaves lists 95C and 78C for its competition brew, so the app uses one kettle at the bean\'s usual temperature.',
+  'leaves-two-kettle-v1': [
+    'Leaves Coffee Roasters\' own routine (Japan Brewers Cup 2025): 35g and 65g from a 95C kettle at 0:00 and 0:25, then the last 80g from a 78C kettle at 0:45; the drip is stopped at 1:30. Leaves uses 13g; the app uses 12g to the same 180g.',
+    'Small circles near the center in every pour, spout low, no stir or swirl (seen on Tal\'s videos from the Leaves bar).',
+    'Needs two kettles. Brewed there on an Origami Pinn dripper, run here on the V60 02.',
   ],
 });
 

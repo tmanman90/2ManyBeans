@@ -103,7 +103,9 @@ export function selectV60Technique(intent = {}, configuration = {}, evidence = n
 export function v60TechniqueGrindBaselineMicrons(techniqueOrId) {
   const id = typeof techniqueOrId === 'string' ? techniqueOrId : techniqueOrId?.id;
   return id === 'hoffmann-large-batch' ? 760
-    : id === 'kasuya-coarse-pulses' || id === 'mameya-three-pour' || id === 'leaves-center-pour' ? 850
+    : id === 'kasuya-coarse-pulses' || id === 'mameya-three-pour' ? 850
+      // Top of Leaves' published 500-800 micron range: the V60 drains slower than the Pinn.
+      : id === 'leaves-two-kettle' ? 800
       : id === 'rao-two-stage' ? 610
         : id === 'gentle-main-pour' ? 720 : 660;
 }
@@ -179,32 +181,29 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
       [pullAt, third, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even though coffee is still on the bed. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
     ];
   }
-  if (technique.id === 'leaves-center-pour') {
-    // Two brews filmed at the Leaves bar (2026-11-28): a bloom, three short
-    // pulses, then two steady pours, all from a still spout over the center,
-    // and the dripper pulled about 25 s after the last pour. Grams split the
-    // water by pour length at the steady ~6 g/s stream. A bigger dose keeps
-    // that order and stretches the clock only as far as its longer pours need.
+  if (technique.id === 'leaves-two-kettle') {
+    // Leaves' routine: 35g and 65g from the 95C kettle at 0:00 and 0:25, the
+    // last 80g from the 78C kettle at 0:45, drip stopped at 1:30. Grams scale
+    // with the water; pour lengths follow the ~6 g/s stream on the bar videos,
+    // and a bigger dose pushes a pour later only when the one before it needs
+    // the time.
+    const [bloomTarget, secondTarget, lastTarget] = source.pourTargets;
     const flow = source.flowGramsPerSecond;
-    const sourceWater = source.doseGrams * source.ratio;
-    const [bloom, pulsed, third] = source.pourTargets.slice(0, 3).map((target) => round((water * target.grams) / sourceWater));
-    const pourSeconds = (grams) => Math.max(2, round(grams / flow));
+    const pourSeconds = (grams) => Math.max(3, round(grams / flow));
+    const bloom = round((water * bloomTarget.grams) / lastTarget.grams);
+    const second = round((water * secondTarget.grams) / lastTarget.grams);
     const bloomSeconds = pourSeconds(bloom);
-    const pulseSeconds = pourSeconds((pulsed - bloom) / 3);
-    const pulseEvery = pulseSeconds + source.pulseGapSeconds;
-    const pulseStart = Math.max(source.pourTargets[1].seconds, bloomSeconds + 6);
-    const pulsesEnd = pulseStart + 2 * pulseEvery + pulseSeconds;
-    const thirdSeconds = pourSeconds(third - pulsed);
-    const thirdStart = Math.max(source.pourTargets[2].seconds, pulsesEnd + 6);
-    const lastSeconds = pourSeconds(water - third);
-    const lastStart = Math.max(source.pourTargets[3].seconds, thirdStart + thirdSeconds + 5);
-    const pullAt = Math.ceil(Math.max(source.guideSeconds - 5, lastStart + lastSeconds + source.pullAfterLastPourSeconds) / 5) * 5;
+    const secondStart = Math.max(secondTarget.seconds, bloomSeconds + 8);
+    const secondSeconds = pourSeconds(second - bloom);
+    const lastStart = Math.max(lastTarget.seconds, secondStart + secondSeconds + 3);
+    const lastSeconds = pourSeconds(water - second);
+    const pullAt = Math.max(source.guideSeconds - 5, Math.ceil((lastStart + lastSeconds + 25) / 5) * 5);
+    const circles = 'small circles near the center, about 2 to 3 cm across and a little faster than one a second';
     return [
-      [0, bloom, `Bloom with ${bloom}g over about ${bloomSeconds} seconds. Park the spout over the center of the bed, about level with the dripper rim, and let a thin, steady stream fall straight down (about ${flow}g per second). Keep the kettle still: no circles. Do not stir or swirl.`, 'Bloom'],
-      [pulseStart, pulsed, `Pour three short pulses in the center to ${pulsed}g total: tilt the kettle for about ${pulseSeconds} seconds, tip it back, wait about ${source.pulseGapSeconds} seconds, and repeat. Finish them by ${timeLabel(pulsesEnd)}.`, 'Center pulses'],
-      [thirdStart, third, `Pour steadily in the center to ${third}g total over about ${thirdSeconds} seconds. Same still spout and thin stream, no circles.`, 'Third pour'],
-      [lastStart, water, `Pour the rest in the center to ${water}g total over about ${lastSeconds} seconds, then leave it alone.`, 'Last pour'],
-      [pullAt, water, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even if it is still dripping. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
+      [0, bloom, `Bloom with ${bloom}g from the ${source.temperatureC}°C kettle over about ${bloomSeconds} seconds. Keep the spout low, just above the dripper rim, with a thin stream, and pour ${circles}. Do not stir or swirl.`, 'Bloom'],
+      [secondStart, second, `Pour to ${second}g total from the ${source.temperatureC}°C kettle over about ${secondSeconds} seconds, in the same ${circles}.`, 'Second pour'],
+      [lastStart, water, `Switch to the ${source.secondKettleC}°C kettle. Pour the rest to ${water}g total over about ${lastSeconds} seconds in the same small circles, then leave it alone.`, 'Last pour (cool kettle)'],
+      [pullAt, water, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even if it is still dripping (Leaves stops at about ${round((water * source.beverageGrams) / lastTarget.grams)}g in the server). This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
     ];
   }
   if (technique.id === 'rao-two-stage') return [
@@ -262,7 +261,7 @@ function reasonForTechnique(technique, config) {
     case 'CENTER_SPIRAL_PULSE_PROFILE': return 'This coffee suits small, controlled spiral pulses that balance clarity and sweetness.';
     case 'FULLER_CONTROLLED_PULSE_PROFILE': return 'This coffee benefits from controlled pulses that support body while keeping the pour repeatable.';
     case 'LIGHT_WASHED_MAMEYA_PROFILE': return 'A delicate light washed coffee like this is what Koffee Mameya brews on the V60: three gentle spiral pours with no stirring, and the dripper comes off early for a clean, light cup.';
-    case 'LEAVES_CENTER_POUR_PROFILE': return 'Leaves Coffee style: a still center pour with no circles or stirring, short pulses after the bloom, and the dripper comes off early for a clean cup.';
+    case 'LEAVES_TWO_KETTLE_PROFILE': return 'Leaves Coffee style: two pours from a 95°C kettle, the last pour from a cooler 78°C kettle, small circles with no stirring, and the dripper comes off at 1:30 for a clean, sweet cup.';
     case 'MAMEYA_EARLY_PULL_PROFILE': return 'Koffee Mameya style: three gentle spiral pours with no stirring, and the dripper comes off early for a clean, light cup.';
     case 'LOW_ENERGY_GENTLE_PROFILE': return 'This coffee suits a calm continuous pour that keeps the slurry stable and extraction even.';
     default: return 'This coffee suits a balanced small-dose pulse pattern for clarity, sweetness, and repeatability.';
@@ -278,7 +277,7 @@ const EXPLICIT_REASON_CODES = Object.freeze({
   'kasuya-coarse-pulses': 'COARSE_PULSE_SOLUBILITY_PROFILE',
   'gentle-main-pour': 'LOW_ENERGY_GENTLE_PROFILE',
   'mameya-three-pour': 'MAMEYA_EARLY_PULL_PROFILE',
-  'leaves-center-pour': 'LEAVES_CENTER_POUR_PROFILE',
+  'leaves-two-kettle': 'LEAVES_TWO_KETTLE_PROFILE',
 });
 
 function buildRecipe(intent, config, technique, { fallback = false, preserveIntentOverrides = false } = {}) {
@@ -305,6 +304,8 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const prepSteps = [
     { action: 'Rinse and preheat the V60 02 filter and server; discard rinse water.', phase: 'prep' },
     { action: `Add ${config.dose}g coffee, settle, and level the bed.`, phase: 'prep' },
+    // Two-kettle methods (Leaves): the last pour comes from a cooler kettle.
+    ...(source.secondKettleC ? [{ action: `Heat a second kettle to ${source.secondKettleC}°C for the last pour.`, phase: 'prep' }] : []),
   ];
   const steps = shape.map(([timeSeconds, waterTotal, action, name]) => ({ timeSeconds, time: timeLabel(timeSeconds), waterTotal, action, name, phase: 'brew' }));
   const sourceIds = technique.sourceRecipe ? [technique.sourceRecipe.id] : technique.structuredSource ? [technique.structuredSource.id, ...technique.sourceIds] : technique.sourceIds;
@@ -356,7 +357,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     : technique.structuredSource
       ? 'Keeps the roaster’s available guidance inside a complete, tested V60 02 method.'
       : sourceSupportsV60
-        ? `${source.evidenceType === 'observed' ? 'Observed method' : 'Published method'}: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.${temperatureAssumed && !temperatureAdapted ? ` Kettle temperature was not recorded, so the app uses ${temperature}°C.` : ''}${brewerAdapted ? ` Brewed there on a ${source.observedBrewer}; the app runs it on the V60 02.` : ''}`
+        ? `${source.evidenceType === 'observed' ? 'Observed method' : 'Published method'}: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.${temperatureAssumed && !temperatureAdapted ? ` Kettle temperature was not recorded, so the app uses ${temperature}°C.` : ''}${brewerAdapted ? ` Brewed there on ${source.observedBrewer}; the app runs it on the V60 02.` : ''}`
         : `Adapted from ${source.author}’s V60 01 guide for V60 02 and ${config.dose}g.`;
   const lineage = {
     method: 'v60', mode: 'hot', configurationKey: V60_CONFIGURATION_KEY, technique: technique.id, structuredSource: Boolean(technique.sourceRecipe),

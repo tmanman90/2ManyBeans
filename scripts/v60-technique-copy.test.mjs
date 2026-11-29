@@ -36,11 +36,10 @@ for (const recipe of [oneCup, large, rao, heart, heartScaled, adapted, kasuya]) 
 }
 // Pour path is its own lever: every hot V60 pour names circles or a spiral,
 // except Heart's published slow center pour (2026-11-27, after Tal saw
-// Mameya spiral every pour and found the app's pours center-only) and the
-// Leaves center pour, whose spout tip was visible and still on video
-// (2026-11-28; scripts/v60-leaves-technique.test.mjs pins its center copy).
+// Mameya spiral every pour and found the app's pours center-only; 2026-11-29,
+// Leaves too, after the app called its circling pours center-only).
 const pathRecipes = [rao, adapted];
-for (const technique of ['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'mameya-three-pour']) {
+for (const technique of ['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'mameya-three-pour', 'leaves-two-kettle']) {
   for (const dose of [12, 15, 20, 30]) pathRecipes.push(generateV60RecipeForTechnique(technique, {}, { dose }));
 }
 for (const recipe of pathRecipes) {
