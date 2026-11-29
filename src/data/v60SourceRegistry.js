@@ -3,11 +3,11 @@
 // record when a source recipe is scaled or bounded for the app.
 export const V60_SOURCE_REGISTRY_VERSION = 'v60-hot-sources-v4';
 export const V60_RULES = Object.freeze({
-  'v60-adaptation-bounded-v1': { allowedFields: ['brewer', 'dose', 'ratio', 'temperature', 'grind', 'geometry', 'cadence', 'agitation', 'water', 'bloom', 'guide'], bounds: { dose: [12, 30], ratio: [15, 18.5] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'kurasu-controlled-pulses-v1', 'mameya-three-pour-observed-v1', 'leaves-center-pour-observed-v1'] },
+  'v60-adaptation-bounded-v1': { allowedFields: ['brewer', 'dose', 'ratio', 'temperature', 'grind', 'geometry', 'cadence', 'agitation', 'water', 'bloom', 'guide'], bounds: { dose: [12, 30], ratio: [15, 18.5] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'kurasu-controlled-pulses-v1', 'mameya-three-pour-observed-v1', 'leaves-two-kettle-v1'] },
   // Separate app-authored envelope for an explicit ratio preview experiment;
   // normal technique generation remains bounded by the rule above.
-  'v60-explicit-ratio-adaptation-v1': { allowedFields: ['ratio', 'water', 'bloom'], bounds: { ratio: [10, 25] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'kurasu-controlled-pulses-v1', 'mameya-three-pour-observed-v1', 'leaves-center-pour-observed-v1'] },
-  'v60-dose-scaling-v1': { allowedFields: ['dose', 'water', 'bloom', 'cadence', 'guide'], bounds: { dose: [12, 30] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'mameya-three-pour-observed-v1', 'leaves-center-pour-observed-v1'] },
+  'v60-explicit-ratio-adaptation-v1': { allowedFields: ['ratio', 'water', 'bloom'], bounds: { ratio: [10, 25] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'kurasu-controlled-pulses-v1', 'mameya-three-pour-observed-v1', 'leaves-two-kettle-v1'] },
+  'v60-dose-scaling-v1': { allowedFields: ['dose', 'water', 'bloom', 'cadence', 'guide'], bounds: { dose: [12, 30] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'mameya-three-pour-observed-v1', 'leaves-two-kettle-v1'] },
   'user-configuration': { allowedFields: ['dose', 'grinder'] },
 });
 
@@ -76,25 +76,27 @@ export const V60_SOURCES = Object.freeze([
     geometry: 'spout below the dripper rim, thin stream about 6 g/s; pour 1 holds the center 2-3 s then small circles about once a second, pour 2 small circles throughout, pour 3 circles for about 5 s then holds still in the center; circles about 3 cm across', agitation: 'no stir and no swirl; the dripper is lifted off before it finishes draining', executableCadence: true,
   },
   {
-    // Observed in person, not a published recipe: Tal filmed two brews at the
-    // Leaves Coffee Roasters bar (Tokyo) on 2026-11-28. Pour order and timing
-    // come from the videos; 12g/180g comes from Leaves' published competition
-    // brew (Acaia page). The scale and kettle displays were not visible, so the
-    // pour grams assume the steady ~6 g/s stream seen in every pour, and the
-    // temperature is the app's (assumedFields). Notes:
+    // Leaves Coffee Roasters' own two-kettle routine (Yasuo Ishii, Japan
+    // Brewers Cup 2025), with every pour, gram and temperature shown on screen
+    // in Acaia's routine video. Pour path from Tal's two videos at the Leaves
+    // bar (2026-11-28): small circles in every pour. Notes:
     // docs/data/leaves-pour-over-observation-2026-11-28.md.
-    id: 'leaves-center-pour-observed-v1', author: 'Leaves Coffee Roasters, Tokyo',
-    canonicalUrl: 'https://acaia.co/pages/competition-yasuo-ishii', publication: 'bar pour over (observed in person 2026-11-28)',
-    evidenceType: 'observed', observedAt: '2026-11-28', status: 'original',
-    // Leaves brews on a fluted black cone (its competition brew lists an
-    // Origami Pinn); the app runs the method on the V60 02.
-    brewer: 'V60 02', observedBrewer: 'fluted black cone (Origami-style)', brewerAdapted: true,
-    doseGrams: 12, ratio: 15, temperatureC: 95, assumedFields: ['temperature'],
-    grind: 'medium-coarse start point (not visible; same as the other 1:30 early-pull method)',
-    guideSeconds: 100, guideRangeSeconds: [95, 105], earlyPull: true,
-    pourTargets: [{ seconds: 0, grams: 50 }, { seconds: 15, grams: 90 }, { seconds: 45, grams: 135 }, { seconds: 60, grams: 180 }],
-    flowGramsPerSecond: 6, pulseGapSeconds: 6, pullAfterLastPourSeconds: 25,
-    geometry: 'spout parked over the center at about the dripper rim, thin steady stream about 6 g/s, kettle tilted to pour and tipped back to stop; no circles in any pour: a bloom, three short pulses, then two steady pours', agitation: 'no stir and no swirl; the dripper is lifted off before it finishes draining', executableCadence: true,
+    id: 'leaves-two-kettle-v1', author: 'Leaves Coffee Roasters (Yasuo Ishii), Tokyo',
+    canonicalUrl: 'https://www.youtube.com/watch?v=u7h58iudp-0', publication: '2025 Japan Brewers Cup routine (Acaia video), pour path observed at the bar 2026-11-28',
+    evidenceType: 'primary', status: 'original',
+    // Leaves brews on the Origami Pinn dripper (co-developed with Leaves); the
+    // app runs the method on the V60 02.
+    brewer: 'V60 02', observedBrewer: 'an Origami Pinn dripper', brewerAdapted: true,
+    // 13g to 180g on stage (1:13.8). The app's V60 ratio floor is 1:15, so it
+    // brews 12g to the same 180g, Leaves' everyday Pinn ratio.
+    doseGrams: 13, ratio: 180 / 13,
+    // Two kettles: 95C for the first two pours, 78C for the last.
+    temperatureC: 95, fixedTemperature: true, secondKettleC: 78,
+    grind: 'medium (Leaves lists 500-800 microns; the app starts at 800 because the V60 drains slower than the Pinn)',
+    guideSeconds: 90, guideRangeSeconds: [85, 95], earlyPull: true, beverageGrams: 125,
+    pourTargets: [{ seconds: 0, grams: 35 }, { seconds: 25, grams: 100 }, { seconds: 45, grams: 180 }],
+    flowGramsPerSecond: 6,
+    geometry: 'spout low, just above the dripper rim, thin stream; small circles about 2-3 cm across, a little faster than one a second, in every pour (measured on the bar videos)', agitation: 'no stir and no swirl; the drip is stopped at 125g in the server (about 1:30), before the bed finishes draining', executableCadence: true,
   },
 ]);
 
@@ -108,9 +110,9 @@ export const V60_TECHNIQUES = Object.freeze({
   // Picked automatically for light washed Alo-like beans (isMameyaV60Family in
   // src/lib/v60Adapter.js) and on request for any bean.
   mameya: { id: 'mameya-three-pour', sourceIds: ['mameya-three-pour-observed-v1'], label: 'three gentle spiral pours with an early pull' },
-  // On request only: the beans Leaves brewed are unknown, so no bean family
+  // On request only: Leaves brews many coffees this way, so no bean family
   // picks it automatically.
-  leaves: { id: 'leaves-center-pour', sourceIds: ['leaves-center-pour-observed-v1'], label: 'still center pulses with an early pull' },
+  leaves: { id: 'leaves-two-kettle', sourceIds: ['leaves-two-kettle-v1'], label: 'two-kettle circles with an early pull' },
 });
 
 export function sourceById(id) { return V60_SOURCES.find((source) => source.id === id) || null; }
