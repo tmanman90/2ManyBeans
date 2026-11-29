@@ -63,6 +63,7 @@ const TECHNIQUE_NAMES = Object.freeze({
   'kasuya-46-v1': 'Tetsu Kasuya 4:6',
   'heart-continuous-v1': 'Heart Continuous Pour',
   'mameya-three-pour-observed-v1': 'Koffee Mameya Three-Pour',
+  'leaves-center-pour-observed-v1': 'Leaves Coffee Center Pour',
 });
 
 // These are deliberately descriptive app-facing differences, assembled only
@@ -89,6 +90,11 @@ const DIFFERENCES = Object.freeze({
     'Observed at Koffee Mameya, Tokyo (2026-11-27), not a published recipe: three equal pours of small circles every 30 seconds, 12g to 180g, done at 1:30 (20g: 100g pours, done at 1:35, per the staff); the last pour is one spiral then the center.',
     'Spout held low with a thin stream, no stir or swirl, and the dripper is lifted off at about 1:30 before it finishes draining.',
     'Water at 90C, the house temperature.',
+  ],
+  'leaves-center-pour-observed-v1': [
+    'Observed at Leaves Coffee Roasters, Tokyo (2026-11-28), not a published recipe: 12g to 180g, a 50g bloom, three short pulses to 90g, then two steady pours to 135g and 180g by about 1:10. Grams are estimated from pour lengths.',
+    'The spout stays still over the center with a thin stream: no circles, no stir, no swirl. The dripper comes off at about 1:35, before it finishes draining.',
+    'Brewed there on a fluted cone, run here on the V60 02. Kettle temperature was not visible; two kettles sat on the bar and Leaves lists 95C and 78C for its competition brew, so the app uses one kettle at the bean\'s usual temperature.',
   ],
 });
 

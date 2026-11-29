@@ -103,7 +103,7 @@ export function selectV60Technique(intent = {}, configuration = {}, evidence = n
 export function v60TechniqueGrindBaselineMicrons(techniqueOrId) {
   const id = typeof techniqueOrId === 'string' ? techniqueOrId : techniqueOrId?.id;
   return id === 'hoffmann-large-batch' ? 760
-    : id === 'kasuya-coarse-pulses' || id === 'mameya-three-pour' ? 850
+    : id === 'kasuya-coarse-pulses' || id === 'mameya-three-pour' || id === 'leaves-center-pour' ? 850
       : id === 'rao-two-stage' ? 610
         : id === 'gentle-main-pour' ? 720 : 660;
 }
@@ -179,6 +179,34 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
       [pullAt, third, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even though coffee is still on the bed. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
     ];
   }
+  if (technique.id === 'leaves-center-pour') {
+    // Two brews filmed at the Leaves bar (2026-11-28): a bloom, three short
+    // pulses, then two steady pours, all from a still spout over the center,
+    // and the dripper pulled about 25 s after the last pour. Grams split the
+    // water by pour length at the steady ~6 g/s stream. A bigger dose keeps
+    // that order and stretches the clock only as far as its longer pours need.
+    const flow = source.flowGramsPerSecond;
+    const sourceWater = source.doseGrams * source.ratio;
+    const [bloom, pulsed, third] = source.pourTargets.slice(0, 3).map((target) => round((water * target.grams) / sourceWater));
+    const pourSeconds = (grams) => Math.max(2, round(grams / flow));
+    const bloomSeconds = pourSeconds(bloom);
+    const pulseSeconds = pourSeconds((pulsed - bloom) / 3);
+    const pulseEvery = pulseSeconds + source.pulseGapSeconds;
+    const pulseStart = Math.max(source.pourTargets[1].seconds, bloomSeconds + 6);
+    const pulsesEnd = pulseStart + 2 * pulseEvery + pulseSeconds;
+    const thirdSeconds = pourSeconds(third - pulsed);
+    const thirdStart = Math.max(source.pourTargets[2].seconds, pulsesEnd + 6);
+    const lastSeconds = pourSeconds(water - third);
+    const lastStart = Math.max(source.pourTargets[3].seconds, thirdStart + thirdSeconds + 5);
+    const pullAt = Math.ceil(Math.max(source.guideSeconds - 5, lastStart + lastSeconds + source.pullAfterLastPourSeconds) / 5) * 5;
+    return [
+      [0, bloom, `Bloom with ${bloom}g over about ${bloomSeconds} seconds. Park the spout over the center of the bed, about level with the dripper rim, and let a thin, steady stream fall straight down (about ${flow}g per second). Keep the kettle still: no circles. Do not stir or swirl.`, 'Bloom'],
+      [pulseStart, pulsed, `Pour three short pulses in the center to ${pulsed}g total: tilt the kettle for about ${pulseSeconds} seconds, tip it back, wait about ${source.pulseGapSeconds} seconds, and repeat. Finish them by ${timeLabel(pulsesEnd)}.`, 'Center pulses'],
+      [thirdStart, third, `Pour steadily in the center to ${third}g total over about ${thirdSeconds} seconds. Same still spout and thin stream, no circles.`, 'Third pour'],
+      [lastStart, water, `Pour the rest in the center to ${water}g total over about ${lastSeconds} seconds, then leave it alone.`, 'Last pour'],
+      [pullAt, water, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even if it is still dripping. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
+    ];
+  }
   if (technique.id === 'rao-two-stage') return [
     [0, source.bloomGrams || bloom, `Bloom with ${source.bloomGrams || bloom}g and immediately spin the brewer firmly to wet the entire bed.`, 'Bloom & spin'],
     [40, round(water * (200 / 330)), `Pour low and steadily in a center-to-outward spiral to ${round(water * (200 / 330))}g, then give one very gentle spin. Wait until the slurry is about 70% drained.`, 'First pour'],
@@ -234,6 +262,7 @@ function reasonForTechnique(technique, config) {
     case 'CENTER_SPIRAL_PULSE_PROFILE': return 'This coffee suits small, controlled spiral pulses that balance clarity and sweetness.';
     case 'FULLER_CONTROLLED_PULSE_PROFILE': return 'This coffee benefits from controlled pulses that support body while keeping the pour repeatable.';
     case 'LIGHT_WASHED_MAMEYA_PROFILE': return 'A delicate light washed coffee like this is what Koffee Mameya brews on the V60: three gentle spiral pours with no stirring, and the dripper comes off early for a clean, light cup.';
+    case 'LEAVES_CENTER_POUR_PROFILE': return 'Leaves Coffee style: a still center pour with no circles or stirring, short pulses after the bloom, and the dripper comes off early for a clean cup.';
     case 'MAMEYA_EARLY_PULL_PROFILE': return 'Koffee Mameya style: three gentle spiral pours with no stirring, and the dripper comes off early for a clean, light cup.';
     case 'LOW_ENERGY_GENTLE_PROFILE': return 'This coffee suits a calm continuous pour that keeps the slurry stable and extraction even.';
     default: return 'This coffee suits a balanced small-dose pulse pattern for clarity, sweetness, and repeatability.';
@@ -249,6 +278,7 @@ const EXPLICIT_REASON_CODES = Object.freeze({
   'kasuya-coarse-pulses': 'COARSE_PULSE_SOLUBILITY_PROFILE',
   'gentle-main-pour': 'LOW_ENERGY_GENTLE_PROFILE',
   'mameya-three-pour': 'MAMEYA_EARLY_PULL_PROFILE',
+  'leaves-center-pour': 'LEAVES_CENTER_POUR_PROFILE',
 });
 
 function buildRecipe(intent, config, technique, { fallback = false, preserveIntentOverrides = false } = {}) {
@@ -288,6 +318,8 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   // An observed source can lack a value the app still needs (Mameya's kettle
   // temperature was not visible). That value is an app rule, never the source's.
   const temperatureAssumed = (source.assumedFields || []).includes('temperature');
+  // An observed method can come from another dripper (Leaves: a fluted cone).
+  const brewerAdapted = source.brewerAdapted === true;
   const ratioAdapted = Number.isFinite(source.ratio) && ratio !== source.ratio;
   const grindOverride = preserveIntentOverrides
     ? (config.grindSize || intentValue(intent, 'grindSize', null) || intentValue(intent, 'reviewedGrindSize', null) || intentValue(intent, 'grindOverride', null))
@@ -316,7 +348,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   ];
   const scalingFields = scaled ? ['dose', 'water', 'bloom', 'cadence', 'guide'] : [];
   const cadenceFields = !sourceCadenceExact ? ['cadence'] : [];
-  const status = !sourceSupportsV60 || adaptedTechnique || ratioAdapted || grindAdapted || temperatureAssumed || (exactSourceDose && (!sourceCadenceExact || temperatureAdapted || guideAdapted))
+  const status = !sourceSupportsV60 || adaptedTechnique || ratioAdapted || grindAdapted || temperatureAssumed || brewerAdapted || (exactSourceDose && (!sourceCadenceExact || temperatureAdapted || guideAdapted))
     ? 'adapted'
     : exactSourceDose ? 'original' : 'scaled';
   const adaptation = technique.sourceRecipe
@@ -324,13 +356,13 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     : technique.structuredSource
       ? 'Keeps the roaster’s available guidance inside a complete, tested V60 02 method.'
       : sourceSupportsV60
-        ? `${source.evidenceType === 'observed' ? 'Observed method' : 'Published method'}: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.${temperatureAssumed && !temperatureAdapted ? ` Kettle temperature was not recorded, so the app uses ${temperature}°C.` : ''}`
+        ? `${source.evidenceType === 'observed' ? 'Observed method' : 'Published method'}: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.${temperatureAssumed && !temperatureAdapted ? ` Kettle temperature was not recorded, so the app uses ${temperature}°C.` : ''}${brewerAdapted ? ` Brewed there on a ${source.observedBrewer}; the app runs it on the V60 02.` : ''}`
         : `Adapted from ${source.author}’s V60 01 guide for V60 02 and ${config.dose}g.`;
   const lineage = {
     method: 'v60', mode: 'hot', configurationKey: V60_CONFIGURATION_KEY, technique: technique.id, structuredSource: Boolean(technique.sourceRecipe),
     ...(technique.sourceRecipe ? { canonicalUrls: [technique.sourceRecipe.canonicalUrl] } : {}),
     sourceIds, sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, status, adaptation,
-    changedFields: [...scalingFields, ...cadenceFields, !scaled && guideAdapted && 'guide', (temperatureAdapted || temperatureAssumed) && 'temperature', ratioAdapted && 'ratio', grindAdapted && 'grind', !sourceSupportsV60 && 'brewer', !sourceSupportsV60 && 'dose', !sourceSupportsV60 && 'ratio', !sourceSupportsV60 && 'temperature', (!sourceSupportsV60 || !source.grind) && 'grind', !sourceSupportsV60 && 'geometry', !sourceSupportsV60 && 'cadence', !sourceSupportsV60 && 'agitation', adaptedTechnique && 'agitation'].filter(Boolean),
+    changedFields: [...scalingFields, ...cadenceFields, !scaled && guideAdapted && 'guide', (temperatureAdapted || temperatureAssumed) && 'temperature', ratioAdapted && 'ratio', grindAdapted && 'grind', (!sourceSupportsV60 || brewerAdapted) && 'brewer', !sourceSupportsV60 && 'dose', !sourceSupportsV60 && 'ratio', !sourceSupportsV60 && 'temperature', (!sourceSupportsV60 || !source.grind) && 'grind', !sourceSupportsV60 && 'geometry', !sourceSupportsV60 && 'cadence', !sourceSupportsV60 && 'agitation', adaptedTechnique && 'agitation'].filter(Boolean),
     parameterSources: { ratio: ratioAdapted || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], dose: exactSourceDose ? sourceIds[0] : 'user-configuration', temperature: temperatureAdapted || temperatureAssumed || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], grind: grindAdapted || !sourceSupportsV60 || !source.grind ? V60_ADAPTATION_RULE_ID : sourceIds[0], geometry: sourceSupportsV60 ? sourceIds[0] : parameterRule, agitation: adaptedTechnique || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], water: scaled ? V60_SCALING_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule), bloom: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], cadence: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], guide: scaled ? V60_SCALING_RULE_ID : guideAdapted ? V60_ADAPTATION_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule) },
   };
   return {
