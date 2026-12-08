@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildClaudeParams, ALLOWED_MODELS, CHAT_MODEL, FALLBACK_MODEL } from '../api/_lib/claudeShared.js';
+import { buildClaudeParams, ALLOWED_MODELS, CHAT_MODEL, FALLBACK_MODEL, REFUSAL_TEXT, refusalNotice } from '../api/_lib/claudeShared.js';
 import { MODEL_PRICING } from '../api/_lib/modelPricing.js';
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -63,4 +63,24 @@ test('every new model has a price entry', () => {
   for (const m of ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-image-2.6-sunburst', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'gemini-4-hydrogen']) {
     assert.ok(MODEL_PRICING[m], m);
   }
+});
+
+test('a declined chat turn shows one plain line, not an empty bubble', () => {
+  assert.equal(refusalNotice({ stopReason: 'refusal', wroteText: false }), REFUSAL_TEXT);
+  assert.equal(refusalNotice({ stopReason: 'refusal', wroteText: true }), null, 'never append to a partial reply');
+  assert.equal(refusalNotice({ stopReason: 'end_turn', wroteText: false }), null);
+  const stream = read('../api/claude-stream.js');
+  const stop = stream.slice(stream.indexOf("event.type === 'message_stop'"));
+  assert.ok(stop.indexOf('refusalNotice') < stop.indexOf("type: 'usage'"), 'the notice is sent before the stream ends');
+});
+
+test('chat search lists each cited page once', async () => {
+  process.env.OPENAI_API_KEY ||= 'test-placeholder-key';
+  const { citedSources } = await import('../api/openai.js');
+  const cite = (url, title) => ({ type: 'url_citation', url, title });
+  const output = [
+    { type: 'web_search_call' },
+    { type: 'message', content: [{ annotations: [cite('https://a.example', 'A'), cite('https://b.example', 'B'), cite('https://a.example', 'A again')] }] },
+  ];
+  assert.deepEqual(citedSources(output), [{ title: 'A', url: 'https://a.example' }, { title: 'B', url: 'https://b.example' }]);
 });

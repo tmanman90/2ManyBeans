@@ -15,6 +15,17 @@ const client = new OpenAI({
   maxRetries: 2,
 });
 
+// Web sources the answer cites, once per page (one page is often cited twice).
+export function citedSources(output = []) {
+  const seen = new Set();
+  return output
+    .filter(item => item.type === 'message')
+    .flatMap(item => item.content || [])
+    .flatMap(part => part.annotations || [])
+    .filter(a => a.type === 'url_citation' && a.url && !seen.has(a.url) && seen.add(a.url))
+    .map(a => ({ title: a.title || '', url: a.url }));
+}
+
 // Chat Completions for plain calls; the Responses API only when the caller
 // asks for web search, because that tool exists only there.
 async function complete({ model, messages, maxTokens, reasoningEffort, json, webSearch }) {
@@ -26,12 +37,7 @@ async function complete({ model, messages, maxTokens, reasoningEffort, json, web
       max_output_tokens: maxTokens,
       ...(reasoningEffort && { reasoning: { effort: reasoningEffort } }),
     });
-    const sources = r.output
-      .filter(item => item.type === 'message')
-      .flatMap(item => item.content || [])
-      .flatMap(part => part.annotations || [])
-      .filter(a => a.type === 'url_citation' && a.url)
-      .map(a => ({ title: a.title || '', url: a.url }));
+    const sources = citedSources(r.output);
     return { text: r.output_text || '', usage: r.usage || {}, finishReason: r.incomplete_details?.reason || null, sources };
   }
   const r = await client.chat.completions.create({

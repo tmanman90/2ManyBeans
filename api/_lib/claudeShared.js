@@ -23,3 +23,10 @@ export function buildClaudeParams({ model, maxTokens, system, messages }) {
   if (system) next.system = system;
   return next;
 }
+
+// A declined request comes back as stop_reason 'refusal' with no text, which
+// the chat would show as an empty bubble. Give it one plain line instead.
+export const REFUSAL_TEXT = "I can't help with that one. Ask me anything about your coffee.";
+export function refusalNotice({ stopReason, wroteText }) {
+  return stopReason === 'refusal' && !wroteText ? REFUSAL_TEXT : null;
+}

@@ -12,12 +12,12 @@ Personal specialty coffee inventory + tasting tracker. PWA hosted on Vercel with
 
 ## Tech Stack
 - React 19 + Vite + Capacitor 8 (iOS native app)
-- Multi-model AI architecture:
-  - Anthropic Claude Sonnet 5 — general chat
-  - Anthropic Claude Sonnet 4.6 / Haiku 4.5 — proxy default / fallback and tasting coach
-  - OpenAI GPT-5.4 — Professor Ruphus stories, Aiden brew recipes
-  - OpenAI GPT-5.4 Mini — tasting score extraction
-  - Google Gemini 2.5 Flash — bean photo scanning, web search enrichment (with Reddit), chat image analysis
+- Multi-model AI architecture (models from the 2026-11-24 blind eval, `docs/plans/2026-11-24-002-ai-after-review-list.md`):
+  - Anthropic Claude Sonnet 5.5 — general chat and Professor Ruphus bean stories; Haiku 5.5 — Claude 429/529 fallback
+  - OpenAI GPT-6.2 Sol — bean photo scanning; GPT-6.1 Terra — chat web search, recommendations, hand-brew recipes; GPT-6 Luna — tasting coach, bean research
+  - OpenAI GPT-5.4 Mini — Aiden brew recipes, tasting score extraction, OpenAI fallback; GPT-5.6 Luna — Ruphus agent (owner-only)
+  - OpenAI gpt-image-2.6-sunburst — product shots
+  - Google Gemini 4 Hydrogen — web search enrichment (with Reddit), chat image analysis; Gemini 2.5 Flash — note summaries
 - Firebase Auth (Google sign-in) + Firestore (real-time sync)
 - PWA with service worker for web, Capacitor for iOS native
 - Native plugins: Camera, Haptics, StatusBar, Keyboard, SplashScreen
@@ -25,10 +25,10 @@ Personal specialty coffee inventory + tasting tracker. PWA hosted on Vercel with
 ## Project Structure
 ```
 api/
-  aiden.js              # Fellow Aiden brew profile proxy (GPT-5.4)
-  claude.js             # Anthropic proxy (Sonnet 5 for chat, Sonnet 4.6 default → Haiku 4.5 fallback)
-  gemini.js             # Google proxy (Gemini 2.5 Flash + search grounding)
-  openai.js             # OpenAI proxy (GPT-5.4 → Mini fallback)
+  aiden.js              # Fellow Aiden profile push proxy
+  claude.js             # Anthropic proxy (Sonnet 5.5 → Haiku 5.5 fallback)
+  gemini.js             # Google proxy (Gemini 4 Hydrogen + search grounding)
+  openai.js             # OpenAI proxy (GPT-6 family, Responses API web search, metered bag scan → GPT-5.4 Mini fallback)
 docs/
   prds/                 # Feature PRDs (planning docs)
   data/                 # Data files, analysis results

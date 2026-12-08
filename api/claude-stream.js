@@ -9,6 +9,7 @@ import {
   FALLBACK_MODEL,
   RATE_LIMIT,
   buildClaudeParams,
+  refusalNotice,
 } from './_lib/claudeShared.js';
 
 const client = new Anthropic({
@@ -39,6 +40,7 @@ async function runStream({ params, req, res, decodedToken }) {
   let headersSent = false;
   let usage = null;
   let stopReason = null;
+  let wroteText = false;
   let usageLogged = false;
 
   const logOnce = () => {
@@ -88,11 +90,14 @@ async function runStream({ params, req, res, decodedToken }) {
     }
 
     if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
+      wroteText = true;
       writeNdjson(res, { type: 'delta', text: event.delta.text });
       continue;
     }
 
     if (event.type === 'message_stop') {
+      const notice = refusalNotice({ stopReason, wroteText });
+      if (notice) writeNdjson(res, { type: 'delta', text: notice });
       logOnce();
       writeNdjson(res, { type: 'usage', usage, stop_reason: stopReason });
       res.end();
