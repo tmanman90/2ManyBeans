@@ -157,6 +157,23 @@ export function ledgerEntryFromEvidence(evidence = {}, { coffee = null } = {}) {
   return sanitizeLedgerEntry({ kind: 'evidence_read', status: evidence.unavailable?.length ? 'partial' : 'available', windowDays: evidence.windowDays, namedCoffees: named, ...(coffee ? { coffee } : {}), evidence: categories });
 }
 
+/**
+ * Where a saved coffee is. The rotation is the numbered jars and nothing else,
+ * so an opened coffee with no jar is saved but off rotation. Every place the
+ * agent is told about a coffee reads this, so it never has to guess from a
+ * status word: anything outside a jar carries `inRotation: false`.
+ * `atmosSlot` is the old name of `jarSlot` on beans the app has not rewritten
+ * yet (the same fallback as `useAppData.js`).
+ */
+export function coffeePlacement(coffee) {
+  if (coffee?.status === 'SEALED') return { inRotation: false, jar: null, summary: 'is sealed on your shelf and not opened yet.' };
+  if (coffee?.status === 'FINISHED') return { inRotation: false, jar: null, summary: 'is finished and in your archive, not in a jar.' };
+  const jar = Number(coffee?.jarSlot ?? coffee?.atmosSlot);
+  return Number.isInteger(jar) && jar > 0
+    ? { inRotation: true, jar, summary: 'is in your rotation.' }
+    : { inRotation: false, jar: null, summary: 'is saved but not in a jar, so it is not in your rotation.' };
+}
+
 function safeCoffee(coffee, refKey) {
   // Keep the descriptor fields needed for deterministic Aiden family
   // selection, while continuing to omit owner IDs, raw records, and private
@@ -166,6 +183,7 @@ function safeCoffee(coffee, refKey) {
   const variety = text(coffee?.variety);
   const roastLevel = text(coffee?.roastLevel);
   const altitude = text(coffee?.altitude);
+  const placement = coffeePlacement(coffee);
   return {
     refKey,
     name: text(coffee?.name || coffee?.coffeeName),
@@ -177,7 +195,8 @@ function safeCoffee(coffee, refKey) {
     ...(roastLevel ? { roastLevel } : {}),
     ...(notes ? { notes, bagNotes: notes } : {}),
     ...(altitude ? { altitude } : {}),
-    jarSlot: coffee?.jarSlot ?? null,
+    jarSlot: placement.jar,
+    ...(placement.inRotation ? {} : { inRotation: false }),
     status: coffee?.status || null,
     daysOffRoast: daysAgo(coffee?.roastDate),
     recipes: [...new Set([...(coffee?.recipes || coffee?.recipeSlots || []), coffee?.espressoRecipe ? 'espresso' : null].map((item) => slotDisplay[item] || text(item)).filter(Boolean))],
@@ -280,7 +299,7 @@ export function buildRotationSnapshot({ coffees = [], setup = {} } = {}) {
     return safeCoffee(coffee, refKey);
   });
   const setupLine = `Setup: ${slotDisplay[setup.defaultMethod] || text(setup.defaultMethod || 'default method not set')}, ${text(setup.grinder || 'grinder not set')}, ${text(setup.units || 'metric')}.`;
-  const lines = [setupLine, ...visible.map((coffee, index) => `Jar ${coffee.jarSlot ?? index + 1}: ${coffee.name || 'unnamed coffee'}${coffee.roaster ? `, ${coffee.roaster}` : ''}${coffee.origin ? `, ${coffee.origin}` : ''}; ${coffee.recipes.join(', ') || 'no saved recipe'}.`), `Rotation: ${visible.length} active jars.`];
+  const lines = [setupLine, ...visible.map((coffee) => `${coffee.jarSlot == null ? 'Saved, not in a jar' : `Jar ${coffee.jarSlot}`}: ${coffee.name || 'unnamed coffee'}${coffee.roaster ? `, ${coffee.roaster}` : ''}${coffee.origin ? `, ${coffee.origin}` : ''}; ${coffee.recipes.join(', ') || 'no saved recipe'}.`), `Rotation: ${visible.filter((coffee) => coffee.jarSlot != null).length} active jars.`];
   const boundedLines = [];
   let chars = 0;
   for (const line of lines.slice(0, MAX_SNAPSHOT_LINES)) {
@@ -447,7 +466,7 @@ export async function readCoffeeEvidence({ uid, coffeeId, launchItem = null, rea
     }
   };
   let [coffee, recipe, brews, tastings] = await Promise.all([
-    typeof readers.readCoffee === 'function' ? withTimeout(readers.readCoffee({ uid, coffeeId }), timeoutMs).then((value) => ({ kind: 'coffee', status: value ? 'available' : 'empty', coffee: clone(value), summary: value?.name ? (value.status === 'SEALED' ? `${value.name} is sealed on your shelf and not opened yet.` : value.status === 'FINISHED' ? `${value.name} is finished and in your archive, not in a jar.` : `${value.name} is in your rotation.`) : 'No coffee matched that reference.' })).catch((error) => ({ kind: 'coffee', status: 'unavailable', summary: "I couldn't check that coffee right now.", errorCode: error.code || 'read_failed' })) : { kind: 'coffee', status: 'empty', summary: 'No coffee matched that reference.' },
+    typeof readers.readCoffee === 'function' ? withTimeout(readers.readCoffee({ uid, coffeeId }), timeoutMs).then((value) => ({ kind: 'coffee', status: value ? 'available' : 'empty', coffee: clone(value), summary: value?.name ? `${value.name} ${coffeePlacement(value).summary}` : 'No coffee matched that reference.' })).catch((error) => ({ kind: 'coffee', status: 'unavailable', summary: "I couldn't check that coffee right now.", errorCode: error.code || 'read_failed' })) : { kind: 'coffee', status: 'empty', summary: 'No coffee matched that reference.' },
     read('recipe', readers.readRecipe),
     read('brews', readers.readBrews || readers.readAttempts),
     read('tastings', readers.readTastings),

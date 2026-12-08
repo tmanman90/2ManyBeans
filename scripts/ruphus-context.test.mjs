@@ -8,6 +8,7 @@ import { sanitizeEvidence } from '../src/lib/ruphus/sanitizeEvidence.js';
 import { buildDynamicEvidenceBlock } from '../api/_lib/ruphusPrompt.js';
 import { generateV60IcedRecipe } from '../src/lib/v60IcedAdapter.js';
 import { absentRecipeSourceHash } from '../src/lib/ruphus/recipeSourceState.js';
+import { executableFixtureRecipe } from './seed-ruphus-dev-fixture.mjs';
 
 test('long restored conversations fit the provider budget without deleting transcript or latest exchange', async () => {
   const conversation = Array.from({ length: 20 }, (_, i) => [
@@ -220,10 +221,46 @@ test('AE56: "What about the El Salvador, is that one still in here?" is about th
   assert.equal(evidence.coffee.coffee.name, 'El Salvador Los Naranjos');
 });
 
+test('AE56: the El Salvador is saved with no jar, so nothing the agent reads calls it part of the rotation', async () => {
+  const { context, readers } = await heldOutContext(heldOutTurn('AE56', 1));
+  const tools = createRuphusTools({ uid: 'u1', context, readers });
+  const evidence = await tools.call('read_coffee_evidence', { coffeeRef: context.turnBinding.coffeeRef, windowDays: 14 });
+  assert.equal(evidence.coffee.summary, 'El Salvador Los Naranjos is saved but not in a jar, so it is not in your rotation.');
+  const resolved = await tools.call('resolve_coffee', { reference: 'El Salvador' });
+  assert.deepEqual({ name: resolved.coffee.name, jarSlot: resolved.coffee.jarSlot, inRotation: resolved.coffee.inRotation }, { name: 'El Salvador Los Naranjos', jarSlot: null, inRotation: false });
+  // It is the fourth opened coffee, so it stays out of the three jar lines.
+  assert.doesNotMatch(context.rotationSnapshot.text, /El Salvador/);
+  assert.match(context.rotationSnapshot.text, /Rotation: 3 active jars\./);
+  // A coffee in a jar still reads as in the rotation.
+  const jarred = await heldOutContext(heldOutTurn('AE53', 1));
+  const brazil = await createRuphusTools({ uid: 'u1', context: jarred.context, readers: jarred.readers }).call('read_coffee_evidence', { coffeeRef: jarred.context.turnBinding.coffeeRef, windowDays: 14 });
+  assert.equal(brazil.coffee.summary, 'Brazil Serra Negra is in your rotation.');
+});
+
 test('AE53: "The Brazil, on the Kalita. Go ahead and scale that one." is about the Brazil', async () => {
   const { context } = await heldOutContext(heldOutTurn('AE53', 1));
   assert.deepEqual({ status: context.turnBinding.status, coffeeName: context.turnBinding.coffeeName }, { status: 'locked', coffeeName: 'Brazil Serra Negra' });
   assert.equal(context.methodBinding.slot, 'kalita_hot');
+});
+
+// AE53 again, one step later: the agent asks for a card at 28 g. 20 g to 28 g
+// crosses a Kalita dose band, so the pours are rebuilt, and the rebuild used to
+// swap the saved grind (Ode 6) for the brewer's default (6.2).
+test('AE53: scaling the Brazil to 28 g changes dose and water only; the saved grind and temperature stay', async () => {
+  const account = heldOut('dev-account.json');
+  const saved = executableFixtureRecipe(account.recipes['fixture-h-brazil:kalita_hot'], 'kalita_hot');
+  assert.deepEqual({ dose: saved.coffeeGrams, water: saved.waterGrams, grind: saved.grindSize.setting, temperature: saved.waterTemp.celsius }, { dose: 20, water: 330, grind: '6', temperature: 93 });
+  const { context, readers } = await heldOutContext(heldOutTurn('AE53', 1));
+  const tools = createRuphusTools({ uid: 'u1', context, readers: { ...readers, readRecipe: async () => saved }, proposalStore: async (input) => ({ ...input, status: 'proposed' }) });
+  const coffeeRef = context.turnBinding.coffeeRef;
+  await tools.call('read_recipe', { coffeeRef, slot: 'kalita_hot' });
+  const result = await tools.call('propose_recipe_change', { coffeeRef, slot: 'kalita_hot', intent: 'recipe_preview', baseline: 'saved_recipe', change: null, servingDoseGrams: 28, aidenProfile: null, experiment: null, explanation: null });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const { after, changedPaths } = result.artifact;
+  assert.deepEqual({ dose: after.coffeeGrams, water: after.waterGrams, ratio: after.ratio }, { dose: 28, water: 462, ratio: '1:16.5' });
+  assert.deepEqual(after.grindSize, saved.grindSize);
+  assert.deepEqual(after.waterTemp, saved.waterTemp);
+  assert.deepEqual(changedPaths.filter((path) => /^(?:grind|waterTemp|temperature)/.test(path)), []);
 });
 
 test('a coffee that is not saved, followed by "that one", leaves the model to answer instead of binding the coffee in focus', async () => {

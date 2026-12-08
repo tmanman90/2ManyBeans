@@ -11,7 +11,7 @@ import {
   validateRecipePreview,
   RECIPE_PREVIEW_VERSION,
 } from '../src/lib/ruphus/recipePreview.js';
-import { grinderSettingToMicrons, isOdeStep } from '../src/lib/brewMethods.js';
+import { grinderSettingToMicrons, isOdeStep, moveOdeClicks } from '../src/lib/brewMethods.js';
 
 // Ratio intent is independent from the serving-size example. The source
 // recipe is untouched and every timed water total follows the same ratio.
@@ -239,6 +239,77 @@ import { grinderSettingToMicrons, isOdeStep } from '../src/lib/brewMethods.js';
     () => createRecipePreview({ recipe: source, dose: 20, targetRatio: 15 }),
     /ratio-unsupported-for-iced-kalita/,
   );
+}
+
+// A resize is not a retune (AE53 of the held-out eval). On every brewer and
+// at every dose the brewer supports, a dose-only preview keeps the saved grind
+// and water temperature, whether or not the grinder is known. A dose that
+// crosses a profile band rebuilds the pours, which once swapped the saved grind
+// for the brewer's default whenever the user's grinder was passed along.
+{
+  const grinder = 'fellow-ode-gen2';
+  const sources = {
+    'hot V60': generateV60Recipe({}, { dose: 20, grinder }),
+    'hot Kalita 155': generateKalitaRecipe({}, { dose: 15, size: '155', grinder }),
+    'hot Kalita 185': generateKalitaRecipe({}, { dose: 20, size: '185', grinder }),
+    'hot Switch': generateV60SwitchRecipe({}, { dose: 20, roast: 'medium', grinder }),
+    'iced V60': generateV60IcedRecipe({}, { dose: 15, grinder }),
+    'iced Kalita 155': generateKalitaIcedRecipe({}, { dose: 15, size: '155', grinder }),
+    'iced Kalita 185': generateKalitaIcedRecipe({}, { dose: 20, size: '185', grinder }),
+  };
+  // The one grind change a resize truly needs: from 31 g the iced Kalita 185
+  // is a different published recipe (a large batch) with its own finer grind.
+  const largeIcedBatch = (name, dose) => name === 'iced Kalita 185' && dose > 30;
+  const largeBatchGrind = generateKalitaIcedRecipe({}, { dose: 32, size: '185', grinder }).grindSize;
+  assert.notEqual(largeBatchGrind.setting, sources['iced Kalita 185'].grindSize.setting);
+  let largeBatches = 0;
+  // What the card shows. The V60 engine also stamps bookkeeping flags on a kept grind.
+  const shownGrind = (recipe) => ({ setting: String(recipe.grindSize.setting), microns: recipe.grindSize.microns });
+  const regeneratedOn = new Set();
+  for (const [name, source] of Object.entries(sources)) {
+    // A grind the user dialed in: three clicks finer than the default.
+    const setting = moveOdeClicks(Number(source.grindSize.setting), -3);
+    assert.notEqual(String(setting), String(source.grindSize.setting));
+    assert.ok(isOdeStep(setting), `${name}: ${setting}`);
+    const saved = { ...source, grindSize: { ...source.grindSize, setting: String(setting), microns: grinderSettingToMicrons(setting, grinder) } };
+    const { minDose, maxDose } = validateRecipePreview(saved, { dose: saved.coffeeGrams }).bounds;
+    let previews = 0;
+    for (let dose = minDose; dose <= maxDose; dose += 1) {
+      for (const configuration of [{ grinder }, {}]) {
+        let preview;
+        try {
+          preview = createRecipePreview({ recipe: saved, dose, configuration });
+        } catch (error) {
+          // The Switch water cap refuses a dose; it never hands back a retuned recipe.
+          assert.ok(error instanceof RecipePreviewError, `${name} at ${dose}g: ${error.message}`);
+          continue;
+        }
+        previews += 1;
+        if (preview.recipePreview.regenerated) regeneratedOn.add(name);
+        assert.equal(preview.coffeeGrams, dose);
+        if (largeIcedBatch(name, dose)) {
+          largeBatches += 1;
+          assert.deepEqual(shownGrind(preview), shownGrind({ grindSize: largeBatchGrind }), `${name} at ${dose}g must use the large batch grind`);
+          continue;
+        }
+        assert.deepEqual(shownGrind(preview), shownGrind(saved), `${name} at ${dose}g changed the grind`);
+        assert.deepEqual(preview.waterTemp, saved.waterTemp, `${name} at ${dose}g changed the temperature`);
+      }
+    }
+    assert.ok(previews > 2, `${name} produced no resized previews`);
+  }
+  // The rebuilt-pours path is the one that lost the grind; make sure the sweep reached it.
+  for (const name of ['hot V60', 'hot Kalita 155', 'hot Kalita 185', 'iced Kalita 155', 'iced Kalita 185']) assert.ok(regeneratedOn.has(name), `${name} never rebuilt its pours`);
+  assert.ok(largeBatches > 0, 'the sweep never reached the large iced batch');
+  // A saved dose outside the brewer's range (a hand edit) can still be brought back in, grind intact.
+  const kalita155 = sources['hot Kalita 155'];
+  const oversized = { ...kalita155, coffeeGrams: 22, waterGrams: 352, steps: kalita155.steps.map((step, index) => (index === kalita155.steps.length - 1 ? { ...step, waterTotal: 352 } : step)), grindSize: { ...kalita155.grindSize, setting: '4', microns: grinderSettingToMicrons(4, grinder) } };
+  assert.deepEqual(shownGrind(createRecipePreview({ recipe: oversized, dose: 18, configuration: { grinder } })), shownGrind(oversized));
+  // A reviewed temperature change also rebuilds the pours and must leave the grind alone.
+  const kalita = { ...sources['hot Kalita 185'], grindSize: { ...sources['hot Kalita 185'].grindSize, setting: '4', microns: grinderSettingToMicrons(4, grinder) } };
+  const cooler = createRecipePreview({ recipe: kalita, dose: kalita.coffeeGrams, intent: { targetTemperatureC: 94 }, configuration: { grinder } });
+  assert.equal(cooler.waterTemp.celsius, 94);
+  assert.deepEqual(shownGrind(cooler), shownGrind(kalita));
 }
 
 console.log('Ruphus recipe preview passed');
