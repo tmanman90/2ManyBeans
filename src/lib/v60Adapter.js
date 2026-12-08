@@ -3,7 +3,7 @@ import { buildTimerSteps } from './brewTimerSteps.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v3';
+export const V60_RULES_VERSION = 'v60-hot-rules-v7-mameya-light-washed';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -11,7 +11,8 @@ export const V60_SCALING_RULE_ID = 'v60-dose-scaling-v1';
 export const V60_REVIEWED_RATIO_BOUNDS = Object.freeze([...(V60_RULES[V60_ADAPTATION_RULE_ID]?.bounds?.ratio || [15, 18.5])]);
 export const V60_EXPLICIT_RATIO_RULE_ID = 'v60-explicit-ratio-adaptation-v1';
 export const V60_EXPLICIT_RATIO_BOUNDS = Object.freeze([...(V60_RULES[V60_EXPLICIT_RATIO_RULE_ID]?.bounds?.ratio || [10, 25])]);
-export const V60_REVIEWED_TEMPERATURE_BOUNDS = Object.freeze([92, 100]);
+// 90C is allowed because Koffee Mameya's house V60 runs at 90C.
+export const V60_REVIEWED_TEMPERATURE_BOUNDS = Object.freeze([90, 100]);
 const MIN_DOSE = 12;
 const MAX_DOSE = 30;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -62,6 +63,22 @@ function executableSourceRecipe(recipe) {
   return recipe.steps.at(-1).waterTotal === expectedWater && recipe.guideSeconds > lastTime ? recipe : null;
 }
 
+// The bean family Koffee Mameya brews on the V60: light, washed and delicate,
+// like the Alo Zero Washed (Ethiopia) Tal had there on 2026-11-27. The staff
+// said light roasts brew fast on the V60 while other coffees take about 4
+// minutes on a second brewer; Tal asked for "the ones like that", not every
+// light roast. So the bean needs a light roast (nothing with medium or dark),
+// a washed process (no natural, honey, anaerobic or co-ferment), and bean
+// research placing the cup in a delicate washed-clarity family.
+const MAMEYA_CUP_FAMILIES = new Set(['washed-ethiopia-clarity', 'washed-floral-clarity']);
+
+export function isMameyaV60Family(intent = {}) {
+  const priors = intentValue(intent, 'softPriors', {}) || {};
+  const roast = String(priors.roast || '').toLowerCase();
+  const lightRoast = /light/.test(roast) && !/medium|dark/.test(roast);
+  return lightRoast && priors.process === 'washed' && MAMEYA_CUP_FAMILIES.has(intentValue(intent, 'family', ''));
+}
+
 export function selectV60Technique(intent = {}, configuration = {}, evidence = null) {
   const config = normalizeV60Configuration(configuration);
   const structuredRecipes = sourceRecipesFor(evidence);
@@ -74,6 +91,7 @@ export function selectV60Technique(intent = {}, configuration = {}, evidence = n
   const cupDirection = intentValue(intent, 'cupDirection', {});
   if (config.dose >= 25) return { ...V60_TECHNIQUES.largeBatch, reasonCode: 'LARGE_DOSE_DEDICATED_PROFILE' };
   if (finesRisk === 'high') return { ...V60_TECHNIQUES.gentle, reasonCode: 'HIGH_FINES_LOW_AGITATION' };
+  if (isMameyaV60Family(intent)) return { ...V60_TECHNIQUES.mameya, reasonCode: 'LIGHT_WASHED_MAMEYA_PROFILE' };
   if (intentValue(intent, 'techniquePreference') === 'bloom-led-pulse') return { ...V60_TECHNIQUES.coarse46, reasonCode: 'COARSE_PULSE_SOLUBILITY_PROFILE' };
   if (energy === 'higher' && finesRisk !== 'high') return { ...V60_TECHNIQUES.twoStage, reasonCode: 'HIGH_ENERGY_LOW_FINES_PROFILE' };
   if (intentValue(intent, 'techniquePreference') === 'center-to-spiral-pulse') return { ...V60_TECHNIQUES.smallPulse, reasonCode: 'CENTER_SPIRAL_PULSE_PROFILE' };
@@ -85,7 +103,9 @@ export function selectV60Technique(intent = {}, configuration = {}, evidence = n
 export function v60TechniqueGrindBaselineMicrons(techniqueOrId) {
   const id = typeof techniqueOrId === 'string' ? techniqueOrId : techniqueOrId?.id;
   return id === 'hoffmann-large-batch' ? 760
-    : id === 'kasuya-coarse-pulses' ? 850
+    : id === 'kasuya-coarse-pulses' || id === 'mameya-three-pour' ? 850
+      // Top of Leaves' published 500-800 micron range: the V60 drains slower than the Pinn.
+      : id === 'leaves-two-kettle' ? 800
       : id === 'rao-two-stage' ? 610
         : id === 'gentle-main-pour' ? 720 : 660;
 }
@@ -131,17 +151,61 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
   ];
   if (technique.id === 'kasuya-coarse-pulses' && source.id === 'kasuya-46-v1' && dose === source.doseGrams
     && water === round(source.doseGrams * source.ratio) && Array.isArray(source.pourTargets)) return source.pourTargets.map((target, index) => [target.seconds, target.grams, index === 0
-    ? `Pour ${target.grams}g in the center, then let it drain until 0:45. Do not swirl.`
+    ? `Pour ${target.grams}g starting in the center, then in small circles outward, staying off the paper. Let it drain until 0:45. Do not swirl.`
     : index === source.pourTargets.length - 1
-      ? `Pour the final centered pulse to ${target.grams}g total, then let it drain without swirling.`
-      : `Pour a centered pulse to ${target.grams}g total over about 10 seconds, then let it drain.`, index === 0 ? 'First pour' : index === source.pourTargets.length - 1 ? 'Final pour' : `Pour ${index + 1}`]);
+      ? `Pour the final pulse to ${target.grams}g total in the same small circles from the center, then let it drain without swirling.`
+      : `Pour a pulse to ${target.grams}g total in small circles from the center over about 10 seconds, then let it drain.`, index === 0 ? 'First pour' : index === source.pourTargets.length - 1 ? 'Final pour' : `Pour ${index + 1}`]);
   if (technique.id === 'kasuya-coarse-pulses') return [
-    [0, round(water / 6), `Pour ${round(water / 6)}g in the center over about 10 seconds, then let it drain. Do not swirl.`, 'First pour'],
-    [45, round(water * 0.4), `Pour a centered pulse to ${round(water * 0.4)}g total over about 10 seconds, then let it drain.`, 'Second pour'],
-    [90, round(water * 0.6), `Pour gently to ${round(water * 0.6)}g total over about 10 seconds.`, 'Third pour'],
-    [130, round(water * 0.8), `Pour gently to ${round(water * 0.8)}g total over about 10 seconds.`, 'Fourth pour'],
-    [160, water, `Pour the final centered pulse to ${water}g total, then let it drain without swirling.`, 'Final pour'],
+    [0, round(water / 6), `Pour ${round(water / 6)}g starting in the center, then in small circles outward over about 10 seconds, staying off the paper. Let it drain. Do not swirl.`, 'First pour'],
+    [45, round(water * 0.4), `Pour a pulse to ${round(water * 0.4)}g total in small circles from the center over about 10 seconds, then let it drain.`, 'Second pour'],
+    [90, round(water * 0.6), `Pour gently in the same small circles to ${round(water * 0.6)}g total over about 10 seconds.`, 'Third pour'],
+    [130, round(water * 0.8), `Pour gently in the same small circles to ${round(water * 0.8)}g total over about 10 seconds.`, 'Fourth pour'],
+    [160, water, `Pour the final pulse to ${water}g total in the same small circles, then let it drain without swirling.`, 'Final pour'],
   ];
+  if (technique.id === 'mameya-three-pour') {
+    // House timing from the Mameya staff: three equal pours on a 30 s clock,
+    // and the brew is over (dripper off) at 90 s for 12g and 95 s for 20g.
+    // Other doses interpolate those two totals. The slow observed flow
+    // (about 6 g/s) sets how long each pour lasts, capped inside the 30 s.
+    const [first, second, third] = [round(water / 3), round((water * 2) / 3), water];
+    const flowGramsPerSecond = source.pourTargets[0].grams / source.pourSeconds;
+    const interval = source.intervalSeconds;
+    const pourSeconds = Math.min(interval - 5, Math.max(source.pourSeconds, round(first / flowGramsPerSecond)));
+    const [small, large] = source.staffTotals;
+    const totalSeconds = round(small.totalSeconds + ((dose - small.doseGrams) * (large.totalSeconds - small.totalSeconds)) / (large.doseGrams - small.doseGrams));
+    const pullAt = totalSeconds - 5;
+    return [
+      [0, first, `Pour ${first}g over about ${pourSeconds} seconds with the spout low, below the dripper rim, and a thin, slow stream (about ${round(flowGramsPerSecond)}g per second). Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across, staying well off the paper. Do not stir or swirl.`, 'First pour'],
+      [interval, second, `Pour to ${second}g total over about ${pourSeconds} seconds: small circles the whole way at the same pace, about one per second, spout low and stream thin.`, 'Second pour'],
+      [interval * 2, third, `Pour the last third to ${third}g total over about ${pourSeconds} seconds: small circles for the first half (one spiral out and back), then hold the spout still in the center for the rest. Then leave it alone.`, 'Third pour'],
+      [pullAt, third, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even though coffee is still on the bed. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
+    ];
+  }
+  if (technique.id === 'leaves-two-kettle') {
+    // Leaves' routine: 35g and 65g from the 95C kettle at 0:00 and 0:25, the
+    // last 80g from the 78C kettle at 0:45, drip stopped at 1:30. Grams scale
+    // with the water; pour lengths follow the ~6 g/s stream on the bar videos,
+    // and a bigger dose pushes a pour later only when the one before it needs
+    // the time.
+    const [bloomTarget, secondTarget, lastTarget] = source.pourTargets;
+    const flow = source.flowGramsPerSecond;
+    const pourSeconds = (grams) => Math.max(3, round(grams / flow));
+    const bloom = round((water * bloomTarget.grams) / lastTarget.grams);
+    const second = round((water * secondTarget.grams) / lastTarget.grams);
+    const bloomSeconds = pourSeconds(bloom);
+    const secondStart = Math.max(secondTarget.seconds, bloomSeconds + 8);
+    const secondSeconds = pourSeconds(second - bloom);
+    const lastStart = Math.max(lastTarget.seconds, secondStart + secondSeconds + 3);
+    const lastSeconds = pourSeconds(water - second);
+    const pullAt = Math.max(source.guideSeconds - 5, Math.ceil((lastStart + lastSeconds + 25) / 5) * 5);
+    const circles = 'small circles near the center, about 2 to 3 cm across and a little faster than one a second';
+    return [
+      [0, bloom, `Bloom with ${bloom}g from the ${source.temperatureC}°C kettle over about ${bloomSeconds} seconds. Keep the spout low, just above the dripper rim, with a thin stream, and pour ${circles}. Do not stir or swirl.`, 'Bloom'],
+      [secondStart, second, `Pour to ${second}g total from the ${source.temperatureC}°C kettle over about ${secondSeconds} seconds, in the same ${circles}.`, 'Second pour'],
+      [lastStart, water, `Switch to the ${source.secondKettleC}°C kettle. Pour the rest to ${water}g total over about ${lastSeconds} seconds in the same small circles, then leave it alone.`, 'Last pour (cool kettle)'],
+      [pullAt, water, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even if it is still dripping (Leaves stops at about ${round((water * source.beverageGrams) / lastTarget.grams)}g in the server). This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
+    ];
+  }
   if (technique.id === 'rao-two-stage') return [
     [0, source.bloomGrams || bloom, `Bloom with ${source.bloomGrams || bloom}g and immediately spin the brewer firmly to wet the entire bed.`, 'Bloom & spin'],
     [40, round(water * (200 / 330)), `Pour low and steadily in a center-to-outward spiral to ${round(water * (200 / 330))}g, then give one very gentle spin. Wait until the slurry is about 70% drained.`, 'First pour'],
@@ -177,9 +241,9 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     [60, round(water * 0.4), 'Pause until 1:10.', 'Rest'],
     [70, round(water * 0.6), `Pour in the same controlled spiral to ${round(water * 0.6)}g by 1:20.`, 'Pour 2'],
     [80, round(water * 0.6), 'Pause until 1:30.', 'Rest'],
-    [90, round(water * 0.8), `Pour to ${round(water * 0.8)}g by 1:40.`, 'Pour 3'],
+    [90, round(water * 0.8), `Pour in the same controlled spiral to ${round(water * 0.8)}g by 1:40.`, 'Pour 3'],
     [100, round(water * 0.8), 'Pause until 1:50.', 'Rest'],
-    [110, water, `Pour to ${water}g by 2:00.`, 'Final pour'],
+    [110, water, `Pour in the same controlled spiral to ${water}g by 2:00.`, 'Final pour'],
     [120, water, 'Give the brewer one gentle swirl to level the bed, then let it draw down.', 'Swirl & draw down'],
   ];
 }
@@ -196,6 +260,9 @@ function reasonForTechnique(technique, config) {
     case 'HIGH_ENERGY_LOW_FINES_PROFILE': return 'This coffee can handle more brewing energy, so two staged pours and controlled spins support an even extraction.';
     case 'CENTER_SPIRAL_PULSE_PROFILE': return 'This coffee suits small, controlled spiral pulses that balance clarity and sweetness.';
     case 'FULLER_CONTROLLED_PULSE_PROFILE': return 'This coffee benefits from controlled pulses that support body while keeping the pour repeatable.';
+    case 'LIGHT_WASHED_MAMEYA_PROFILE': return 'A delicate light washed coffee like this is what Koffee Mameya brews on the V60: three gentle spiral pours with no stirring, and the dripper comes off early for a clean, light cup.';
+    case 'LEAVES_TWO_KETTLE_PROFILE': return 'Leaves Coffee style: two pours from a 95°C kettle, the last pour from a cooler 78°C kettle, small circles with no stirring, and the dripper comes off at 1:30 for a clean, sweet cup.';
+    case 'MAMEYA_EARLY_PULL_PROFILE': return 'Koffee Mameya style: three gentle spiral pours with no stirring, and the dripper comes off early for a clean, light cup.';
     case 'LOW_ENERGY_GENTLE_PROFILE': return 'This coffee suits a calm continuous pour that keeps the slurry stable and extraction even.';
     default: return 'This coffee suits a balanced small-dose pulse pattern for clarity, sweetness, and repeatability.';
   }
@@ -209,6 +276,8 @@ const EXPLICIT_REASON_CODES = Object.freeze({
   'hoffmann-large-batch': 'LARGE_DOSE_DEDICATED_PROFILE',
   'kasuya-coarse-pulses': 'COARSE_PULSE_SOLUBILITY_PROFILE',
   'gentle-main-pour': 'LOW_ENERGY_GENTLE_PROFILE',
+  'mameya-three-pour': 'MAMEYA_EARLY_PULL_PROFILE',
+  'leaves-two-kettle': 'LEAVES_TWO_KETTLE_PROFILE',
 });
 
 function buildRecipe(intent, config, technique, { fallback = false, preserveIntentOverrides = false } = {}) {
@@ -221,7 +290,11 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const waterGrams = round(config.dose * ratio);
   const requestedTemperatureValue = intentValue(intent, 'targetTemperatureC', null);
   const requestedTemperature = requestedTemperatureValue == null ? null : Number(requestedTemperatureValue);
-  const temperature = technique.sourceRecipe && !preserveIntentOverrides
+  // A method with a fixed house temperature (Mameya, 90C) keeps it whatever
+  // temperature the bean's research suggests.
+  const temperature = source.fixedTemperature === true && Number.isFinite(source.temperatureC)
+    ? clamp(source.temperatureC, V60_REVIEWED_TEMPERATURE_BOUNDS[0], 100)
+    : technique.sourceRecipe && !preserveIntentOverrides
     ? clamp(source.temperatureC, 92, 100)
     : clamp(preserveIntentOverrides && Number.isFinite(requestedTemperature)
       ? requestedTemperature
@@ -231,6 +304,8 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const prepSteps = [
     { action: 'Rinse and preheat the V60 02 filter and server; discard rinse water.', phase: 'prep' },
     { action: `Add ${config.dose}g coffee, settle, and level the bed.`, phase: 'prep' },
+    // Two-kettle methods (Leaves): the last pour comes from a cooler kettle.
+    ...(source.secondKettleC ? [{ action: `Heat a second kettle to ${source.secondKettleC}°C for the last pour.`, phase: 'prep' }] : []),
   ];
   const steps = shape.map(([timeSeconds, waterTotal, action, name]) => ({ timeSeconds, time: timeLabel(timeSeconds), waterTotal, action, name, phase: 'brew' }));
   const sourceIds = technique.sourceRecipe ? [technique.sourceRecipe.id] : technique.structuredSource ? [technique.structuredSource.id, ...technique.sourceIds] : technique.sourceIds;
@@ -241,16 +316,25 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const adaptedTechnique = technique.id === 'gentle-main-pour' && intent.finesRisk === 'high';
   const sourceCadenceExact = technique.sourceRecipe ? true : source.executableCadence === true;
   const temperatureAdapted = Number.isFinite(source.temperatureC) && temperature !== source.temperatureC;
+  // An observed source can lack a value the app still needs (Mameya's kettle
+  // temperature was not visible). That value is an app rule, never the source's.
+  const temperatureAssumed = (source.assumedFields || []).includes('temperature');
+  // An observed method can come from another dripper (Leaves: a fluted cone).
+  const brewerAdapted = source.brewerAdapted === true;
   const ratioAdapted = Number.isFinite(source.ratio) && ratio !== source.ratio;
   const grindOverride = preserveIntentOverrides
     ? (config.grindSize || intentValue(intent, 'grindSize', null) || intentValue(intent, 'reviewedGrindSize', null) || intentValue(intent, 'grindOverride', null))
     : null;
   const grindAdapted = Boolean(grindOverride && typeof grindOverride === 'object');
   const exactSourceProfile = exactSourceDose && sourceCadenceExact && !adaptedTechnique && !temperatureAdapted && !ratioAdapted && !grindAdapted;
+  const cadenceGuide = source.earlyPull === true;
   const sourceGuide = round(source.guideSeconds || 210);
   const doseGuideAdjustment = round((config.dose - (Number(source.doseGrams) || config.dose)) * 2);
   const contactGuideAdjustment = clamp(round(Number(intentValue(intent, 'contactTimeAdjustmentSeconds', 0)) || 0), -15, 15);
-  const guide = exactSourceProfile
+  // Early-pull methods end on the clock at the pull step, not at drawdown.
+  const guide = cadenceGuide
+    ? finalAt + 5
+    : exactSourceProfile
     ? sourceGuide
     : clamp(sourceGuide + doseGuideAdjustment + contactGuideAdjustment, Math.max(120, finalAt + 30), 360);
   const guideAdapted = guide !== sourceGuide;
@@ -259,13 +343,13 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     ? source.guideRangeSeconds.map((seconds) => seconds + guideRangeShift)
     : [Math.max(guide - 30, finalAt + 30), guide + 30];
   const minimumGuideSpread = exactSourceProfile ? 0 : 20;
-  const guideRange = [
+  const guideRange = cadenceGuide ? [finalAt, finalAt + 10] : [
     Math.max(finalAt + 15, Math.floor(Math.min(rawGuideRange[0], guide - minimumGuideSpread) / 5) * 5),
     Math.ceil(Math.max(rawGuideRange[1], guide + minimumGuideSpread) / 5) * 5,
   ];
   const scalingFields = scaled ? ['dose', 'water', 'bloom', 'cadence', 'guide'] : [];
   const cadenceFields = !sourceCadenceExact ? ['cadence'] : [];
-  const status = !sourceSupportsV60 || adaptedTechnique || ratioAdapted || grindAdapted || (exactSourceDose && (!sourceCadenceExact || temperatureAdapted || guideAdapted))
+  const status = !sourceSupportsV60 || adaptedTechnique || ratioAdapted || grindAdapted || temperatureAssumed || brewerAdapted || (exactSourceDose && (!sourceCadenceExact || temperatureAdapted || guideAdapted))
     ? 'adapted'
     : exactSourceDose ? 'original' : 'scaled';
   const adaptation = technique.sourceRecipe
@@ -273,14 +357,14 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     : technique.structuredSource
       ? 'Keeps the roaster’s available guidance inside a complete, tested V60 02 method.'
       : sourceSupportsV60
-        ? `Published method: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.`
+        ? `${source.evidenceType === 'observed' ? 'Observed method' : 'Published method'}: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.${temperatureAssumed && !temperatureAdapted ? ` Kettle temperature was not recorded, so the app uses ${temperature}°C.` : ''}${brewerAdapted ? ` Brewed there on ${source.observedBrewer}; the app runs it on the V60 02.` : ''}`
         : `Adapted from ${source.author}’s V60 01 guide for V60 02 and ${config.dose}g.`;
   const lineage = {
     method: 'v60', mode: 'hot', configurationKey: V60_CONFIGURATION_KEY, technique: technique.id, structuredSource: Boolean(technique.sourceRecipe),
     ...(technique.sourceRecipe ? { canonicalUrls: [technique.sourceRecipe.canonicalUrl] } : {}),
     sourceIds, sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, status, adaptation,
-    changedFields: [...scalingFields, ...cadenceFields, !scaled && guideAdapted && 'guide', temperatureAdapted && 'temperature', ratioAdapted && 'ratio', grindAdapted && 'grind', !sourceSupportsV60 && 'brewer', !sourceSupportsV60 && 'dose', !sourceSupportsV60 && 'ratio', !sourceSupportsV60 && 'temperature', (!sourceSupportsV60 || !source.grind) && 'grind', !sourceSupportsV60 && 'geometry', !sourceSupportsV60 && 'cadence', !sourceSupportsV60 && 'agitation', adaptedTechnique && 'agitation'].filter(Boolean),
-    parameterSources: { ratio: ratioAdapted || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], dose: exactSourceDose ? sourceIds[0] : 'user-configuration', temperature: temperatureAdapted || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], grind: grindAdapted || !sourceSupportsV60 || !source.grind ? V60_ADAPTATION_RULE_ID : sourceIds[0], geometry: sourceSupportsV60 ? sourceIds[0] : parameterRule, agitation: adaptedTechnique || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], water: scaled ? V60_SCALING_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule), bloom: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], cadence: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], guide: scaled ? V60_SCALING_RULE_ID : guideAdapted ? V60_ADAPTATION_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule) },
+    changedFields: [...scalingFields, ...cadenceFields, !scaled && guideAdapted && 'guide', (temperatureAdapted || temperatureAssumed) && 'temperature', ratioAdapted && 'ratio', grindAdapted && 'grind', (!sourceSupportsV60 || brewerAdapted) && 'brewer', !sourceSupportsV60 && 'dose', !sourceSupportsV60 && 'ratio', !sourceSupportsV60 && 'temperature', (!sourceSupportsV60 || !source.grind) && 'grind', !sourceSupportsV60 && 'geometry', !sourceSupportsV60 && 'cadence', !sourceSupportsV60 && 'agitation', adaptedTechnique && 'agitation'].filter(Boolean),
+    parameterSources: { ratio: ratioAdapted || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], dose: exactSourceDose ? sourceIds[0] : 'user-configuration', temperature: temperatureAdapted || temperatureAssumed || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], grind: grindAdapted || !sourceSupportsV60 || !source.grind ? V60_ADAPTATION_RULE_ID : sourceIds[0], geometry: sourceSupportsV60 ? sourceIds[0] : parameterRule, agitation: adaptedTechnique || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], water: scaled ? V60_SCALING_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule), bloom: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], cadence: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], guide: scaled ? V60_SCALING_RULE_ID : guideAdapted ? V60_ADAPTATION_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule) },
   };
   return {
     method: 'pour-over', device: 'v60', mode: 'hot', isIced: false, configurationKey: V60_CONFIGURATION_KEY,
@@ -296,7 +380,9 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     reasonCodes: [...(intent.reasonCodes || []), technique.reasonCode, technique.explicitSelection && 'EXPLICIT_TECHNIQUE_SELECTION', fallback && 'V60_CONSERVATIVE_BASELINE'].filter(Boolean),
     fallback: Boolean(fallback), generationStatus: fallback ? 'fallback' : 'candidate',
     reasoning: reasonForTechnique(technique, config),
-    tips: 'Finish when the steady stream slows to occasional drips. Save the actual drawdown; taste decides what to change next time.',
+    tips: cadenceGuide
+      ? 'Lift the dripper on time even if it is still dripping. If the cup tastes thin or sour, grind a little finer next time instead of letting it drain longer.'
+      : 'Finish when the steady stream slows to occasional drips. Save the actual drawdown; taste decides what to change next time.',
     title: 'V60 02 recipe for this bean',
   };
 }
@@ -307,7 +393,7 @@ export function validateV60Candidate(recipe) {
   if (recipe?.configurationKey !== V60_CONFIGURATION_KEY || recipe?.v60Size !== '02') errors.push('invalid-configuration');
   if (!Number.isFinite(recipe?.coffeeGrams) || recipe.coffeeGrams < MIN_DOSE || recipe.coffeeGrams > MAX_DOSE) errors.push('invalid-dose');
   if (!Number.isFinite(recipe?.waterGrams) || recipe.waterGrams <= 0 || !Number.isFinite(recipe?.waterTemp?.celsius)
-    || recipe.waterTemp.celsius < 92 || recipe.waterTemp.celsius > 100) errors.push('invalid-physical-values');
+    || recipe.waterTemp.celsius < V60_REVIEWED_TEMPERATURE_BOUNDS[0] || recipe.waterTemp.celsius > 100) errors.push('invalid-physical-values');
   if (!recipe?.sourceLineage?.sourceRegistryVersion || !recipe?.sourceLineage?.parameterSources) errors.push('missing-provenance');
   for (const [field, sourceId] of Object.entries(recipe?.sourceLineage?.parameterSources || {})) {
     const structuredAllowed = recipe?.sourceLineage?.structuredSource === true && recipe.sourceLineage.canonicalUrls?.every((url) => url && !/reddit\.com/i.test(url));

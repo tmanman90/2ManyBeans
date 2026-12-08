@@ -62,6 +62,8 @@ const TECHNIQUE_NAMES = Object.freeze({
   'hoffmann-large-batch-v1': 'James Hoffmann Large-Batch V60',
   'kasuya-46-v1': 'Tetsu Kasuya 4:6',
   'heart-continuous-v1': 'Heart Continuous Pour',
+  'mameya-three-pour-observed-v1': 'Koffee Mameya Three-Pour',
+  'leaves-two-kettle-v1': 'Leaves Coffee Two-Kettle',
 });
 
 // These are deliberately descriptive app-facing differences, assembled only
@@ -77,12 +79,22 @@ const DIFFERENCES = Object.freeze({
     'Stir and swirl after the final pour; filter contact is not prohibited by the source.',
   ],
   'kasuya-46-v1': [
-    'Source recipe: five centered pulses using the 4:6 method.',
+    'Source recipe: five pulses from the center in small circles, using the 4:6 method.',
     'Coarse grind and no final swirl.',
   ],
   'heart-continuous-v1': [
     'Source recipe: one slow, continuous center pour after a 40–50g bloom.',
     'Vigorous bloom stir and final stir, with a 93–96C source range.',
+  ],
+  'mameya-three-pour-observed-v1': [
+    'Observed at Koffee Mameya, Tokyo (2026-11-27), not a published recipe: three equal pours of small circles every 30 seconds, 12g to 180g, done at 1:30 (20g: 100g pours, done at 1:35, per the staff); the last pour is one spiral then the center.',
+    'Spout held low with a thin stream, no stir or swirl, and the dripper is lifted off at about 1:30 before it finishes draining.',
+    'Water at 90C, the house temperature.',
+  ],
+  'leaves-two-kettle-v1': [
+    'Leaves Coffee Roasters\' own routine (Japan Brewers Cup 2025): 35g and 65g from a 95C kettle at 0:00 and 0:25, then the last 80g from a 78C kettle at 0:45; the drip is stopped at 1:30. Leaves uses 13g; the app uses 12g to the same 180g.',
+    'Small circles near the center in every pour, spout low, no stir or swirl (seen on Tal\'s videos from the Leaves bar).',
+    'Needs two kettles. Brewed there on an Origami Pinn dripper, run here on the V60 02.',
   ],
 });
 
