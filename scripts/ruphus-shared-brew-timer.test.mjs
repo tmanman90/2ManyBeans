@@ -99,9 +99,12 @@ test('automatic legacy restoration accepts only the exact source identity', () =
     1_000,
     binding,
   );
-  assert.equal(sourceRestoreStartedAt(recipe, started), 1_000);
-  assert.equal(sourceRestoreStartedAt(recipe, { ...started, sourceId: 'foreign-source' }), null);
-  assert.equal(sourceRestoreStartedAt(recipe, started, { sourceConfiguration: { ...projection.sourceConfiguration, size: '155' } }), null);
+  // Restore expires six hours after first water, so judge identity while the
+  // brew is still recent.
+  const now = 21_000;
+  assert.equal(sourceRestoreStartedAt(recipe, started, null, now), 1_000);
+  assert.equal(sourceRestoreStartedAt(recipe, { ...started, sourceId: 'foreign-source' }, null, now), null);
+  assert.equal(sourceRestoreStartedAt(recipe, started, { sourceConfiguration: { ...projection.sourceConfiguration, size: '155' } }, now), null);
 });
 
 test('confirmed-source pause/resume shifts anchors so paused time never becomes brew time', () => {

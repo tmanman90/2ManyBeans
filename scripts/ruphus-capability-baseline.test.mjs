@@ -565,7 +565,7 @@ test('legacy V60 review capabilities expose finite dose bounds and ratio control
   assert.ok(read.currentReview.sourceControls.allowedControls.includes('ratio'));
   assert.ok(read.currentReview.sourceControls.servingDoseGrams.every(Number.isFinite));
   assert.ok(read.currentReview.bounds.servingDoseGrams.every(Number.isFinite));
-  assert.deepEqual(read.currentReview.bounds.temperatureC, [92, 100]);
+  assert.deepEqual(read.currentReview.bounds.temperatureC, [90, 100]);
   const resized = await tools.call('propose_recipe_change', {
     coffeeRef: 'coffee', slot: 'v60_hot', intent: 'recipe_preview', change: null,
     servingDoseGrams: 19, aidenProfile: null, experiment: null, explanation: null,

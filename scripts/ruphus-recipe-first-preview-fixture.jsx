@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { MotionConfig, useReducedMotion } from 'framer-motion';
 import '../src/styles/global.css';
 import { UserPreferencesProvider } from '../src/hooks/useUserProfile.jsx';
+import { AuthContext } from '../src/contexts/AuthContext.jsx';
 import { ArtifactRenderer } from '../src/components/chat/ArtifactRenderer.jsx';
 import { HistoricalRecipeInspector } from '../src/tabs/ChatTab.jsx';
 import { HandBrewModal } from '../src/components/HandBrewModal.jsx';
@@ -149,4 +150,4 @@ function Fixture() {
   </MotionConfig>;
 }
 
-createRoot(document.getElementById('root')).render(<Fixture />);
+createRoot(document.getElementById('root')).render(<AuthContext.Provider value={{ user: null }}><Fixture /></AuthContext.Provider>);
