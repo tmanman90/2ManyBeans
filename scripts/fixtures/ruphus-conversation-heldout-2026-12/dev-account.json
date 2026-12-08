@@ -1,0 +1,40 @@
+{
+  "manifestVersion": 1,
+  "manifestHash": "d1899871dfec4580",
+  "account": "ruphus-dev-fixture-heldout-2026-12",
+  "setup": {"defaultMethod": "kalita_hot", "grinder": "Ode 5.2", "units": "metric", "espressoMachine": "breville-barista-express", "espressoBasket": "stock-double-single-wall", "espressoGrinder": "integrated", "espressoSetupConfirmed": true},
+  "sealedCounts": {"active": 4, "finished": 0, "sealed": 3},
+  "coffees": [
+    {"id":"fixture-h-burundi","name":"Burundi Gahahe","roaster":"Passenger Coffee","origin":"Burundi","process":"washed","roastLevel":"light","status":"ACTIVE","jarSlot":1,"roastDate":"-11d","openDate":"-6d","recipes":["v60_hot","kalita_hot"],"lastBrewDate":"-1d"},
+    {"id":"fixture-h-honduras","name":"Honduras Las Moras","roaster":"Counter Culture Coffee","origin":"Honduras","process":"natural","roastLevel":"light","status":"ACTIVE","jarSlot":2,"roastDate":"-17d","openDate":"-12d","recipes":["aiden"],"lastBrewDate":"-2d"},
+    {"id":"fixture-h-brazil","name":"Brazil Serra Negra","roaster":"Verve Coffee Roasters","origin":"Brazil","process":"pulped natural","roastLevel":"medium","status":"ACTIVE","jarSlot":3,"roastDate":"-22d","openDate":"-16d","recipes":["espresso","kalita_hot"],"lastBrewDate":"-3d"},
+    {"id":"fixture-h-el-salvador","name":"El Salvador Los Naranjos","roaster":"George Howell Coffee","origin":"El Salvador","process":"washed","roastLevel":"medium","status":"ACTIVE","jarSlot":null,"roastDate":"-41d","openDate":"-34d","recipes":["v60_hot"],"lastBrewDate":"-16d"},
+    {"id":"fixture-h-mexico-sealed","name":"Mexico Ozolotepec","roaster":"Equator Coffees","origin":"Mexico","process":"washed","roastLevel":"light","status":"SEALED","jarSlot":null,"roastDate":"-7d:date","openDate":null,"recipes":[],"lastBrewDate":null},
+    {"id":"fixture-h-peru-sealed","name":"Peru La Lima","roaster":"Passenger Coffee","origin":"Peru","process":"washed","roastLevel":"light","status":"SEALED","jarSlot":null,"roastDate":"-2d:date","openDate":null,"recipes":[],"lastBrewDate":null},
+    {"id":"fixture-h-tanzania-sealed","name":"Tanzania Iyenga","roaster":"Madcap Coffee","origin":"Tanzania","process":"washed","roastLevel":"medium","status":"SEALED","jarSlot":null,"roastDate":"-27d:date","openDate":null,"recipes":[],"lastBrewDate":null}
+  ],
+  "recipes": {
+    "fixture-h-burundi:v60_hot":{"slot":"v60_hot","displayName":"hot V60","method":"v60","mode":"hot","dose":18,"water":300,"grind":"Ode 3.6","temperature":97,"ratio":"1:16.7"},
+    "fixture-h-burundi:kalita_hot":{"slot":"kalita_hot","displayName":"hot Kalita","method":"kalita","mode":"hot","dose":17,"water":272,"grind":"Ode 5.2","temperature":94,"ratio":"1:16"},
+    "fixture-h-honduras:aiden":{"slot":"aiden","displayName":"Aiden","method":"aiden","mode":"hot","grind":"Ode 6.2","profileType":0,"title":"#2 Honduras Las Moras","ratio":15.5,"bloomEnabled":true,"bloomRatio":3,"bloomDuration":45,"bloomTemperature":96,"ssPulsesEnabled":true,"ssPulsesNumber":2,"ssPulsesInterval":30,"ssPulseTemperatures":[96,94],"batchPulsesEnabled":true,"batchPulsesNumber":3,"batchPulsesInterval":35,"batchPulseTemperatures":[96,95,94],"grindRecommendation":{"singleServe":6,"batch":7},"facts":"Aiden profile at ratio 1:15.5, bloom 45 s at 96C, two single-serve pulses at 96 and 94C; serving size is chosen on the machine"},
+    "fixture-h-brazil:espresso":{"slot":"espresso","displayName":"espresso","dose":17,"yield":34,"grinderSetting":6},
+    "fixture-h-brazil:kalita_hot":{"slot":"kalita_hot","displayName":"hot Kalita","method":"kalita","mode":"hot","dose":20,"water":330,"grind":"Ode 6","temperature":93,"ratio":"1:16.5"},
+    "fixture-h-el-salvador:v60_hot":{"slot":"v60_hot","displayName":"hot V60","method":"v60","mode":"hot","dose":21,"water":350,"grind":"Ode 5.6","temperature":92,"ratio":"1:16.7"}
+  },
+  "brews": [
+    {"id":"fixture-h-brew-burundi-v","coffeeId":"fixture-h-burundi","slot":"v60_hot","date":"-1d","dose":18,"water":300,"grind":"Ode 3.6","drawdown":"2:40"},
+    {"id":"fixture-h-brew-honduras","coffeeId":"fixture-h-honduras","slot":"aiden","date":"-2d","dose":24,"water":372,"grind":"Ode 6.2","drawdown":"4:20"},
+    {"id":"fixture-h-brew-brazil-k","coffeeId":"fixture-h-brazil","slot":"kalita_hot","date":"-3d","dose":20,"water":330,"grind":"Ode 6","drawdown":"3:25"},
+    {"id":"fixture-h-brew-el-salvador","coffeeId":"fixture-h-el-salvador","slot":"v60_hot","date":"-16d","dose":21,"water":350,"grind":"Ode 5.6","drawdown":"3:05"}
+  ],
+  "tastings": [
+    {"id":"fixture-h-tasting-burundi-old","coffeeId":"fixture-h-burundi","date":"-5d","notes":"juicy apricot, sweet finish","score":4},
+    {"id":"fixture-h-tasting-burundi","coffeeId":"fixture-h-burundi","date":"-1d","notes":"lemon and black tea, very bright, a little thin","score":3},
+    {"id":"fixture-h-tasting-brazil","coffeeId":"fixture-h-brazil","date":"-3d","notes":"milk chocolate and hazelnut, smooth, low acidity","score":4},
+    {"id":"fixture-h-tasting-el-salvador","coffeeId":"fixture-h-el-salvador","date":"-16d","notes":"caramel, duller than the first week","score":3}
+  ],
+  "attempts": [
+    {"id":"fixture-h-attempt-burundi-k","coffeeId":"fixture-h-burundi","slot":"kalita_hot","date":"-4d","dose":17,"water":272,"grind":"Ode 5.2","drawdown":"3:15","notes":"sharp while hot, sweeter as it cooled"},
+    {"id":"fixture-h-attempt-brazil-k","coffeeId":"fixture-h-brazil","slot":"kalita_hot","date":"-9d","dose":20,"water":330,"grind":"Ode 5.6","drawdown":"3:50","notes":"heavy with a bitter finish"}
+  ]
+}

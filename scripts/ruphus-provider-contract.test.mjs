@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { buildOpenAIRequest, createOpenAIProvider, outputParts, RUPHUS_MODEL_NOTES, RUPHUS_OPENAI_MODEL } from '../api/_lib/ruphusProviders/openai.js';
+import { buildOpenAIRequest, createOpenAIProvider, outputParts, RUPHUS_MODEL_NOTES, RUPHUS_MODEL_PROFILES, RUPHUS_OPENAI_MODEL } from '../api/_lib/ruphusProviders/openai.js';
 import { RUPHUS_SYSTEM_PROMPT } from '../api/_lib/ruphusPrompt.js';
+import { RUPHUS_GPT6_LUNA_PROMPT, RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS, RUPHUS_GPT6_LUNA_REASONING_EFFORT, RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS } from '../api/_lib/ruphusPromptGpt6Luna.js';
 
 const responseEnvelope = (text, intent = 'information', state = 'answered', coffeeRef = null, slot = null) => JSON.stringify({ intent, state, text, coffeeRef, slot });
 
 test('provider instructions preserve partial sensory answers and evidence-backed brewer choices', async () => {
   const requests = [];
-  const provider = createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: 1, client: { responses: { create: async (request) => {
+  const provider = createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, model: 'gpt-5.6-luna', maxOutputTokens: 1, client: { responses: { create: async (request) => {
     requests.push(request);
     return { id: 'sensory-guidance', model: RUPHUS_OPENAI_MODEL, output_text: '', output: [] };
   } } } });
@@ -22,12 +23,51 @@ test('provider instructions preserve partial sensory answers and evidence-backed
   assert.match(instructions, /Treat a partial answer as partial/i);
   assert.match(instructions, /do not promise that extraction will stay unchanged/i);
   assert.equal(requests[0].input.at(-1).content, 'Thin');
+  // The production model reads its own prompt; the same two rules live there.
+  assert.doesNotMatch(RUPHUS_GPT6_LUNA_PROMPT, /ask whether they used Aiden, V60, or Kalita/i);
+  assert.match(RUPHUS_GPT6_LUNA_PROMPT, /"Thin" alone does not mean sweet, clean, or not sour/);
 });
 
-test('Luna notes block is the exact text measured in the 2026-12-08 confirmation run', () => {
+test('gpt-5.6-luna profile keeps the notes block measured in the 2026-12-08 confirmation run', () => {
   assert.equal(createHash('sha256').update(RUPHUS_MODEL_NOTES).digest('hex'), 'a7b957dd8d9fa746612910c0d9928eb70919ff89f12d41ceaf22761f61d208a9');
-  const request = buildOpenAIRequest({ instructions: 'coach', input: [], tools: [], maxOutputTokens: 1 });
+  const request = buildOpenAIRequest({ instructions: 'coach', input: [], tools: [], model: 'gpt-5.6-luna', maxOutputTokens: 1 });
+  assert.equal(request.model, 'gpt-5.6-luna');
+  assert.equal(request.reasoning.effort, 'medium');
   assert.equal(request.instructions, `coach\n\nMODEL NOTES (apply to this conversation):\n${RUPHUS_MODEL_NOTES}`);
+});
+
+test('production profile is the exact gpt-6-luna prompt, tool wording and effort measured on the 2026-12 held-out suite', () => {
+  const sha = (value) => createHash('sha256').update(value).digest('hex');
+  assert.equal(RUPHUS_OPENAI_MODEL, 'gpt-6-luna');
+  assert.deepEqual(Object.keys(RUPHUS_MODEL_PROFILES).sort(), ['gpt-5.6-luna', 'gpt-6-luna']);
+  assert.equal(sha(RUPHUS_GPT6_LUNA_PROMPT), '1f56094ce87cc4eb254342ca35eaeafc47c3ad265db6502901d166320aef6c56');
+  assert.equal(sha(JSON.stringify(RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS)), '9aaea07a779b3aa4d4d4f1f4af0124a8a5720ceee5e603ea28a045c5c69c30c5');
+  assert.equal(sha(JSON.stringify(RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS)), 'a34a49dc692ea633eada5a3e898922d10db59d980fa02933b68b18237a2eb9e0');
+  assert.equal(RUPHUS_GPT6_LUNA_REASONING_EFFORT, 'medium');
+  const proposal = { type: 'function', name: 'propose_recipe_change', description: 'old', strict: true, parameters: { type: 'object', additionalProperties: false, required: ['baseline', 'explanation', 'dose'], properties: {
+    baseline: { anyOf: [{ type: 'string', description: 'old baseline' }, { type: 'null' }] },
+    explanation: { anyOf: [{ type: 'string', description: 'old explanation' }, { type: 'null' }] },
+    dose: { anyOf: [{ type: 'number', description: 'kept' }, { type: 'null' }] },
+  } } };
+  const tools = [{ type: 'function', name: 'read_recipe', description: 'old', strict: true, parameters: { type: 'object', properties: {} } }, proposal, { type: 'function', name: 'not_a_ruphus_tool', description: 'kept', strict: true }];
+  const frozen = JSON.stringify(tools);
+  const request = buildOpenAIRequest({ instructions: 'the base prompt is not sent to this model', input: [], tools, maxOutputTokens: 900 });
+  assert.equal(JSON.stringify(tools), frozen, 'the caller’s tool definitions are not mutated');
+  assert.equal(request.model, 'gpt-6-luna');
+  assert.equal(request.instructions, RUPHUS_GPT6_LUNA_PROMPT);
+  assert.equal(request.reasoning.effort, RUPHUS_GPT6_LUNA_REASONING_EFFORT);
+  assert.equal(request.max_output_tokens, 900);
+  // Only wording changes: names, order, strictness and parameter shapes stay.
+  assert.deepEqual(request.tools.map((tool) => [tool.name, tool.strict]), tools.map((tool) => [tool.name, tool.strict]));
+  assert.equal(request.tools[0].description, RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS.read_recipe);
+  assert.equal(request.tools[1].description, RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS.propose_recipe_change);
+  assert.equal(request.tools[1].parameters.properties.baseline.anyOf[0].description, RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS.baseline);
+  assert.equal(request.tools[1].parameters.properties.explanation.anyOf[0].description, RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS.explanation);
+  assert.deepEqual(request.tools[1].parameters.properties.dose, proposal.parameters.properties.dose);
+  assert.deepEqual(request.tools[1].parameters.required, proposal.parameters.required);
+  assert.deepEqual(request.tools[2], tools[2]);
+  assert.throws(() => buildOpenAIRequest({ instructions: 'coach', input: [], tools: [], model: 'gpt-6.1-terra', maxOutputTokens: 1 }), (error) => error.code === 'provider_model');
+  assert.throws(() => buildOpenAIRequest({ instructions: 'coach', input: [], tools: [], model: 'toString', maxOutputTokens: 1 }), (error) => error.code === 'provider_model');
 });
 
 test('OpenAI adapter is pinned, stateless, and provider-neutral', () => {

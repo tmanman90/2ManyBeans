@@ -1,13 +1,24 @@
 import OpenAI from 'openai';
 import { buildDynamicEvidenceBlock } from '../ruphusPrompt.js';
 import { SLOT_KEYS } from '../../../src/lib/ruphus/contracts.js';
+import {
+  RUPHUS_GPT6_LUNA_PROMPT,
+  RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS,
+  RUPHUS_GPT6_LUNA_REASONING_EFFORT,
+  RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS,
+} from '../ruphusPromptGpt6Luna.js';
 
-export const RUPHUS_OPENAI_MODEL = 'gpt-5.6-luna';
+// The agent model. Chosen 2026-12-08 on a fresh held-out suite against
+// gpt-5.6-luna (docs/data/ruphus-model-eval/FINAL-MODEL-DECISION.md, section
+// "Best setup"). Each supported model has a profile below; this constant picks
+// the one production uses. To roll back, set it to 'gpt-5.6-luna'.
+export const RUPHUS_OPENAI_MODEL = 'gpt-6-luna';
+// Effort of the gpt-5.6-luna profile.
 export const RUPHUS_REASONING_EFFORT = 'medium';
 
-// Per-model notes block (plan 2026-11-24-001, N9 and section 5.4). Fitted on the
-// 10 tuning fixtures and confirmed 2026-12-08 at production settings on all 30:
-// 0 of 30 failed conversations with it, 2 of 30 without. See
+// Notes block for the gpt-5.6-luna profile (plan 2026-11-24-001, N9 and section
+// 5.4). Fitted on the 10 tuning fixtures and confirmed 2026-12-08 at production
+// settings on all 30: 0 of 30 failed conversations with it, 2 of 30 without. See
 // docs/data/ruphus-model-eval/FINAL-MODEL-DECISION.md. Keep the text and the
 // way it is appended byte-identical to what was measured.
 export const RUPHUS_MODEL_NOTES = [
@@ -23,6 +34,41 @@ export const RUPHUS_MODEL_NOTES = [
 export function withModelNotes(instructions) {
   return `${instructions}\n\nMODEL NOTES (apply to this conversation):\n${RUPHUS_MODEL_NOTES}`;
 }
+
+// gpt-6-luna reads its own tool wording. Names, parameters and strictness are
+// untouched, so every server guard sees the same calls.
+function describeForGpt6Luna(tools = []) {
+  return tools.map((tool) => {
+    const description = RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS[tool?.name];
+    if (!description) return tool;
+    const next = { ...tool, description };
+    if (tool.name === 'propose_recipe_change' && tool.parameters?.properties) {
+      const properties = { ...tool.parameters.properties };
+      for (const [field, text] of Object.entries(RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS)) {
+        const schema = properties[field];
+        if (Array.isArray(schema?.anyOf) && schema.anyOf[0]) properties[field] = { ...schema, anyOf: [{ ...schema.anyOf[0], description: text }, ...schema.anyOf.slice(1)] };
+      }
+      next.parameters = { ...tool.parameters, properties };
+    }
+    return next;
+  });
+}
+
+// One profile per supported agent model: what the model reads and how hard it
+// thinks. A profile is only what was measured for that model; do not mix them.
+export const RUPHUS_MODEL_PROFILES = Object.freeze({
+  'gpt-6-luna': Object.freeze({
+    effort: RUPHUS_GPT6_LUNA_REASONING_EFFORT,
+    // Its own prompt replaces RUPHUS_SYSTEM_PROMPT and the notes block.
+    instructions: () => RUPHUS_GPT6_LUNA_PROMPT,
+    tools: describeForGpt6Luna,
+  }),
+  'gpt-5.6-luna': Object.freeze({
+    effort: RUPHUS_REASONING_EFFORT,
+    instructions: (instructions) => withModelNotes(instructions),
+    tools: (tools) => tools,
+  }),
+});
 
 export const RUPHUS_RESPONSE_SCHEMA = Object.freeze({
   type: 'object',
@@ -113,24 +159,25 @@ function outputParts(response) {
 }
 
 export function buildOpenAIRequest({ instructions, input, tools, model = RUPHUS_OPENAI_MODEL, maxOutputTokens }) {
-  if (model !== RUPHUS_OPENAI_MODEL) throw Object.assign(new Error('unsupported Ruphus model'), { code: 'provider_model' });
+  const profile = Object.hasOwn(RUPHUS_MODEL_PROFILES, model) ? RUPHUS_MODEL_PROFILES[model] : null;
+  if (!profile) throw Object.assign(new Error('unsupported Ruphus model'), { code: 'provider_model' });
   if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 1) throw Object.assign(new Error('provider output cap must be configured'), { code: 'provider_config' });
   return {
     model,
-    instructions: withModelNotes(instructions),
+    instructions: profile.instructions(instructions),
     input,
-    tools,
+    tools: profile.tools(tools),
     store: false,
     // With store false, reasoning carries over between tool rounds only as
     // encrypted content that the next request replays.
     include: ['reasoning.encrypted_content'],
-    reasoning: { effort: RUPHUS_REASONING_EFFORT },
+    reasoning: { effort: profile.effort },
     max_output_tokens: maxOutputTokens,
     text: { format: { type: 'json_schema', name: 'ruphus_turn', strict: true, schema: RUPHUS_RESPONSE_SCHEMA } },
   };
 }
 
-export function createOpenAIProvider({ client, instructions = '', maxOutputTokens } = {}) {
+export function createOpenAIProvider({ client, instructions = '', maxOutputTokens, model = RUPHUS_OPENAI_MODEL } = {}) {
   // Retries must be visible to the orchestrator. The default adapter makes
   // one provider request per turn; stream retry policy remains a separate
   // client transport concern.
@@ -174,7 +221,7 @@ export function createOpenAIProvider({ client, instructions = '', maxOutputToken
       inputSequences.set(turnId, input);
       let response;
       try {
-        response = await sdk.responses.create(buildOpenAIRequest({ instructions, input, tools, maxOutputTokens }));
+        response = await sdk.responses.create(buildOpenAIRequest({ instructions, input, tools, model, maxOutputTokens }));
       } catch (error) {
         // Keep provider failures typed and secret-free. The orchestrator and
         // client can give truthful recovery guidance without exposing SDK

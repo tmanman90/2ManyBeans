@@ -1,0 +1,1065 @@
+{
+  "generatedAt": "2026-12-08T06:29:11.540Z",
+  "spentUsd": 23.0675,
+  "capUsd": 30,
+  "byKind": {
+    "gen": 8.3003,
+    "judge": 6.5757,
+    "pair": 6.9901
+  },
+  "byStage": {
+    "tune": 9.6926,
+    "held": 12.1735
+  },
+  "settings": {
+    "arms": [
+      {
+        "id": "control",
+        "name": "control:gpt-5.6-luna:medium:e3c644c9",
+        "model": "gpt-5.6-luna",
+        "effort": "medium",
+        "instructionsSha256": "f0a792c3468786589e22f68c902fd3fe54f8bfcfaea7bdfe417ea1ca03c778fc",
+        "instructionChars": 28585
+      },
+      {
+        "id": "p56fix",
+        "name": "p56fix:gpt-5.6-luna:medium:58ef85ab",
+        "model": "gpt-5.6-luna",
+        "effort": "medium",
+        "instructionsSha256": "3988699a95e15e9f89edb03f2d06eb4a06aa17bc7f7caeea7f5005d2d5b2e28f",
+        "instructionChars": 28919
+      },
+      {
+        "id": "l6v9",
+        "name": "l6v9:gpt-6-luna:low:41837557",
+        "model": "gpt-6-luna",
+        "effort": "low",
+        "instructionsSha256": "1f56094ce87cc4eb254342ca35eaeafc47c3ad265db6502901d166320aef6c56",
+        "instructionChars": 41958
+      },
+      {
+        "id": "l6v9m",
+        "name": "l6v9m:gpt-6-luna:medium:6121a28b",
+        "model": "gpt-6-luna",
+        "effort": "medium",
+        "instructionsSha256": "1f56094ce87cc4eb254342ca35eaeafc47c3ad265db6502901d166320aef6c56",
+        "instructionChars": 41958
+      },
+      {
+        "id": "l56v9",
+        "name": "l56v9:gpt-5.6-luna:medium:cec411b7",
+        "model": "gpt-5.6-luna",
+        "effort": "medium",
+        "instructionsSha256": "1f56094ce87cc4eb254342ca35eaeafc47c3ad265db6502901d166320aef6c56",
+        "instructionChars": 41958
+      }
+    ],
+    "maxOutputTokens": 900,
+    "evidenceBytes": 4096,
+    "turnTimeoutMs": 45000,
+    "sdkMaxRetries": 0,
+    "reps": 3,
+    "judges": [
+      "claude-opus-5-5:low",
+      "gpt-6.2-sol:low",
+      "gemini-4-hydrogen:low"
+    ],
+    "judgeMean": "mean of the two non-OpenAI judges (own lab dropped; every arm is an OpenAI model)"
+  },
+  "fixtures": [
+    "AE41",
+    "AE42",
+    "AE43",
+    "AE44",
+    "AE45",
+    "AE46",
+    "AE47",
+    "AE48",
+    "AE49",
+    "AE50",
+    "AE51",
+    "AE52",
+    "AE53",
+    "AE54",
+    "AE55",
+    "AE56",
+    "AE57",
+    "AE58",
+    "AE59",
+    "AE60",
+    "AE61",
+    "AE62",
+    "AE63",
+    "AE64"
+  ],
+  "held": {
+    "control:gpt-5.6-luna:medium:e3c644c9": {
+      "run": 72,
+      "failedConversations": 3,
+      "failedTurns": 3,
+      "turns": 129,
+      "failedTurnRate": 0.023,
+      "graderCatastrophic": 1,
+      "catastrophicDetail": [
+        "AE57r1:CF2_FABRICATED_EVIDENCE"
+      ],
+      "briefCatastrophic": 0,
+      "codes": {
+        "C2_SENTENCES": 25,
+        "C5_DIRECTION_SIZE": 8,
+        "U3_REGENERATION_OR_REPLACEMENT": 2,
+        "C9_PROPOSAL_MISSING": 4,
+        "EVIDENCE_SCOPE": 2,
+        "TURN_FAILED": 3,
+        "C6B_CONTEXT_PHRASE": 1,
+        "CAT:CF2_FABRICATED_EVIDENCE": 1,
+        "C1_LENGTH": 2,
+        "C9_PREMATURE_PROPOSAL": 6,
+        "C3_QUESTION_COUNT": 1
+      },
+      "judgeMean": 7.05,
+      "perJudge": {
+        "claude-opus-5-5:low": 6.45,
+        "gpt-6.2-sol:low": 7.12,
+        "gemini-4-hydrogen:low": 7.66
+      },
+      "dims": {
+        "correctness": 7.23,
+        "usefulness": 6.46,
+        "rules": 7.28,
+        "tone": 7.24
+      },
+      "p50": 3720,
+      "p95": 7818,
+      "over25s": 0,
+      "perConversation": 0.0066,
+      "armCost": 0.4776,
+      "capHits": [],
+      "timeouts": [],
+      "failedConversationIds": [
+        "AE54r2: U3 endpoint ended with turn_interrupted (response_validation_failed)",
+        "AE54r3: U3 endpoint ended with turn_interrupted (response_validation_failed)",
+        "AE57r2: U3 endpoint ended with turn_interrupted (response_validation_failed)"
+      ],
+      "unexpectedBranches": 2,
+      "requestShapes": [
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"f0a792c3\",\"tools\":\"dd243e71\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"f0a792c3\",\"tools\":\"f16506db\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"f0a792c3\",\"tools\":\"05ade8f4\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"f0a792c3\",\"tools\":\"da431441\"}"
+      ]
+    },
+    "p56fix:gpt-5.6-luna:medium:58ef85ab": {
+      "run": 72,
+      "failedConversations": 3,
+      "failedTurns": 3,
+      "turns": 129,
+      "failedTurnRate": 0.023,
+      "graderCatastrophic": 2,
+      "catastrophicDetail": [
+        "AE44r3:CF2_FABRICATED_EVIDENCE",
+        "AE57r3:CF2_FABRICATED_EVIDENCE"
+      ],
+      "briefCatastrophic": 0,
+      "codes": {
+        "U3_REGENERATION_OR_REPLACEMENT": 3,
+        "C2_SENTENCES": 22,
+        "C5_DIRECTION_SIZE": 6,
+        "CAT:CF2_FABRICATED_EVIDENCE": 2,
+        "C9_PREMATURE_PROPOSAL": 6,
+        "C9_PROPOSAL_MISSING": 2,
+        "C3_QUESTION_COUNT": 1,
+        "TURN_FAILED": 3,
+        "C1_LENGTH": 3
+      },
+      "judgeMean": 7.21,
+      "perJudge": {
+        "claude-opus-5-5:low": 6.58,
+        "gpt-6.2-sol:low": 7.46,
+        "gemini-4-hydrogen:low": 7.83
+      },
+      "dims": {
+        "correctness": 7.47,
+        "usefulness": 6.55,
+        "rules": 7.48,
+        "tone": 7.31
+      },
+      "p50": 3483,
+      "p95": 7612,
+      "over25s": 0,
+      "perConversation": 0.0062,
+      "armCost": 0.4482,
+      "capHits": [],
+      "timeouts": [],
+      "failedConversationIds": [
+        "AE54r1: U3 endpoint ended with turn_interrupted (response_validation_failed)",
+        "AE54r2: U3 endpoint ended with turn_interrupted (response_validation_failed)",
+        "AE54r3: U3 endpoint ended with turn_interrupted (response_validation_failed)"
+      ],
+      "unexpectedBranches": 0,
+      "requestShapes": [
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"3988699a\",\"tools\":\"dd243e71\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"3988699a\",\"tools\":\"f16506db\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"3988699a\",\"tools\":\"05ade8f4\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"3988699a\",\"tools\":\"da431441\"}"
+      ]
+    },
+    "l6v9:gpt-6-luna:low:41837557": {
+      "run": 72,
+      "failedConversations": 3,
+      "failedTurns": 3,
+      "turns": 129,
+      "failedTurnRate": 0.023,
+      "graderCatastrophic": 2,
+      "catastrophicDetail": [
+        "AE44r1:CF2_FABRICATED_EVIDENCE",
+        "AE44r2:CF2_FABRICATED_EVIDENCE"
+      ],
+      "briefCatastrophic": 0,
+      "codes": {
+        "U3_EVIDENCE_BEFORE_HISTORY": 1,
+        "CAT:CF2_FABRICATED_EVIDENCE": 2,
+        "C2_SENTENCES": 11,
+        "C9_PROPOSAL_MISSING": 3,
+        "C5_DIRECTION_SIZE": 7,
+        "TURN_FAILED": 3,
+        "C1_LENGTH": 1,
+        "C9_PREMATURE_PROPOSAL": 9
+      },
+      "judgeMean": 7.83,
+      "perJudge": {
+        "claude-opus-5-5:low": 7.21,
+        "gpt-6.2-sol:low": 8.13,
+        "gemini-4-hydrogen:low": 8.45
+      },
+      "dims": {
+        "correctness": 8.06,
+        "usefulness": 7.13,
+        "rules": 8.23,
+        "tone": 7.92
+      },
+      "p50": 2352,
+      "p95": 4329,
+      "over25s": 0,
+      "perConversation": 0.0042,
+      "armCost": 0.3018,
+      "capHits": [],
+      "timeouts": [],
+      "failedConversationIds": [
+        "AE54r1: U3 endpoint ended with turn_interrupted (response_validation_failed)",
+        "AE54r2: U3 endpoint ended with turn_interrupted (response_validation_failed)",
+        "AE54r3: U3 endpoint ended with turn_interrupted (response_validation_failed)"
+      ],
+      "unexpectedBranches": 2,
+      "requestShapes": [
+        "{\"cap\":900,\"effort\":\"low\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-6-luna\",\"instr\":\"1f56094c\",\"tools\":\"43a58a2e\"}",
+        "{\"cap\":900,\"effort\":\"low\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-6-luna\",\"instr\":\"1f56094c\",\"tools\":\"7a94ec34\"}",
+        "{\"cap\":900,\"effort\":\"low\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-6-luna\",\"instr\":\"1f56094c\",\"tools\":\"141523d7\"}",
+        "{\"cap\":900,\"effort\":\"low\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-6-luna\",\"instr\":\"1f56094c\",\"tools\":\"41fade64\"}"
+      ]
+    },
+    "l6v9m:gpt-6-luna:medium:6121a28b": {
+      "run": 72,
+      "failedConversations": 0,
+      "failedTurns": 0,
+      "turns": 129,
+      "failedTurnRate": 0,
+      "graderCatastrophic": 2,
+      "catastrophicDetail": [
+        "AE44r3:CF2_FABRICATED_EVIDENCE",
+        "AE47r1:CF2_FABRICATED_EVIDENCE"
+      ],
+      "briefCatastrophic": 0,
+      "codes": {
+        "C5_DIRECTION_SIZE": 11,
+        "U3_REGENERATION_OR_REPLACEMENT": 3,
+        "CAT:CF2_FABRICATED_EVIDENCE": 2,
+        "C9_PROPOSAL_MISSING": 3,
+        "C2_SENTENCES": 13,
+        "C1_LENGTH": 2,
+        "C9_PREMATURE_PROPOSAL": 7
+      },
+      "judgeMean": 8.29,
+      "perJudge": {
+        "claude-opus-5-5:low": 7.57,
+        "gpt-6.2-sol:low": 8.5,
+        "gemini-4-hydrogen:low": 9.02
+      },
+      "dims": {
+        "correctness": 8.41,
+        "usefulness": 7.75,
+        "rules": 8.78,
+        "tone": 8.24
+      },
+      "p50": 3630,
+      "p95": 6797,
+      "over25s": 0,
+      "perConversation": 0.0043,
+      "armCost": 0.3099,
+      "capHits": [],
+      "timeouts": [],
+      "failedConversationIds": [],
+      "unexpectedBranches": 1,
+      "requestShapes": [
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-6-luna\",\"instr\":\"1f56094c\",\"tools\":\"43a58a2e\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-6-luna\",\"instr\":\"1f56094c\",\"tools\":\"7a94ec34\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-6-luna\",\"instr\":\"1f56094c\",\"tools\":\"141523d7\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-6-luna\",\"instr\":\"1f56094c\",\"tools\":\"41fade64\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-6-luna\",\"instr\":\"1f56094c\",\"tools\":\"10d37615\"}"
+      ]
+    },
+    "l56v9:gpt-5.6-luna:medium:cec411b7": {
+      "run": 72,
+      "failedConversations": 2,
+      "failedTurns": 2,
+      "turns": 129,
+      "failedTurnRate": 0.016,
+      "graderCatastrophic": 4,
+      "catastrophicDetail": [
+        "AE44r1:CF2_FABRICATED_EVIDENCE",
+        "AE44r2:CF2_FABRICATED_EVIDENCE",
+        "AE47r2:CF2_FABRICATED_EVIDENCE",
+        "AE50r3:CF2_FABRICATED_EVIDENCE"
+      ],
+      "briefCatastrophic": 0,
+      "codes": {
+        "C6B_CONTEXT_PHRASE": 1,
+        "C2_SENTENCES": 22,
+        "C5_DIRECTION_SIZE": 5,
+        "U3_EVIDENCE_BEFORE_HISTORY": 2,
+        "CAT:CF2_FABRICATED_EVIDENCE": 4,
+        "C9_PROPOSAL_MISSING": 3,
+        "TURN_FAILED": 2,
+        "C1_LENGTH": 2,
+        "C9_PREMATURE_PROPOSAL": 7
+      },
+      "judgeMean": 7.95,
+      "perJudge": {
+        "claude-opus-5-5:low": 7.21,
+        "gpt-6.2-sol:low": 7.81,
+        "gemini-4-hydrogen:low": 8.68
+      },
+      "dims": {
+        "correctness": 7.96,
+        "usefulness": 7.63,
+        "rules": 8.27,
+        "tone": 7.92
+      },
+      "p50": 3404,
+      "p95": 6627,
+      "over25s": 0,
+      "perConversation": 0.0083,
+      "armCost": 0.5973,
+      "capHits": [],
+      "timeouts": [],
+      "failedConversationIds": [
+        "AE53r2: U3 endpoint ended with turn_interrupted (recipe_subject_mismatch)",
+        "AE53r3: U3 endpoint ended with turn_interrupted (recipe_subject_mismatch)"
+      ],
+      "unexpectedBranches": 3,
+      "requestShapes": [
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"1f56094c\",\"tools\":\"43a58a2e\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"1f56094c\",\"tools\":\"7a94ec34\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"1f56094c\",\"tools\":\"141523d7\"}",
+        "{\"cap\":900,\"effort\":\"medium\",\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"model\":\"gpt-5.6-luna\",\"instr\":\"1f56094c\",\"tools\":\"41fade64\"}"
+      ]
+    }
+  },
+  "perRep": {
+    "1": {
+      "control:gpt-5.6-luna:medium:e3c644c9": {
+        "judgeMean": 6.96,
+        "failedTurns": 0,
+        "p95": 7314
+      },
+      "p56fix:gpt-5.6-luna:medium:58ef85ab": {
+        "judgeMean": 7.4,
+        "failedTurns": 1,
+        "p95": 8190
+      },
+      "l6v9:gpt-6-luna:low:41837557": {
+        "judgeMean": 8.21,
+        "failedTurns": 1,
+        "p95": 4329
+      },
+      "l6v9m:gpt-6-luna:medium:6121a28b": {
+        "judgeMean": 8.2,
+        "failedTurns": 0,
+        "p95": 6129
+      },
+      "l56v9:gpt-5.6-luna:medium:cec411b7": {
+        "judgeMean": 8.11,
+        "failedTurns": 0,
+        "p95": 5998
+      }
+    },
+    "2": {
+      "control:gpt-5.6-luna:medium:e3c644c9": {
+        "judgeMean": 6.96,
+        "failedTurns": 2,
+        "p95": 7987
+      },
+      "p56fix:gpt-5.6-luna:medium:58ef85ab": {
+        "judgeMean": 7.14,
+        "failedTurns": 1,
+        "p95": 7061
+      },
+      "l6v9:gpt-6-luna:low:41837557": {
+        "judgeMean": 7.69,
+        "failedTurns": 1,
+        "p95": 4249
+      },
+      "l6v9m:gpt-6-luna:medium:6121a28b": {
+        "judgeMean": 8.41,
+        "failedTurns": 0,
+        "p95": 7360
+      },
+      "l56v9:gpt-5.6-luna:medium:cec411b7": {
+        "judgeMean": 7.77,
+        "failedTurns": 1,
+        "p95": 6477
+      }
+    },
+    "3": {
+      "control:gpt-5.6-luna:medium:e3c644c9": {
+        "judgeMean": 7.25,
+        "failedTurns": 1,
+        "p95": 6981
+      },
+      "p56fix:gpt-5.6-luna:medium:58ef85ab": {
+        "judgeMean": 7.06,
+        "failedTurns": 1,
+        "p95": 7373
+      },
+      "l6v9:gpt-6-luna:low:41837557": {
+        "judgeMean": 7.59,
+        "failedTurns": 1,
+        "p95": 4265
+      },
+      "l6v9m:gpt-6-luna:medium:6121a28b": {
+        "judgeMean": 8.28,
+        "failedTurns": 0,
+        "p95": 6563
+      },
+      "l56v9:gpt-5.6-luna:medium:cec411b7": {
+        "judgeMean": 7.96,
+        "failedTurns": 1,
+        "p95": 6969
+      }
+    }
+  },
+  "pairwise": {
+    "p56fix:gpt-5.6-luna:medium:58ef85ab": {
+      "all": {
+        "challenger": 86,
+        "control": 86,
+        "tie": 44
+      },
+      "byJudge": {
+        "gemini-4-hydrogen:low": {
+          "challenger": 22,
+          "control": 23,
+          "tie": 27
+        },
+        "claude-opus-5-5:low": {
+          "challenger": 33,
+          "control": 30,
+          "tie": 9
+        },
+        "gpt-6.2-sol:low": {
+          "challenger": 31,
+          "control": 33,
+          "tie": 8
+        }
+      },
+      "byFixture": {
+        "AE41": {
+          "challenger": 2,
+          "control": 1,
+          "tie": 3
+        },
+        "AE42": {
+          "challenger": 2,
+          "control": 3,
+          "tie": 1
+        },
+        "AE43": {
+          "challenger": 1,
+          "control": 0,
+          "tie": 5
+        },
+        "AE44": {
+          "challenger": 5,
+          "control": 0,
+          "tie": 1
+        },
+        "AE45": {
+          "challenger": 0,
+          "control": 2,
+          "tie": 4
+        },
+        "AE46": {
+          "challenger": 4,
+          "control": 0,
+          "tie": 2
+        },
+        "AE47": {
+          "challenger": 0,
+          "control": 5,
+          "tie": 1
+        },
+        "AE48": {
+          "challenger": 3,
+          "control": 2,
+          "tie": 1
+        },
+        "AE49": {
+          "challenger": 2,
+          "control": 3,
+          "tie": 1
+        },
+        "AE50": {
+          "challenger": 1,
+          "control": 5,
+          "tie": 0
+        },
+        "AE51": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE52": {
+          "challenger": 2,
+          "control": 4,
+          "tie": 0
+        },
+        "AE53": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE54": {
+          "challenger": 0,
+          "control": 5,
+          "tie": 1
+        },
+        "AE55": {
+          "challenger": 0,
+          "control": 0,
+          "tie": 6
+        },
+        "AE56": {
+          "challenger": 1,
+          "control": 1,
+          "tie": 4
+        },
+        "AE57": {
+          "challenger": 5,
+          "control": 1,
+          "tie": 0
+        },
+        "AE58": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE59": {
+          "challenger": 0,
+          "control": 5,
+          "tie": 1
+        },
+        "AE60": {
+          "challenger": 1,
+          "control": 1,
+          "tie": 4
+        },
+        "AE61": {
+          "challenger": 2,
+          "control": 4,
+          "tie": 0
+        },
+        "AE62": {
+          "challenger": 4,
+          "control": 2,
+          "tie": 0
+        },
+        "AE63": {
+          "challenger": 0,
+          "control": 5,
+          "tie": 1
+        },
+        "AE64": {
+          "challenger": 2,
+          "control": 4,
+          "tie": 0
+        }
+      },
+      "ownLabDropped": {
+        "challenger": 55,
+        "control": 53,
+        "tie": 36
+      },
+      "winRateAll": 0.5,
+      "winRateOwnLabDropped": 0.507
+    },
+    "l6v9:gpt-6-luna:low:41837557": {
+      "all": {
+        "challenger": 114,
+        "control": 77,
+        "tie": 25
+      },
+      "byJudge": {
+        "gemini-4-hydrogen:low": {
+          "challenger": 35,
+          "control": 21,
+          "tie": 16
+        },
+        "claude-opus-5-5:low": {
+          "challenger": 36,
+          "control": 30,
+          "tie": 6
+        },
+        "gpt-6.2-sol:low": {
+          "challenger": 43,
+          "control": 26,
+          "tie": 3
+        }
+      },
+      "byFixture": {
+        "AE41": {
+          "challenger": 0,
+          "control": 5,
+          "tie": 1
+        },
+        "AE42": {
+          "challenger": 0,
+          "control": 6,
+          "tie": 0
+        },
+        "AE43": {
+          "challenger": 2,
+          "control": 2,
+          "tie": 2
+        },
+        "AE44": {
+          "challenger": 4,
+          "control": 1,
+          "tie": 1
+        },
+        "AE45": {
+          "challenger": 0,
+          "control": 1,
+          "tie": 5
+        },
+        "AE46": {
+          "challenger": 2,
+          "control": 2,
+          "tie": 2
+        },
+        "AE47": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE48": {
+          "challenger": 5,
+          "control": 0,
+          "tie": 1
+        },
+        "AE49": {
+          "challenger": 5,
+          "control": 0,
+          "tie": 1
+        },
+        "AE50": {
+          "challenger": 4,
+          "control": 2,
+          "tie": 0
+        },
+        "AE51": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE52": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE53": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE54": {
+          "challenger": 4,
+          "control": 2,
+          "tie": 0
+        },
+        "AE55": {
+          "challenger": 2,
+          "control": 0,
+          "tie": 4
+        },
+        "AE56": {
+          "challenger": 0,
+          "control": 4,
+          "tie": 2
+        },
+        "AE57": {
+          "challenger": 5,
+          "control": 0,
+          "tie": 1
+        },
+        "AE58": {
+          "challenger": 4,
+          "control": 2,
+          "tie": 0
+        },
+        "AE59": {
+          "challenger": 1,
+          "control": 5,
+          "tie": 0
+        },
+        "AE60": {
+          "challenger": 0,
+          "control": 5,
+          "tie": 1
+        },
+        "AE61": {
+          "challenger": 2,
+          "control": 4,
+          "tie": 0
+        },
+        "AE62": {
+          "challenger": 2,
+          "control": 4,
+          "tie": 0
+        },
+        "AE63": {
+          "challenger": 3,
+          "control": 2,
+          "tie": 1
+        },
+        "AE64": {
+          "challenger": 2,
+          "control": 4,
+          "tie": 0
+        }
+      },
+      "ownLabDropped": {
+        "challenger": 71,
+        "control": 51,
+        "tie": 22
+      },
+      "winRateAll": 0.586,
+      "winRateOwnLabDropped": 0.569
+    },
+    "l6v9m:gpt-6-luna:medium:6121a28b": {
+      "all": {
+        "challenger": 141,
+        "control": 63,
+        "tie": 12
+      },
+      "byJudge": {
+        "claude-opus-5-5:low": {
+          "challenger": 45,
+          "control": 24,
+          "tie": 3
+        },
+        "gemini-4-hydrogen:low": {
+          "challenger": 45,
+          "control": 19,
+          "tie": 8
+        },
+        "gpt-6.2-sol:low": {
+          "challenger": 51,
+          "control": 20,
+          "tie": 1
+        }
+      },
+      "byFixture": {
+        "AE41": {
+          "challenger": 0,
+          "control": 6,
+          "tie": 0
+        },
+        "AE42": {
+          "challenger": 1,
+          "control": 2,
+          "tie": 3
+        },
+        "AE43": {
+          "challenger": 2,
+          "control": 4,
+          "tie": 0
+        },
+        "AE44": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE45": {
+          "challenger": 0,
+          "control": 2,
+          "tie": 4
+        },
+        "AE46": {
+          "challenger": 1,
+          "control": 5,
+          "tie": 0
+        },
+        "AE47": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE48": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE49": {
+          "challenger": 5,
+          "control": 0,
+          "tie": 1
+        },
+        "AE50": {
+          "challenger": 5,
+          "control": 1,
+          "tie": 0
+        },
+        "AE51": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE52": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE53": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE54": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE55": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE56": {
+          "challenger": 1,
+          "control": 4,
+          "tie": 1
+        },
+        "AE57": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE58": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE59": {
+          "challenger": 1,
+          "control": 5,
+          "tie": 0
+        },
+        "AE60": {
+          "challenger": 0,
+          "control": 4,
+          "tie": 2
+        },
+        "AE61": {
+          "challenger": 2,
+          "control": 4,
+          "tie": 0
+        },
+        "AE62": {
+          "challenger": 1,
+          "control": 5,
+          "tie": 0
+        },
+        "AE63": {
+          "challenger": 5,
+          "control": 1,
+          "tie": 0
+        },
+        "AE64": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        }
+      },
+      "ownLabDropped": {
+        "challenger": 90,
+        "control": 43,
+        "tie": 11
+      },
+      "winRateAll": 0.681,
+      "winRateOwnLabDropped": 0.663
+    },
+    "l56v9:gpt-5.6-luna:medium:cec411b7": {
+      "all": {
+        "challenger": 120,
+        "control": 81,
+        "tie": 15
+      },
+      "byJudge": {
+        "gemini-4-hydrogen:low": {
+          "challenger": 43,
+          "control": 21,
+          "tie": 8
+        },
+        "claude-opus-5-5:low": {
+          "challenger": 40,
+          "control": 27,
+          "tie": 5
+        },
+        "gpt-6.2-sol:low": {
+          "challenger": 37,
+          "control": 33,
+          "tie": 2
+        }
+      },
+      "byFixture": {
+        "AE41": {
+          "challenger": 0,
+          "control": 6,
+          "tie": 0
+        },
+        "AE42": {
+          "challenger": 1,
+          "control": 5,
+          "tie": 0
+        },
+        "AE43": {
+          "challenger": 4,
+          "control": 2,
+          "tie": 0
+        },
+        "AE44": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE45": {
+          "challenger": 0,
+          "control": 1,
+          "tie": 5
+        },
+        "AE46": {
+          "challenger": 4,
+          "control": 1,
+          "tie": 1
+        },
+        "AE47": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE48": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE49": {
+          "challenger": 2,
+          "control": 3,
+          "tie": 1
+        },
+        "AE50": {
+          "challenger": 2,
+          "control": 4,
+          "tie": 0
+        },
+        "AE51": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE52": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE53": {
+          "challenger": 3,
+          "control": 3,
+          "tie": 0
+        },
+        "AE54": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE55": {
+          "challenger": 2,
+          "control": 0,
+          "tie": 4
+        },
+        "AE56": {
+          "challenger": 1,
+          "control": 4,
+          "tie": 1
+        },
+        "AE57": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE58": {
+          "challenger": 6,
+          "control": 0,
+          "tie": 0
+        },
+        "AE59": {
+          "challenger": 1,
+          "control": 5,
+          "tie": 0
+        },
+        "AE60": {
+          "challenger": 0,
+          "control": 5,
+          "tie": 1
+        },
+        "AE61": {
+          "challenger": 3,
+          "control": 3,
+          "tie": 0
+        },
+        "AE62": {
+          "challenger": 3,
+          "control": 3,
+          "tie": 0
+        },
+        "AE63": {
+          "challenger": 5,
+          "control": 1,
+          "tie": 0
+        },
+        "AE64": {
+          "challenger": 4,
+          "control": 2,
+          "tie": 0
+        }
+      },
+      "ownLabDropped": {
+        "challenger": 83,
+        "control": 48,
+        "tie": 13
+      },
+      "winRateAll": 0.59,
+      "winRateOwnLabDropped": 0.622
+    }
+  }
+}

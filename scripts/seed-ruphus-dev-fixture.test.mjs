@@ -3,7 +3,7 @@ import test from 'node:test';
 import { buildSeedPlan, assertDevTarget, createFirestoreSessionReset, executableFixtureRecipe, fixtureAttemptCleanup, rewriteRelativeDates, seedFixture } from './seed-ruphus-dev-fixture.mjs';
 import { validateExecutableRecipe } from '../src/lib/ruphus/legacyRecipeResolver.js';
 import { buildProposal } from '../api/_lib/ruphusRepository.js';
-import { loadFixtureManifest } from './ruphus-conversation-runner.mjs';
+import { HELD_OUT_2026_12_FIXTURE_ROOT, loadFixtureManifest, loadFixtureSuite, TUNING_B_FIXTURE_ROOT } from './ruphus-conversation-runner.mjs';
 
 test('fixture seeding fails closed outside an explicitly authorized Dev target', () => {
   assert.throws(() => assertDevTarget({ projectId: 'coffee-prod', fixtureUid: 'fixture', authorized: true }), /non-Dev/);
@@ -107,4 +107,29 @@ test('trial-return reset binds current chat to its exact trial despite an older 
   assert.ok(writes.every(item => !item.path.includes('/beans/') && !item.path.includes('/recipeRevisions/')));
   await reset({ fixture: cases.cases[0] });
   assert.deepEqual(removed, ['brewAttempts/fixture-trial-return-older', 'brewAttempts/fixture-trial-return']);
+});
+
+test('extra fixture suites load, and every seeded recipe matches its revision snapshot', async () => {
+  const suites = [[TUNING_B_FIXTURE_ROOT, 'AE31', 'AE40', 10], [HELD_OUT_2026_12_FIXTURE_ROOT, 'AE41', 'AE64', 24]];
+  for (const [root, first, last, count] of suites) {
+    const { account, cases } = await loadFixtureSuite(root);
+    assert.equal(cases.cases.length, count);
+    assert.equal(cases.cases[0].id, first);
+    assert.equal(cases.cases.at(-1).id, last);
+    const now = new Date('2026-12-08T12:00:00.000Z');
+    const rows = new Map(buildSeedPlan(account, { fixtureUid: 'fixture-account', now }).map((item) => [item.path, item.data]));
+    let espresso = 0;
+    for (const ref of Object.keys(account.recipes)) {
+      const coffeeId = ref.slice(0, ref.lastIndexOf(':'));
+      const revision = rows.get(`users/fixture-account/recipeRevisions/${ref}`);
+      const bean = rows.get(`users/fixture-account/beans/${coffeeId}`);
+      assert.ok(revision && bean, ref);
+      assert.equal(JSON.stringify(revision).includes('"facts"'), false, 'fact-sheet notes never reach the saved recipe');
+      // A copy that differs from its revision reads as outside drift and blocks every save.
+      assert.ok(JSON.stringify(bean).includes(JSON.stringify(revision.snapshot)), `${ref}: bean copy and revision snapshot differ`);
+      if (revision.slotKey === 'espresso') espresso += 1;
+    }
+    assert.ok(espresso >= 1, 'each suite carries an espresso recipe');
+    assert.equal(rows.get('users/fixture-account').preferences.espressoMachine, account.setup.espressoMachine);
+  }
 });
