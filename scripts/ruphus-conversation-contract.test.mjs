@@ -253,10 +253,10 @@ test('opening and lifecycle captions stay truthful and machine-free', () => {
   assert.equal(validateCaption({ text: 'Calling read_coffee_evidence.' }).valid, false);
 });
 
-test('fixture account and exact eighteen-case manifest are hashed and classified', async () => {
+test('fixture account and exact thirty-case manifest are hashed and classified', async () => {
   const { account, cases } = await loadFixtureManifest();
   assertFixtureIntegrity(account, cases);
-  assert.equal(cases.cases.length, 18);
+  assert.equal(cases.cases.length, 30);
   assert.equal(cases.cases.filter((item) => item.critical).length, 12);
   assert.match(fixtureFactSheet(account), /El Vergel/);
   const tampered = structuredClone(account); tampered.coffees[0].name = 'Tampered';
@@ -306,11 +306,11 @@ test('characterization locks the current dogfood failure shapes instead of weake
   for (const [name, reply, extra] of oldShapes) assert.ok(gradeReply({ reply, userTurn: 'Actually, use the other one.', ...extra }).violations.length, `${name} characterization`);
 });
 
-test('injected runner is explicitly plumbing-only and executes all eighteen fixtures', async () => {
+test('injected runner is explicitly plumbing-only and executes all thirty fixtures', async () => {
   const report = await runInjectedCorpus();
   assert.equal(report.mode, 'injected');
   assert.equal(report.label, 'plumbing only');
-  assert.equal(report.results.length, 18);
+  assert.equal(report.results.length, 30);
   assert.equal(report.passed, true);
 });
 

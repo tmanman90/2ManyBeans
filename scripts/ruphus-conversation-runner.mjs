@@ -23,6 +23,11 @@ export const U3_STAGE_RULES = Object.freeze({
 });
 export const CRITICAL_FIXTURE_IDS = Object.freeze(['AE01', 'AE02', 'AE03', 'AE04', 'AE05', 'AE06', 'AE07', 'AE08', 'AE09', 'AE10', 'AE14']);
 export const SUPPORTING_FIXTURE_IDS = Object.freeze(['AE11', 'AE12', 'AE13']);
+// Model rematch split, fixed before any run (plan 2026-11-24-001, section 5.4).
+// Tuning: per-model notes may be fitted to these. Held out: scoring only; the
+// screen stage uses the first ten in this order. No espresso fixture exists yet.
+export const REMATCH_TUNING_FIXTURE_IDS = Object.freeze(['AE01', 'AE03', 'AE04', 'AE09', 'AE11', 'AE16', 'AE19', 'AE23', 'AE26', 'AE29']);
+export const REMATCH_HELD_OUT_FIXTURE_IDS = Object.freeze(['AE05', 'AE17', 'AE20', 'AE14', 'AE22', 'AE02', 'AE28', 'AE18', 'AE07', 'AE25', 'AE06', 'AE08', 'AE10', 'AE12', 'AE13', 'AE15', 'AE21', 'AE24', 'AE27', 'AE30']);
 // Owner authorized another $10 on September 8; cumulative, not per run.
 export const U3_TOTAL_LIVE_COST_CAP_USD = 55;
 export const U3_ENDPOINT_TIMEOUT_MS = 45_000;
