@@ -447,7 +447,7 @@ export async function readCoffeeEvidence({ uid, coffeeId, launchItem = null, rea
     }
   };
   let [coffee, recipe, brews, tastings] = await Promise.all([
-    typeof readers.readCoffee === 'function' ? withTimeout(readers.readCoffee({ uid, coffeeId }), timeoutMs).then((value) => ({ kind: 'coffee', status: value ? 'available' : 'empty', coffee: clone(value), summary: value?.name ? (value.status === 'SEALED' ? `${value.name} is sealed on your shelf and not opened yet.` : `${value.name} is in your rotation.`) : 'No coffee matched that reference.' })).catch((error) => ({ kind: 'coffee', status: 'unavailable', summary: "I couldn't check that coffee right now.", errorCode: error.code || 'read_failed' })) : { kind: 'coffee', status: 'empty', summary: 'No coffee matched that reference.' },
+    typeof readers.readCoffee === 'function' ? withTimeout(readers.readCoffee({ uid, coffeeId }), timeoutMs).then((value) => ({ kind: 'coffee', status: value ? 'available' : 'empty', coffee: clone(value), summary: value?.name ? (value.status === 'SEALED' ? `${value.name} is sealed on your shelf and not opened yet.` : value.status === 'FINISHED' ? `${value.name} is finished and in your archive, not in a jar.` : `${value.name} is in your rotation.`) : 'No coffee matched that reference.' })).catch((error) => ({ kind: 'coffee', status: 'unavailable', summary: "I couldn't check that coffee right now.", errorCode: error.code || 'read_failed' })) : { kind: 'coffee', status: 'empty', summary: 'No coffee matched that reference.' },
     read('recipe', readers.readRecipe),
     read('brews', readers.readBrews || readers.readAttempts),
     read('tastings', readers.readTastings),

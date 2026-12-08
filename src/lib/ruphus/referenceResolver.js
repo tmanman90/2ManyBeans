@@ -44,7 +44,7 @@ export function resolveCoffeeReference({ reference, coffees = [], ledger = {}, n
   if (/\bother\b/i.test(query) && named.length && inventory.length) {
     const current = namedInventoryEntry(named.at(-1), inventory);
     const remaining = inventory.filter((coffee) => coffee?.id !== current?.id && normalize(entryName(coffee)) !== normalize(entryName(current)));
-    const narrowedReference = query.replace(/\b(?:now|the|other)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    const narrowedReference = query.replace(/\b(?:now|the|this|that|other)\b/gi, ' ').replace(/\s+/g, ' ').trim();
     if (narrowedReference && remaining.length) return resolveCoffeeReference({ reference: narrowedReference, coffees: remaining, ledger: { namedCoffees: named } });
   }
   const byExact = pool.map((coffee, index) => ({ coffee, index })).filter(({ coffee }) => [coffee?.id, coffee?.refKey, coffee?.coffeeRef, coffee?.name].some((value) => normalize(value) === normalize(query)));

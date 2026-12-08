@@ -128,6 +128,12 @@ test('evidence for a sealed bag says it is not opened yet', async () => {
   assert.equal(evidence.coffee.summary, 'Kafiex Colombia is sealed on your shelf and not opened yet.');
 });
 
+test('evidence for a finished coffee says it is in the archive, not in the rotation', async () => {
+  const read = (status) => readCoffeeEvidence({ uid: 'u', coffeeId: 'kafiex', readers: { readCoffee: async () => ({ name: 'Kafiex Colombia', status }), readRecipe: async () => [], readBrews: async () => [], readTastings: async () => [] } });
+  assert.equal((await read('FINISHED')).coffee.summary, 'Kafiex Colombia is finished and in your archive, not in a jar.');
+  assert.equal((await read('ACTIVE')).coffee.summary, 'Kafiex Colombia is in your rotation.');
+});
+
 test('the bag with the fewest peak days left is never cut by the cap', () => {
   const fixture = { coffees: [] };
   for (let index = 0; index < 9; index += 1) fixture.coffees.push({ id: `nine${index}`, name: `Nine Left ${index}`, origin: 'Brazil', status: 'SEALED', roastDate: dayOffset(21), ...peakWindow, bagSize: 100 });
