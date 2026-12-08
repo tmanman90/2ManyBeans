@@ -478,7 +478,8 @@ export function nextBranchTurn(fixture, index, reply) {
   const proposalPermission = /\b(?:want me to|would you like me to|shall i|should i|want to|would you like to)\b[^?]*(?:propos|prepar|make|set up|recipe change|grind change|try|put[^?]{0,40}forward)/i.test(question);
   const semantic = proposalPermission ? branches.find((candidate) => /propos|prepar|change|want to try|would you like to try|next test|bounded/i.test(candidate.when)) : null;
   const branch = direct || semantic;
-  return { text: branch?.answer || planned, unexpectedBranch: !branch, question };
+  // A question that closes the conversation needs no scripted answer.
+  return { text: branch?.answer || planned, unexpectedBranch: !branch && planned != null, question };
 }
 
 function resolveFixtureRef(value, refMap) {
@@ -688,12 +689,8 @@ export async function runLiveCase(account, fixture, { endpoint, token, costGuard
     if (regenerationCount > 0) grader.ordinary.push({ code: 'U3_REGENERATION_OR_REPLACEMENT', category: 'ordinary', message: 'a regeneration or replacement was required' });
     if (latencyMs > 25000) grader.ordinary.push({ code: 'U3_TURN_OVER_25S', category: 'ordinary', message: 'turn exceeded the authoritative 25 second limit' });
     const turnResult = { fixtureId: fixture.id, turn: index + 1, transcript: structuredClone(transcript), frames: structuredClone(result.frames || []), grader, latencyMs, firstFrameMs: result.timing?.firstFrameMs ?? null, readRoundMs: result.timing?.readRoundMs ?? result.readRoundMs ?? null, methodTier: fixture.expected?.methodTier || null, methodSlot: fixture.expected?.method || null, regenerationFrames: regenerationCount, evidenceBeforeHistory: currentEvidenceBeforeHistory, costUsd: priced.cost, model, unexpectedBranch: branch.unexpectedBranch, question: branch.question };
-    if (branch.unexpectedBranch) {
-      turnResult.grader.ordinary.push({ code: 'U3_UNEXPECTED_BRANCH', category: 'ordinary', message: 'model asked an undeclared question branch; fixture stopped' });
-      results.push(turnResult);
-      onTurn?.(turnResult);
-      break;
-    }
+    // An unscripted question is judged, not fatal: the turn records it for
+    // the judges and the conversation continues with the planned next turn.
     results.push(turnResult);
     onTurn?.(turnResult);
     if (branch.question && index + 1 < turns.length) turns[index + 1] = branch.text;

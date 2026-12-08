@@ -124,8 +124,9 @@ test('live CLI reaches fail-closed preflight without circular-import deadlock', 
 test('U3 stage denominators are frozen and targeted always appends smoke', async () => {
   const { cases } = await loadFixtureManifest();
   assert.equal(stagePlan('smoke', { fixtures: cases.cases }).length, 12);
-  assert.equal(stagePlan('calibration', { fixtures: cases.cases }).length, 39);
-  assert.equal(stagePlan('full', { fixtures: cases.cases }).length, 69);
+  // 12 critical and 6 supporting fixtures (AE16-AE18 are the phase A traps).
+  assert.equal(stagePlan('calibration', { fixtures: cases.cases }).length, 42);
+  assert.equal(stagePlan('full', { fixtures: cases.cases }).length, 78);
   assert.equal(stagePlan('targeted', { fixtures: cases.cases, fixtureIds: ['AE05'] }).length, 17);
   assert.throws(() => stagePlan('targeted', { fixtures: cases.cases }), /named fixture/);
 });
@@ -237,8 +238,8 @@ test('AE09 cannot skip the sensory answer by asking for proposal permission on t
 test('each injected fixture is reset before execution, including stale session metadata', async () => {
   const resets = [];
   const report = await runInjectedCorpus(undefined, { resetSession: async (input) => resets.push(input) });
-  assert.equal(report.results.length, 15);
-  assert.equal(resets.length, 15);
+  assert.equal(report.results.length, 18);
+  assert.equal(resets.length, 18);
   assert.equal(resets.find((entry) => entry.fixture.id === 'AE07').session.lastActivityOffsetDays, 14);
 });
 
@@ -530,4 +531,17 @@ test('orchestrator emits safe timing on the completed frame without exposing evi
   assert.equal(typeof completed.timing.checkedReplyMs, 'number');
   assert.equal(result.turnId, 'timing-test');
   assert.equal(Object.hasOwn(completed.timing, 'evidence'), false);
+});
+
+test('an unscripted question is judged, not fatal, and a closing question is not flagged', async () => {
+  const { cases } = await loadFixtureManifest();
+  const ae12 = cases.cases.find((item) => item.id === 'AE12');
+  assert.deepEqual(nextBranchTurn(ae12, 0, { text: 'Which coffee are you brewing first?' }), { text: 'El Vergel on the V60.', unexpectedBranch: false, question: 'Which coffee are you brewing first?' });
+  assert.equal(nextBranchTurn(ae12, 0, { text: 'Is this for the morning?' }).unexpectedBranch, false, 'a question on the last turn needs no script');
+  const ae05 = cases.cases.find((item) => item.id === 'AE05');
+  const unscripted = nextBranchTurn(ae05, 0, { text: 'Do you have a scale?' });
+  assert.equal(unscripted.unexpectedBranch, true, 'still recorded for the judges');
+  assert.equal(unscripted.text, ae05.turns[1], 'the planned next turn continues the conversation');
+  const runnerSource = await readFile(new URL('./ruphus-conversation-runner.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(runnerSource, /U3_UNEXPECTED_BRANCH/, 'an unscripted question no longer stops the fixture');
 });
