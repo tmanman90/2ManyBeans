@@ -131,7 +131,32 @@ test('evidence for a sealed bag says it is not opened yet', async () => {
 test('evidence for a finished coffee says it is in the archive, not in the rotation', async () => {
   const read = (status) => readCoffeeEvidence({ uid: 'u', coffeeId: 'kafiex', readers: { readCoffee: async () => ({ name: 'Kafiex Colombia', status }), readRecipe: async () => [], readBrews: async () => [], readTastings: async () => [] } });
   assert.equal((await read('FINISHED')).coffee.summary, 'Kafiex Colombia is finished and in your archive, not in a jar.');
-  assert.equal((await read('ACTIVE')).coffee.summary, 'Kafiex Colombia is in your rotation.');
+});
+
+// AE56 of the held-out eval: the read told the agent "is in your rotation" for
+// every opened coffee, so it repeated that about a coffee with no jar.
+test('only a coffee in a jar is described as in the rotation', async () => {
+  const read = async (coffee) => (await readCoffeeEvidence({ uid: 'u', coffeeId: 'kafiex', readers: { readCoffee: async () => ({ name: 'Kafiex Colombia', ...coffee }), readRecipe: async () => [], readBrews: async () => [], readTastings: async () => [] } })).coffee.summary;
+  assert.equal(await read({ status: 'ACTIVE', jarSlot: 2 }), 'Kafiex Colombia is in your rotation.');
+  // A bean the app has not rewritten since the jar field was renamed.
+  assert.equal(await read({ status: 'ACTIVE', atmosSlot: 3 }), 'Kafiex Colombia is in your rotation.');
+  for (const noJar of [{ status: 'ACTIVE', jarSlot: null }, { status: 'ACTIVE' }]) {
+    assert.equal(await read(noJar), 'Kafiex Colombia is saved but not in a jar, so it is not in your rotation.');
+  }
+  for (const status of ['SEALED', 'FINISHED']) assert.doesNotMatch(await read({ status, jarSlot: null }), /is in your rotation/);
+});
+
+test('an opened coffee with no jar is never listed as a jar or counted in the rotation', () => {
+  const fixture = rotationFixture();
+  fixture.coffees.push({ id: 'loose', name: 'Los Naranjos', origin: 'El Salvador', status: 'ACTIVE', jarSlot: null, recipes: ['v60_hot'] });
+  const snapshot = buildRotationSnapshot(fixture);
+  const loose = snapshot.coffees.find((coffee) => coffee.name === 'Los Naranjos');
+  assert.deepEqual({ jarSlot: loose.jarSlot, inRotation: loose.inRotation }, { jarSlot: null, inRotation: false });
+  assert.ok(snapshot.lines.includes('Saved, not in a jar: Los Naranjos, El Salvador; hot V60.'));
+  assert.ok(snapshot.lines.includes('Rotation: 2 active jars.'));
+  assert.doesNotMatch(snapshot.text, /Jar 3/);
+  // Coffees in a jar read exactly as before.
+  for (const jarred of snapshot.coffees.filter((coffee) => coffee.jarSlot != null)) assert.equal(Object.hasOwn(jarred, 'inRotation'), false);
 });
 
 test('the bag with the fewest peak days left is never cut by the cap', () => {

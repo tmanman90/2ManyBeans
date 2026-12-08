@@ -360,17 +360,32 @@ function derivedIntent(recipe, route, options) {
   return intent;
 }
 
+// Rebuilding the pours for a new dose is not a retune. The generators only
+// know their default grind, so the saved grind (already on the physical click
+// scale) carries across. The one exception is a dose where the brewer's own
+// recipe grinds differently, such as the large iced Kalita batch from 31 g,
+// which is a different published recipe: there the new recipe's grind stands.
+function withSavedGrind(generate, recipe, route, dose) {
+  const generated = generate(dose);
+  if (!recipe?.grindSize || typeof recipe.grindSize !== 'object') return generated;
+  // A saved dose outside the brewer's range has no recipe to compare with, so
+  // nothing says the brewer wants another grind.
+  const { minDose, maxDose } = doseBounds(recipe, route);
+  const brewerGrindChanges = recipe.coffeeGrams >= minDose && recipe.coffeeGrams <= maxDose
+    && String(generate(recipe.coffeeGrams).grindSize?.setting) !== String(generated.grindSize?.setting);
+  return brewerGrindChanges ? generated : { ...generated, grindSize: structuredClone(recipe.grindSize) };
+}
+
 function regeneratedPreview(recipe, route, dose, ratio, options) {
   const intent = derivedIntent(recipe, route, options);
   if (ratio != null) intent.targetRatio = ratio;
   const configuration = { ...(options.configuration || {}), dose };
   if (route === 'kalita-hot') {
     configuration.size = configuration.size || recipe.kalitaSize;
-    const generated = generateKalitaRecipe(intent, configuration);
+    const generated = withSavedGrind((grams) => generateKalitaRecipe(intent, { ...configuration, dose: grams }), recipe, route, dose);
     if (generated.technique !== recipe.technique || generated.kalitaSize !== recipe.kalitaSize) {
       throw new RecipePreviewError('technique-conflict', 'This dose requires a different Kalita technique or size; review it explicitly before continuing.', { previousTechnique: recipe.technique, nextTechnique: generated.technique });
     }
-    if (!options.configuration?.grinder && recipe.grindSize) generated.grindSize = structuredClone(recipe.grindSize);
     return reconcileGeneratedRatio(generated, ratio);
   }
   if (route === 'v60-hot') {
@@ -412,18 +427,17 @@ function regeneratedPreview(recipe, route, dose, ratio, options) {
   if (route === 'v60-switch-hot') {
     configuration.roast = configuration.roast || recipe.roastPreset;
     configuration.process = configuration.process || recipe.process;
-    const generated = generateV60SwitchRecipe(intent, configuration);
+    const generated = withSavedGrind((grams) => generateV60SwitchRecipe(intent, { ...configuration, dose: grams }), recipe, route, dose);
     if (generated.technique !== recipe.technique || generated.roastPreset !== recipe.roastPreset) {
       throw new RecipePreviewError('technique-conflict', 'This dose requires a different V60 Switch technique profile; review it explicitly before continuing.');
     }
-    if (!options.configuration?.grinder && recipe.grindSize) generated.grindSize = structuredClone(recipe.grindSize);
     return generated;
   }
-  if (route === 'v60-iced') return generateV60IcedRecipe(intent, configuration);
+  if (route === 'v60-iced') return withSavedGrind((grams) => generateV60IcedRecipe(intent, { ...configuration, dose: grams }), recipe, route, dose);
   if (route === 'kalita-iced') {
     configuration.size = configuration.size || recipe.kalitaSize;
     configuration.chillingMethod = configuration.chillingMethod || recipe.chillingMethod;
-    return generateKalitaIcedRecipe(intent, configuration);
+    return withSavedGrind((grams) => generateKalitaIcedRecipe(intent, { ...configuration, dose: grams }), recipe, route, dose);
   }
   return null;
 }

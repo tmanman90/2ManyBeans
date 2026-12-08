@@ -22,7 +22,7 @@ import { createRecipePreview, normalizePreviewGrind, validateRecipePreview } fro
 import { toAidenProfile } from '../../src/lib/aidenProfileValidation.js';
 import { AIDEN_PROFILE_FIELDS, AIDEN_SYSTEM_PROMPT, repairAidenProfile } from '../../src/lib/aidenCore.js';
 import { createAidenProfilePreview } from '../../src/lib/ruphus/aidenProfilePreview.js';
-import { appendLedger, ledgerEntryFromEvidence, MAX_LEDGER_BYTES, publicEvidence, readCoffeeEvidence } from './ruphusEvidence.js';
+import { appendLedger, coffeePlacement, ledgerEntryFromEvidence, MAX_LEDGER_BYTES, publicEvidence, readCoffeeEvidence } from './ruphusEvidence.js';
 import { answeredSensoryClarifier } from './ruphusSensoryAnswer.js';
 import { isAlternativeRequest, sameRecipeReview } from '../../src/lib/ruphus/proposalContinuity.js';
 import { isTechniqueExplorationRequest } from '../../src/lib/ruphus/conversationContract.js';
@@ -142,9 +142,12 @@ const safeAidenContextValue = (value) => {
 const safeAidenBeanContext = (coffee) => Object.fromEntries(AIDEN_BEAN_CONTEXT_FIELDS
   .map((key) => [key, safeAidenContextValue(coffee?.[key])])
   .filter(([, value]) => value != null && value !== '' && (!Array.isArray(value) || value.length)));
-const cleanInventory = (coffee) => Object.fromEntries(['refKey', ...AIDEN_BEAN_CONTEXT_FIELDS.filter((key) => key !== 'jarSlot'), 'status', 'jarSlot', 'recipes']
-  .filter((key) => Object.hasOwn(coffee || {}, key))
-  .map((key) => [key, key === 'jarSlot' ? coffee[key] : clone(coffee[key])]));
+const cleanInventory = (coffee) => ({
+  ...Object.fromEntries(['refKey', ...AIDEN_BEAN_CONTEXT_FIELDS.filter((key) => key !== 'jarSlot'), 'status', 'jarSlot', 'recipes']
+    .filter((key) => Object.hasOwn(coffee || {}, key))
+    .map((key) => [key, key === 'jarSlot' ? coffee[key] : clone(coffee[key])])),
+  ...(coffeePlacement(coffee).inRotation ? {} : { inRotation: false }),
+});
 const isCurrentCoffeeReference = (value) => /^(?:this|current)(?:\s+(?:coffee|bean|one))?$/i.test(String(value || '').trim());
 const displaySlot = (slot) => ({ aiden: 'Aiden', v60_hot: 'hot V60', v60_iced: 'iced V60', kalita_hot: 'hot Kalita', kalita_iced: 'iced Kalita', espresso: 'espresso' }[slot] || slot);
 const detailedMethodDisplay = (value) => /^(?:hot|iced) Switch (?:02|03)$/.test(String(value || '').trim())
