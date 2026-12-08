@@ -72,17 +72,46 @@ export async function loadFixtureManifest(root = FIXTURE_ROOT) {
   return { account, cases };
 }
 
+// Extra fixture suites (their own account and cases, ids continuing after the
+// baseline corpus). The baseline loader above stays strict; a suite only has
+// to be self-consistent.
+export const TUNING_B_FIXTURE_ROOT = join(HERE, 'fixtures', 'ruphus-conversation-tuning-b');
+export const HELD_OUT_2026_12_FIXTURE_ROOT = join(HERE, 'fixtures', 'ruphus-conversation-heldout-2026-12');
+export async function loadFixtureSuite(root) {
+  const [account, cases] = await Promise.all([
+    readFile(join(root, 'dev-account.json'), 'utf8').then(JSON.parse),
+    readFile(join(root, 'cases.json'), 'utf8').then(JSON.parse),
+  ]);
+  const expected = fixtureHash(account);
+  if (account.manifestHash !== expected || cases.manifestHash !== expected) throw new Error(`fixture suite manifest hash mismatch (expected ${expected})`);
+  if (cases.behaviorVersion !== CONTRACT_VERSION) throw new Error(`fixture behavior version must match ${CONTRACT_VERSION}`);
+  if (typeof cases.suite !== 'string' || !Array.isArray(cases.cases) || !cases.cases.length) throw new Error('fixture suite needs a suite name and cases');
+  const ids = new Set();
+  for (const fixture of cases.cases) {
+    validateFixtureCase(fixture, ids);
+    if (fixture.trialRecovery) throw new Error(`${fixture.id}: trial recovery fixtures belong to the baseline corpus`);
+    const refs = [fixture.launchContext?.coffeeRef, ...(fixture.expected?.turns || []).map((turn) => turn?.focus)].filter(Boolean);
+    for (const ref of refs) if (!account.coffees.some((coffee) => coffee.id === ref)) throw new Error(`${fixture.id}: unknown coffee ${ref}`);
+  }
+  return { account, cases };
+}
+
 export function fixtureFactSheet(account, fixture = null) {
+  const espressoSetup = ['espressoMachineName', 'espressoMachine', 'espressoBasket', 'espressoGrinder', 'espressoGrinderModel', 'espressoGrinderCustomName'].some((key) => account.setup?.[key]);
+  const setupLine = espressoSetup
+    ? `\nSetup: default brewer ${account.setup.defaultMethod || 'not set'}; pour-over grinder ${account.setup.grinder || 'not set'}; espresso machine ${account.setup.espressoMachineName || account.setup.espressoMachine || 'not set'}, basket ${account.setup.espressoBasket || 'not set'}${account.setup.espressoBasketDoseGrams ? ` (${account.setup.espressoBasketDoseGrams}g)` : ''}, espresso grinder ${[account.setup.espressoGrinder, account.setup.espressoGrinderModel || account.setup.espressoGrinderCustomName].filter(Boolean).join(' ') || 'not set'}${account.setup.espressoSetupConfirmed ? ', setup confirmed' : ''}.`
+    : '';
   const summary = account.coffees.map((coffee) => {
     const recipes = (coffee.recipes || []).map((slot) => {
       const recipe = account.recipes[`${coffee.id}:${slot}`] || {};
-      return [recipe.displayName || slot, recipe.dose != null ? `${recipe.dose}g coffee` : null, recipe.water != null ? `${recipe.water}g water` : null, recipe.grind || null, recipe.temperature != null ? `${recipe.temperature}C` : null].filter(Boolean).join(', ');
+      return [recipe.displayName || slot, recipe.dose != null ? `${recipe.dose}g coffee` : null, recipe.water != null ? `${recipe.water}g water` : null, recipe.yield != null ? `${recipe.yield}g espresso out` : null, recipe.grind || null, recipe.grinderSetting != null ? `grinder setting ${recipe.grinderSetting}` : null, recipe.temperature != null ? `${recipe.temperature}C` : null, recipe.facts || null].filter(Boolean).join(', ');
     }).join(' | ') || 'none';
     const tastings = (account.tastings || []).filter((item) => item.coffeeId === coffee.id).map((item) => `${item.date}: ${item.notes || item.note || ''}`).join(' | ') || 'none';
     const brews = (account.brews || []).filter((item) => item.coffeeId === coffee.id).map((item) => `${item.date}: ${item.slot}, ${item.dose}g coffee, ${item.water}g water, ${item.grind}, ${item.drawdown}${item.notes || item.note ? `, note: ${item.notes || item.note}` : ''}`).join(' | ') || 'none';
     const attempts = (account.attempts || []).filter((item) => item.coffeeId === coffee.id).map((item) => `${item.date}: ${item.slot}, ${item.dose}g coffee, ${item.water}g water, ${item.grind}, ${item.drawdown}${item.notes || item.note ? `, attempt note: ${item.notes || item.note}` : ''}`).join(' | ') || 'none';
-    return `Jar ${coffee.jarSlot ?? 'off rotation'}: ${coffee.name} — ${coffee.roaster}, ${coffee.origin}, ${coffee.process}; roasted ${coffee.roastDate || 'unknown'}, opened ${coffee.openDate || 'unknown'}; recipes ${recipes}; brews ${brews}; attempts ${attempts}; tastings ${tastings}.`;
-  }).join('\n');
+    const day = (value) => (value ? String(value).replace(/:date$/, '') : 'unknown');
+    return `${coffee.status === 'SEALED' ? 'Sealed bag (unopened, on the shelf)' : `Jar ${coffee.jarSlot ?? 'off rotation'}`}: ${coffee.name} — ${coffee.roaster}, ${coffee.origin}, ${coffee.process}${coffee.roastLevel ? `, ${coffee.roastLevel} roast` : ''}; roasted ${day(coffee.roastDate)}, opened ${coffee.status === 'SEALED' ? 'not yet' : day(coffee.openDate)}; recipes ${recipes}; brews ${brews}; attempts ${attempts}; tastings ${tastings}.`;
+  }).join('\n') + setupLine;
   if (!fixture?.trialRecovery) return summary;
   const { coffeeId, slotKey, waterGrams } = fixture.trialRecovery;
   const recipe = account.recipes[`${coffeeId}:${slotKey}`];

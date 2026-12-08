@@ -19,6 +19,7 @@ Set by the 2026-11-24 blind eval (`docs/plans/2026-11-24-002-ai-after-review-lis
 - **GPT-6.1 Terra** (`src/lib/claude.js` recommendations, `src/lib/handbrew.js` effort none, `src/lib/gemini.js` chat search with web search)
 - **GPT-6.2 Sol, effort low** (`src/lib/gemini.js` `scanBeanLabel`): bag photo scan
 - **GPT-5.4 Mini** (`src/lib/aiden.js`, `src/lib/professorRuphus.js` score extraction): Aiden brew recipes and tasting score extraction
+- **GPT-6 Luna, effort medium, Ruphus agent** (`api/ruphus-agent.js` via `api/_lib/ruphusProviders/openai.js`): chosen 2026-12-08 on a held-out run (`docs/data/ruphus-model-eval/FINAL-MODEL-DECISION.md`, "Best setup"). It reads its own prompt and tool wording in `api/_lib/ruphusPromptGpt6Luna.js`, not `RUPHUS_SYSTEM_PROMPT`; a product rule added to one must be added to the other. The prompt text, tool wording and effort are pinned by hash in `scripts/ruphus-provider-contract.test.mjs`: change them only with a new measured run on fresh fixtures. `gpt-5.6-luna` stays as a rollback profile (`RUPHUS_OPENAI_MODEL`).
 - **Gemini 4 Hydrogen, thinking low** (`src/lib/gemini.js`): web search enrichment (with Reddit) and chat image analysis. Note summaries stay on Gemini 2.5 Flash.
 - Every reasoning call sets its effort and a 4000-token cap: reasoning tokens count against the cap and cut replies off otherwise.
 

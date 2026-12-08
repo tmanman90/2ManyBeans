@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 1,
+  "manifestHash": "0002c08d21e361b1",
+  "account": "ruphus-dev-fixture-tuning-b",
+  "setup": {"defaultMethod": "aiden", "grinder": "Ode 5", "units": "metric", "espressoMachine": "breville-barista-express", "espressoBasket": "stock-double-single-wall", "espressoGrinder": "integrated", "espressoSetupConfirmed": true},
+  "sealedCounts": {"active": 3, "finished": 0, "sealed": 2},
+  "coffees": [
+    {"id":"fixture-b-guatemala","name":"Guatemala La Bolsa","roaster":"Onyx Coffee Lab","origin":"Guatemala","process":"washed","roastLevel":"medium","status":"ACTIVE","jarSlot":1,"roastDate":"-12d","openDate":"-8d","recipes":["espresso","v60_hot"],"lastBrewDate":"-2d"},
+    {"id":"fixture-b-ethiopia","name":"Ethiopia Chelbesa","roaster":"Sey Coffee","origin":"Ethiopia","process":"natural","roastLevel":"light","status":"ACTIVE","jarSlot":2,"roastDate":"-15d","openDate":"-10d","recipes":["kalita_hot"],"lastBrewDate":"-1d"},
+    {"id":"fixture-b-costa-rica","name":"Costa Rica Las Lajas","roaster":"Black and White Coffee","origin":"Costa Rica","process":"honey","roastLevel":"medium","status":"ACTIVE","jarSlot":3,"roastDate":"-25d","openDate":"-20d","recipes":["aiden"],"lastBrewDate":"-4d"},
+    {"id":"fixture-b-kenya-sealed","name":"Kenya Kamwangi","roaster":"Tim Wendelboe","origin":"Kenya","process":"washed","roastLevel":"light","status":"SEALED","jarSlot":null,"roastDate":"-6d:date","openDate":null,"recipes":[],"lastBrewDate":null},
+    {"id":"fixture-b-colombia-sealed","name":"Colombia Pink Bourbon","roaster":"Onyx Coffee Lab","origin":"Colombia","process":"washed","roastLevel":"light","status":"SEALED","jarSlot":null,"roastDate":"-19d:date","openDate":null,"recipes":[],"lastBrewDate":null}
+  ],
+  "recipes": {
+    "fixture-b-guatemala:espresso":{"slot":"espresso","displayName":"espresso","dose":18,"yield":36,"grinderSetting":8},
+    "fixture-b-guatemala:v60_hot":{"slot":"v60_hot","displayName":"hot V60","method":"v60","mode":"hot","dose":16,"water":256,"grind":"Ode 5","temperature":93,"ratio":"1:16"},
+    "fixture-b-ethiopia:kalita_hot":{"slot":"kalita_hot","displayName":"hot Kalita","method":"kalita","mode":"hot","dose":18,"water":290,"grind":"Ode 4.6","temperature":95,"ratio":"1:16.1"},
+    "fixture-b-costa-rica:aiden":{"slot":"aiden","displayName":"Aiden","method":"aiden","mode":"hot","grind":"Ode 5","profileType":0,"title":"#3 Costa Rica Las Lajas","ratio":16.5,"bloomEnabled":true,"bloomRatio":2.5,"bloomDuration":40,"bloomTemperature":94,"ssPulsesEnabled":true,"ssPulsesNumber":3,"ssPulsesInterval":25,"ssPulseTemperatures":[94,93,92],"batchPulsesEnabled":true,"batchPulsesNumber":2,"batchPulsesInterval":30,"batchPulseTemperatures":[94,93],"grindRecommendation":{"singleServe":5,"batch":6.5},"facts":"Aiden profile at ratio 1:16.5, bloom 40 s at 94C, three single-serve pulses at 94, 93 and 92C; serving size is chosen on the machine"}
+  },
+  "brews": [
+    {"id":"fixture-b-brew-guatemala-v","coffeeId":"fixture-b-guatemala","slot":"v60_hot","date":"-2d","dose":16,"water":256,"grind":"Ode 5","drawdown":"3:05"},
+    {"id":"fixture-b-brew-ethiopia-k","coffeeId":"fixture-b-ethiopia","slot":"kalita_hot","date":"-1d","dose":18,"water":290,"grind":"Ode 4.6","drawdown":"3:30"},
+    {"id":"fixture-b-brew-costa-rica","coffeeId":"fixture-b-costa-rica","slot":"aiden","date":"-4d","dose":20,"water":330,"grind":"Ode 5","drawdown":"4:00"}
+  ],
+  "tastings": [
+    {"id":"fixture-b-tasting-guatemala","coffeeId":"fixture-b-guatemala","date":"-2d","notes":"chocolate and nutty, a bit flat","score":3},
+    {"id":"fixture-b-tasting-ethiopia","coffeeId":"fixture-b-ethiopia","date":"-1d","notes":"blueberry and bright, slightly sharp finish","score":4}
+  ],
+  "attempts": []
+}

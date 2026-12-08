@@ -5,6 +5,7 @@ import { FIXTURE_ROOT, loadFixtureManifest } from './ruphus-conversation-runner.
 import { canonicalHash } from '../src/lib/ruphus/contracts.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
+import { buildEspressoRecipe, espressoRecipeFingerprint, validateEspressoRecipe } from '../src/lib/espressoRecipes.js';
 import { SLOT_DEFINITIONS } from '../src/lib/ruphus/legacyRecipeResolver.js';
 import { isMain } from './is-main.mjs';
 
@@ -20,10 +21,12 @@ export function rewriteRelativeDates(value, now = new Date()) {
   if (Array.isArray(value)) return value.map((item) => rewriteRelativeDates(item, now));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, rewriteRelativeDates(item, now)]));
   if (typeof value !== 'string') return value;
-  const match = value.match(/^-(\d+)d$/);
+  // "-12d" becomes a full timestamp; "-12d:date" becomes a date-only string
+  // (YYYY-MM-DD), which is how the app stores roast and open dates.
+  const match = value.match(/^-(\d+)d(:date)?$/);
   if (!match) return value;
   const date = new Date(now.getTime() - Number(match[1]) * 24 * 60 * 60 * 1000);
-  return date.toISOString();
+  return match[2] ? date.toISOString().slice(0, 10) : date.toISOString();
 }
 
 function withoutUndefined(value) {
@@ -32,7 +35,28 @@ function withoutUndefined(value) {
   return value;
 }
 
-export function executableFixtureRecipe(recipe = {}, slotKey = recipe.slot) {
+// Espresso preferences a fixture account may declare under setup; they are
+// written to profile.preferences exactly as the app stores them.
+export const FIXTURE_ESPRESSO_SETUP_KEYS = Object.freeze(['espressoMachine', 'espressoMachineName', 'espressoBasket', 'espressoBasketDoseGrams', 'espressoGrinder', 'espressoGrinderModel', 'espressoGrinderCustomName', 'espressoSetupConfirmed']);
+
+// A fixture espresso recipe is { slot: 'espresso', dose, yield, grinderSetting?, temperatureOffsetF? }.
+// It is expanded with the app's own builder so the saved recipe passes the
+// same validation as one saved from the espresso screen.
+function espressoFixtureRecipe(recipe, { bean, setup }) {
+  const built = buildEspressoRecipe({ bean, setup, source: 'user_saved', doseGrams: recipe.dose, yieldGrams: recipe.yield });
+  if (!built.ok) throw new Error(`fixture espresso recipe is invalid: ${built.errors.join('; ')}`);
+  const next = built.recipe;
+  if (recipe.grinderSetting != null) next.grinderSetting = { ...next.grinderSetting, value: recipe.grinderSetting, source: 'user_saved' };
+  if (recipe.temperatureOffsetF != null) next.temperature = { ...next.temperature, offsetF: recipe.temperatureOffsetF };
+  if (recipe.generatedAt) next.generatedAt = recipe.generatedAt;
+  next.fingerprint = espressoRecipeFingerprint(next);
+  const validation = validateEspressoRecipe(next, { setup, coffeeId: bean.id });
+  if (!validation.valid) throw new Error(`fixture espresso recipe is invalid: ${validation.errors.join('; ')}`);
+  return next;
+}
+
+export function executableFixtureRecipe(recipe = {}, slotKey = recipe.slot, { bean = null, setup = null } = {}) {
+  if (slotKey === 'espresso' && bean && setup) return espressoFixtureRecipe(recipe, { bean, setup });
   if (!['kalita_hot', 'v60_hot'].includes(slotKey)) return recipe;
   const dose = Number(recipe.dose ?? recipe.coffeeGrams);
   const water = Number(recipe.water ?? recipe.waterGrams);
@@ -68,7 +92,10 @@ export function buildSeedPlan(account, { fixtureUid, now = new Date() } = {}) {
   const profile = {
     displayName: 'Ruphus Dev Fixture',
     username: null,
-    preferences: { brewMethod: seeded.setup?.defaultMethod || null, grinder: seeded.setup?.grinder || null, units: seeded.setup?.units || 'metric' },
+    preferences: {
+      brewMethod: seeded.setup?.defaultMethod || null, grinder: seeded.setup?.grinder || null, units: seeded.setup?.units || 'metric',
+      ...Object.fromEntries(FIXTURE_ESPRESSO_SETUP_KEYS.filter((key) => seeded.setup?.[key] != null).map((key) => [key, seeded.setup[key]])),
+    },
     subscription: {
       status: 'active',
       plan: 'pro-dev-fixture',
@@ -77,13 +104,26 @@ export function buildSeedPlan(account, { fixtureUid, now = new Date() } = {}) {
     },
   };
   const operations = [{ path: `users/${fixtureUid}`, data: profile }];
+  // Build each fixture recipe once: the bean copy and its revision snapshot
+  // must be the same object, or the save boundary reads it as outside drift.
+  const builtRecipes = new Map();
+  const fixtureSnapshot = (ref, slotKey) => {
+    if (!builtRecipes.has(ref)) {
+      const coffeeId = ref.slice(0, ref.lastIndexOf(':'));
+      const bean = (seeded.coffees || []).find((coffee) => coffee.id === coffeeId) || null;
+      // `facts` is a note for the judges' fact sheet, never part of the saved recipe.
+      const { facts: _facts, ...source } = seeded.recipes[ref];
+      builtRecipes.set(ref, withoutUndefined(executableFixtureRecipe(source, slotKey, { bean, setup: seeded.setup })));
+    }
+    return structuredClone(builtRecipes.get(ref));
+  };
   for (const coffee of seeded.coffees || []) {
     const activeRevisionIds = Object.fromEntries(Object.keys(seeded.recipes || {}).filter((ref) => ref.startsWith(`${coffee.id}:`)).map((ref) => [ref.slice(coffee.id.length + 1), ref]));
     const data = { ...coffee, ...(Object.keys(activeRevisionIds).length ? { activeRevisionIds } : {}) };
     for (const [slotKey, ref] of Object.entries(activeRevisionIds)) {
       const path = SLOT_DEFINITIONS[slotKey]?.path;
       if (!path) continue;
-      const snapshot = withoutUndefined(executableFixtureRecipe(seeded.recipes[ref], slotKey));
+      const snapshot = fixtureSnapshot(ref, slotKey);
       if (path.length === 1) data[path[0]] = snapshot;
       else data[path[0]] = { ...(data[path[0]] || {}), [path[1]]: snapshot };
     }
@@ -91,7 +131,7 @@ export function buildSeedPlan(account, { fixtureUid, now = new Date() } = {}) {
   }
   for (const [ref, recipe] of Object.entries(seeded.recipes || {})) {
     const [coffeeId, slotKey] = ref.split(':');
-    const snapshot = withoutUndefined(executableFixtureRecipe(recipe, recipe.slot || slotKey));
+    const snapshot = fixtureSnapshot(ref, recipe.slot || slotKey);
     operations.push({ path: `users/${fixtureUid}/recipeRevisions/${ref}`, data: { id: ref, coffeeId, slotKey: recipe.slot || slotKey, snapshot, snapshotHash: canonicalHash(snapshot) } });
   }
   for (const tasting of seeded.tastings || []) operations.push({ path: `users/${fixtureUid}/tastings/${tasting.id}`, data: { ...tasting, beanId: tasting.beanId || tasting.coffeeId } });

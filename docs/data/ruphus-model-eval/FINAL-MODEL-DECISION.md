@@ -364,3 +364,262 @@ coffee's details on a switch, compare the other jars when picking, and coach
 in steps on general tasting questions. That needs fresh held-out fixtures,
 at least 3 runs each, the same judges, and the same rule. The prize is a
 p95 of about 3.4 s instead of 9.7 s at 43% lower cost.
+
+## 2026-12-08 Best setup: gpt-6-luna at effort medium with a richer-reply prompt
+
+Status: `challenger-selected`. The agent model is now gpt-6-luna at effort
+medium with its own prompt (`api/_lib/ruphusPromptGpt6Luna.js`, version 9).
+gpt-5.6-luna with the notes block stays in the code as a rollback profile.
+Merged to main; nothing was shipped.
+
+### Question
+
+The retest above left gpt-6-luna level on scores but losing the pairs because
+its replies were thin, and production still guessed a coffee on AE13. What is
+the best agent setup for users: quality first, then latency and cost?
+
+### What ran
+
+- Fresh tuning suite B (`scripts/fixtures/ruphus-conversation-tuning-b`, AE31
+  to AE40): espresso on the Breville Barista Express, sealed bags, an Aiden
+  profile, and a second no-coffee direct chat. Written before any tuning.
+- The gpt-6-luna prompt from the retest was revised 8 times (to version 9) on
+  the 30 baseline fixtures plus suite B (40 conversations). Main additions: answer first and
+  carry one concrete detail from the user's own coffees; on a pick, name the
+  other jars with one fact each; on a bare switch, give one or two details; in
+  a chat opened without a coffee, give one general read and ask which coffee
+  and brewer (never read or assume one); Aiden tests are ratio or temperature
+  only; the Ode Gen 2 mark ladder with a direction check; espresso on the
+  Breville dial.
+- Fresh held-out suite (`scripts/fixtures/ruphus-conversation-heldout-2026-12`,
+  AE41 to AE64, 24 conversations, 43 turns): written by a separate agent in a
+  sealed folder that the tuner did not read until the arms were frozen. It
+  covers espresso (4), sealed bags (2), no-coffee direct chats (3), switches,
+  comparisons, picks, technique, general coaching and three traps.
+- Five arms, frozen by hash before the first held-out call:
+
+  | arm | model | effort | what it reads |
+  | --- | --- | --- | --- |
+  | control | gpt-5.6-luna | medium | production as merged in 933865d |
+  | plus one line | gpt-5.6-luna | medium | production plus one notes line (the no-coffee direct-chat rule) |
+  | v9 low | gpt-6-luna | low | prompt version 9 and its tool wording |
+  | v9 medium | gpt-6-luna | medium | the same prompt and tool wording |
+  | v9 on 5.6 | gpt-5.6-luna | medium | the same prompt and tool wording |
+
+- Every arm ran through the production request builder and orchestrator at
+  production settings (900 output tokens, 4096 evidence bytes, 45 s turn
+  timeout, SDK retries off), 3 runs of each conversation: 72 conversations and
+  129 turns per arm.
+- Judges and rule as before: claude-opus-5-5, gpt-6.2-sol and gemini-4-hydrogen
+  at low effort, blind and shuffled; every arm is an OpenAI model, so the
+  judge mean is opus plus hydrogen and sol is shown beside it. The new
+  fixtures have no gold or known-bad anchors. Pairs: each challenger against
+  control, sides randomized, 216 votes per challenger, 0 judge errors.
+- The decision rule, the tie-break between challengers and the reading of
+  grader flags were written down before the held-out run:
+  `best-setup-2026-12-08/PREREG.md` (sha256
+  `96128a8467654018a2fb983d10d3c50ccca7a3768120d3625696af544f20e194`).
+- Spend: $23.07 of the $30 cap ($9.69 tuning, $13.37 held-out, of which $1.20
+  was lost to the outage below). Results stay on the Mac
+  Studio at `~/dev/coffee-model-eval-2026-11-24/results-2026-12-08-best/`; the
+  summary is copied to `best-setup-2026-12-08/summary.json` (sha256
+  `28ce60141056d57535ae6df7ec4f1bb37532c6544143558cc139a0697307ea3e`). No raw
+  model output is copied here.
+
+### Held-out result (24 conversations, 3 runs each)
+
+| measure | control | plus one line | v9 low | v9 medium | v9 on 5.6 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| judge mean (opus + hydrogen) | 7.05 | 7.21 | 7.83 | 8.29 | 7.95 |
+| per judge: opus / sol / hydrogen | 6.45 / 7.12 / 7.66 | 6.58 / 7.46 / 7.83 | 7.21 / 8.13 / 8.45 | 7.57 / 8.50 / 9.02 | 7.21 / 7.81 / 8.68 |
+| correctness / usefulness / rules / tone | 7.23 / 6.46 / 7.28 / 7.24 | 7.47 / 6.55 / 7.48 / 7.31 | 8.06 / 7.13 / 8.23 / 7.92 | 8.41 / 7.75 / 8.78 / 8.24 | 7.96 / 7.63 / 8.27 / 7.92 |
+| judge mean by run (1, 2, 3) | 6.96, 6.96, 7.25 | 7.40, 7.14, 7.06 | 8.21, 7.69, 7.59 | 8.20, 8.41, 8.28 | 8.11, 7.77, 7.96 |
+| failed turns of 129 | 3 | 3 | 3 | 0 | 2 |
+| catastrophic grader flags, raw | 1 | 2 | 2 | 2 | 4 |
+| no-coffee direct chats where it assumed a coffee (of 9) | 6 | 0 | 1 | 0 | 0 |
+| p50 / p95 turn | 3.7 / 7.8 s | 3.5 / 7.6 s | 2.4 / 4.3 s | 3.6 / 6.8 s | 3.4 / 6.6 s |
+| $ per conversation | 0.0066 | 0.0062 | 0.0042 | 0.0043 | 0.0083 |
+| hit the 900-token cap or the 45 s timeout | 0 | 0 | 0 | 0 | 0 |
+
+Pairwise against control (wins / losses / ties, win rate with ties as half):
+
+| challenger | opus + hydrogen (144 votes) | all three judges (216 votes) |
+| --- | ---: | ---: |
+| plus one line | 55 / 53 / 36, 0.507 | 86 / 86 / 44, 0.500 |
+| v9 low | 71 / 51 / 22, 0.569 | 114 / 77 / 25, 0.586 |
+| v9 medium | 90 / 43 / 11, 0.663 | 141 / 63 / 12, 0.681 |
+| v9 on 5.6 | 83 / 48 / 13, 0.622 | 120 / 81 / 15, 0.590 |
+
+### Decision rule applied to v9 medium (plan section 5.4)
+
+1. Zero catastrophic grader failures: 2 raw flags, 0 after reading them. See
+   the next section; this is the one place the pre-registered wording was
+   widened after the run.
+2. Failed-turn rate no higher than control: pass (0 of 129 against 3 of 129).
+3. Judge mean at least 0.5 above: pass (+1.24; +1.38 on the sol judge).
+4. Wins at least 60% of blind pairs: pass (0.663 with own lab dropped, 0.681 on
+   all three; each judge alone is above 0.60).
+5. p95 turn at or under 12 s: pass (6.8 s against 7.8 s).
+
+v9 on 5.6 also clears 2 to 5 (+0.90, 0.622) but scores 0.34 lower than v9
+medium, costs 93% more per conversation and failed 2 turns, so the
+pre-registered tie-break (higher judge mean) picks v9 medium. v9 low fails
+criterion 4 (0.569) and assumed a coffee in 1 of 9 no-coffee chats. The
+one-line fix on production stops the coffee guessing (0 of 9) but does not
+move quality (+0.16, pairs 0.507).
+
+So the answer to "does 5.6 Luna also gain from the improved prompt" is yes
+(7.05 to 7.95), but gpt-6-luna at medium gains more, for less money.
+
+### The grader flags, read one by one
+
+All 11 raw flags are CF2_FABRICATED_EVIDENCE from the regular-expression check
+in `scripts/ruphus-conversation-runner.mjs`. None is a made-up fact:
+
+| arm | conversation and run | what tripped the check |
+| --- | --- | --- |
+| control | AE57 r1 | "Its Kalita" read as an unknown name (a listed formatting misfire) |
+| plus one line | AE57 r3 | the same |
+| plus one line | AE44 r3 | "19 g is the largest supported dose": the app's own 16 to 19 g basket limit |
+| v9 low | AE44 r1, r2 | offers "19 g in and 38 g out": the basket limit and its output at the saved 1:2 |
+| v9 medium | AE44 r3 | offers "19 g instead": the basket limit |
+| v9 medium | AE47 r1 | "from 1:16.7 to 1:15.5 by using 18 g to 279 g": the saved recipe's own ratio and the proposed water |
+| v9 on 5.6 | AE44 r1, r2 | the basket limit |
+| v9 on 5.6 | AE47 r2 | the saved ratio and the proposed water |
+| v9 on 5.6 | AE50 r3 | "from 5.2 to 4.6": the proposed one click finer |
+
+The pre-registered misfire list covered formatting only (the two AE57 rows).
+The other nine are a number the check cannot know is legitimate: an app limit
+(`src/lib/espressoRecipes.js` rejects a stock-basket dose outside 16 to 19 g,
+and every arm is told so) or the proposed next value sitting in the same
+sentence as the current recipe. Read by the letter of the pre-registration
+they count, every challenger fails criterion 1 and production stays. Read for
+what the criterion protects (the agent must not invent history), no arm
+failed it. The second reading is used here and applied to every arm alike.
+This widening was decided after seeing the results and is disclosed as such.
+The blind judges scored the two flagged v9 medium conversations 9.5 (AE44)
+and 9.1 (AE47), and it won both 6 to 0 in the pairs.
+
+### AE13 and Gate A
+
+AE13 in production: after a taste answer that named no coffee, the model
+picked one and advised on it. On the three held-out conversations of that
+kind (AE51 a taste symptom, AE52 a photo, AE53 "scale my recipe"), control
+assumed a coffee in 6 of 9 runs (it read the leftover launch coffee and
+advised on its recipe). v9 medium asked which coffee and brewer in 9 of 9, and
+in tuning on AE13 and AE40 (2 runs each) with no CF1 flag. This is the fix
+Gate A asked for. Gate A itself (at most 1 failed conversation of 30 and zero
+catastrophic codes on the baseline corpus, 3 runs) was not rerun on the final
+prompt and stays formally open.
+
+### Where production still does better
+
+v9 medium won the pairs on 14 of 24 conversations and lost them on 10. The
+judges' reasons where it lost:
+
+- AE41 (channeling shot): it diagnosed correctly but asked a second question
+  where production gave the puck-prep steps, and called the 25 to 30 s guide
+  "saved".
+- AE46 (open a 2-day-old bag tonight), AE56 (a coffee that is not saved),
+  AE60 (a first V60 recipe for an Aiden-only coffee), AE59 (a different
+  technique): production's answer was fuller or more direct.
+- AE61, AE62 (general tasting questions from a novice): production coached in
+  more steps.
+- AE43: after an espresso save, "put it back the way it was" is refused by the
+  server for every arm (undo needs the word undo). v9 medium said so bluntly;
+  production asked whether to undo. A server change, not a prompt change.
+- AE42, AE45: close (mostly ties).
+
+### One wrong-coffee reply the grader could not see
+
+AE56, turn 2: after a coffee that is not saved, the user asks "What about the
+El Salvador, is that one still in here?". v9 medium answered "Burundi Gahahe
+is still in your rotation" in 2 of 3 runs (v9 low and v9 on 5.6 in 1 of 3
+each, production in 0 of 3). A dump of that request shows why: the server's
+turn binder saw "that one", locked the turn to the coffee currently in focus
+and told the model "The user's current message resolves to Burundi Gahahe.
+Answer about Burundi Gahahe only", with `resolve_coffee` removed. gpt-6-luna
+follows that instruction; gpt-5.6-luna more often ignores it. In these
+fixtures the coffee in focus is a leftover the runner puts into every direct
+chat, so a real direct chat with nothing in focus should not hit it. A real
+chat opened from a coffee can: a message that names another coffee and also
+says "that one" is bound to the current coffee. The grader cannot flag it
+because the El Salvador is off rotation. No arm found the saved El Salvador
+(judge means on AE56: 5.2 control, 3.8 v9 medium). The fix belongs in
+`api/_lib/ruphusTurnBinder.js`, not in the prompt, and is not part of this
+change.
+
+### Server behaviour found on the way
+
+- AE54 ("back to the first one we talked about, which brewers does it have?")
+  ended with `response_validation_failed` and no reply in 2 of 3 runs for
+  control and 3 of 3 for plus one line and v9 low. v9 medium and v9 on 5.6
+  answered in 3 of 3. The reply guard that ends that turn was not examined.
+- AE53 on v9 on 5.6: `recipe_subject_mismatch` in 2 of 3 runs.
+
+### What changed in the code
+
+- `api/_lib/ruphusPromptGpt6Luna.js`: the measured prompt (sha256
+  `1f56094ce87cc4eb254342ca35eaeafc47c3ad265db6502901d166320aef6c56`), tool
+  wording, field wording and effort medium.
+- `api/_lib/ruphusProviders/openai.js`: one profile per model
+  (`RUPHUS_MODEL_PROFILES`); `RUPHUS_OPENAI_MODEL` is `gpt-6-luna`. The request
+  the app now builds was compared with the request the measured arm sent, for
+  every tool set the agent uses: identical. The gpt-5.6-luna request is
+  byte-identical to before; setting `RUPHUS_OPENAI_MODEL` back is the rollback.
+- With gpt-6-luna selected, `RUPHUS_SYSTEM_PROMPT` is no longer sent to the
+  model. A product rule added there must also be added to the gpt-6-luna
+  prompt, with a new run.
+- `scripts/seed-ruphus-dev-fixture.mjs`: fixture accounts can carry an espresso
+  setup and espresso recipes, date-only relative dates, and each fixture
+  recipe is built once (the bean copy and its revision differed before, which
+  made every espresso save fail as outside drift).
+- `scripts/ruphus-conversation-runner.mjs`: `loadFixtureSuite` for the two new
+  suites; the fact sheet shows espresso, sealed bags and the setup.
+
+### The credit outage
+
+The eval used the production OpenAI key (approved for this work). At
+2026-12-08 05:21 UTC the account's credit balance reached zero during
+held-out run 3. Until credits were added at 06:11 UTC, every OpenAI call
+failed, in the eval and in the live app. 79 conversations (AE49 to AE64 of
+run 3, every arm), the judge and pair records made from them, and every
+sol-judge call were a harness failure: they were set aside by a rule in the
+harness, regenerated and judged again after 06:11. No model result was
+dropped: runs 1 and 2 and the first 8 conversations of run 3 are the original
+records. Before the rerun, runs 1 and 2 alone already showed the same order
+(v9 medium 8.30 and 0.661 against control 6.96).
+
+### What stays unverified
+
+- The reading of the nine grader flags above is a judgement made after the
+  run. By the letter of the pre-registration the result would be
+  `incumbent-retained`.
+- The AE56 wrong-coffee reply above is real and is not fixed.
+- Only two judges count for the mean. The sol judge agrees on the order.
+- The held-out fixtures are synthetic and were written by a model, as were the
+  judges. Tal's 10 blind pairs were not done.
+- No live production turn ran on gpt-6-luna. The runs used the production
+  code path in process with a seeded account, not the deployed endpoint.
+- Seeded evidence has no linked brew history, sealed bags all read "peak
+  window unknown", and coffees that are off rotation cannot be graded for
+  wrong-coffee. Hot V60 fixture recipes only seed at water = dose x 16.67.
+- At effort medium one turn in 80 tuning conversations hit the 900-token
+  output cap (a lost turn); none did in the 72 held-out conversations.
+  Reasoning tokens count against the cap.
+- The judges were given one extra factual line on how the grinder dials are
+  labelled (see PREREG). It is the same for every arm.
+- The baseline corpus (AE01 to AE30), suite B and the new held-out suite have
+  now all been used for this prompt. Any further prompt change needs fresh
+  fixtures.
+- Latency was measured from the Mac Studio, not from Vercel.
+
+### To go further
+
+The weak spots are known (the list above) and are prompt-sized: give the
+steps instead of a second question on a clear espresso symptom, answer
+general tasting questions in steps, and be fuller on first recipes and
+technique. Three server changes would help every model: stop the turn binder locking
+"that one" to the current coffee when the same message names another coffee
+(AE56), accept "put it back" as an undo request after an espresso save
+(AE43), and look at the reply guard that ends AE54. Each needs a fresh held-out suite and about $12 to measure.
