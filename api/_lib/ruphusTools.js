@@ -2245,9 +2245,13 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
           // The first selection is a complete source-backed experiment. Do not
           // copy the current family's controls into it; later dose previews use
           // this selected recipe as their reviewed source of truth.
+          // The bean's default ratio is not a reviewed ratio edit: a picked
+          // technique keeps its own source ratio, as the automatic V60 path does.
+          const techniqueIntent = { ...extraction.intent };
+          delete techniqueIntent.targetRatio;
           const generated = manualSourceExperiment
             ? generateManualSourceTechniqueOption(selected.sourceId, extraction.intent, { ...(selected.sourceConfiguration || {}), sourceRevision: selected.sourceRevision, dose: selectedDose, grinder: snapshot.setup?.grinder }, extraction.evidence)
-            : generateV60TechniqueOption(selected.id, extraction.intent, { dose: selectedDose, grinder: snapshot.setup?.grinder }, extraction.evidence);
+            : generateV60TechniqueOption(selected.id, techniqueIntent, { dose: selectedDose, grinder: snapshot.setup?.grinder }, extraction.evidence);
           generated.recipe.techniqueLabel = selected.name;
           const preview = manualSourceExperiment
             ? createRecipePreview({ recipe: generated.recipe, dose: selectedDose })
