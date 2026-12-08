@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { buildOpenAIRequest, createOpenAIProvider, outputParts, RUPHUS_OPENAI_MODEL } from '../api/_lib/ruphusProviders/openai.js';
+import { buildOpenAIRequest, createOpenAIProvider, outputParts, RUPHUS_MODEL_NOTES, RUPHUS_OPENAI_MODEL } from '../api/_lib/ruphusProviders/openai.js';
 import { RUPHUS_SYSTEM_PROMPT } from '../api/_lib/ruphusPrompt.js';
 
 const responseEnvelope = (text, intent = 'information', state = 'answered', coffeeRef = null, slot = null) => JSON.stringify({ intent, state, text, coffeeRef, slot });
@@ -21,6 +22,12 @@ test('provider instructions preserve partial sensory answers and evidence-backed
   assert.match(instructions, /Treat a partial answer as partial/i);
   assert.match(instructions, /do not promise that extraction will stay unchanged/i);
   assert.equal(requests[0].input.at(-1).content, 'Thin');
+});
+
+test('Luna notes block is the exact text measured in the 2026-12-08 confirmation run', () => {
+  assert.equal(createHash('sha256').update(RUPHUS_MODEL_NOTES).digest('hex'), 'a7b957dd8d9fa746612910c0d9928eb70919ff89f12d41ceaf22761f61d208a9');
+  const request = buildOpenAIRequest({ instructions: 'coach', input: [], tools: [], maxOutputTokens: 1 });
+  assert.equal(request.instructions, `coach\n\nMODEL NOTES (apply to this conversation):\n${RUPHUS_MODEL_NOTES}`);
 });
 
 test('OpenAI adapter is pinned, stateless, and provider-neutral', () => {
