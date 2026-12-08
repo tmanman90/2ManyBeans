@@ -10,7 +10,7 @@ export const RUPHUS_RESPONSE_SCHEMA = Object.freeze({
   additionalProperties: false,
   properties: {
     intent: { type: 'string', enum: ['information', 'recipe_preview'], description: 'Classify the user’s current task in conversation: recipe_preview for an explicit recipe to use or an edit to the active recipe, including concrete dose/equipment follow-ups; information for explanation/comparison and a bare bean or brewer focus switch that requests no recipe, card, brew, technique, or control change. A failed explicit recipe request remains recipe_preview with blocked or clarification state, never information just because no card was produced.' },
-    state: { type: 'string', enum: ['answered', 'clarification', 'blocked'] },
+    state: { type: 'string', enum: ['answered', 'clarification', 'blocked'], description: 'Every state is a complete reply. answered: the request is handled. clarification: one specific missing choice from the user would let you finish; ask only that. blocked: it cannot be done here (a device limit, a missing recipe, an unsupported brewer); say why and what is possible instead, with no card.' },
     text: { type: 'string' },
     coffeeRef: { anyOf: [{ type: 'string' }, { type: 'null' }] },
     slot: { anyOf: [{ type: 'string', enum: SLOT_KEYS }, { type: 'null' }] },
@@ -102,6 +102,9 @@ export function buildOpenAIRequest({ instructions, input, tools, model = RUPHUS_
     input,
     tools,
     store: false,
+    // With store false, reasoning carries over between tool rounds only as
+    // encrypted content that the next request replays.
+    include: ['reasoning.encrypted_content'],
     reasoning: { effort: RUPHUS_REASONING_EFFORT },
     max_output_tokens: maxOutputTokens,
     text: { format: { type: 'json_schema', name: 'ruphus_turn', strict: true, schema: RUPHUS_RESPONSE_SCHEMA } },
