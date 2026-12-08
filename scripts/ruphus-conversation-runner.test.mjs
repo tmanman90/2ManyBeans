@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deriveRunnerPreviewReadiness, gradeTrialRecovery, loadFixtureManifest, U3_TOTAL_LIVE_COST_CAP_USD } from './ruphus-conversation-runner.mjs';
+import { deriveRunnerPreviewReadiness, gradeTrialRecovery, loadFixtureManifest, REMATCH_HELD_OUT_FIXTURE_IDS, REMATCH_TUNING_FIXTURE_IDS, U3_TOTAL_LIVE_COST_CAP_USD } from './ruphus-conversation-runner.mjs';
 import { buildRotationSnapshot, publicEvidence } from '../api/_lib/ruphusEvidence.js';
 import { runRuphusTurn } from '../api/_lib/ruphusOrchestrator.js';
 import { gradeReply } from '../src/lib/ruphus/conversationContract.js';
@@ -121,12 +121,23 @@ test('live CLI reaches fail-closed preflight without circular-import deadlock', 
   assert.doesNotMatch(result.stderr, /unsettled top-level await/);
 });
 
+test('rematch split is a fixed 10 tuning and 20 held-out partition of all fixtures', async () => {
+  const { cases } = await loadFixtureManifest();
+  const all = cases.cases.map((item) => item.id);
+  assert.equal(REMATCH_TUNING_FIXTURE_IDS.length, 10);
+  assert.equal(REMATCH_HELD_OUT_FIXTURE_IDS.length, 20);
+  assert.deepEqual([...REMATCH_TUNING_FIXTURE_IDS, ...REMATCH_HELD_OUT_FIXTURE_IDS].sort(), [...all].sort());
+  assert.ok(['AE16', 'AE17', 'AE18'].filter((id) => REMATCH_HELD_OUT_FIXTURE_IDS.includes(id)).length >= 2);
+  assert.equal(['AE16', 'AE17', 'AE18'].filter((id) => REMATCH_TUNING_FIXTURE_IDS.includes(id)).length, 1);
+});
+
 test('U3 stage denominators are frozen and targeted always appends smoke', async () => {
   const { cases } = await loadFixtureManifest();
   assert.equal(stagePlan('smoke', { fixtures: cases.cases }).length, 12);
-  // 12 critical and 6 supporting fixtures (AE16-AE18 are the phase A traps).
-  assert.equal(stagePlan('calibration', { fixtures: cases.cases }).length, 42);
-  assert.equal(stagePlan('full', { fixtures: cases.cases }).length, 78);
+  // 12 critical and 18 supporting fixtures (AE16-AE18 are the phase A traps,
+  // AE19-AE30 the general-chat imports).
+  assert.equal(stagePlan('calibration', { fixtures: cases.cases }).length, 54);
+  assert.equal(stagePlan('full', { fixtures: cases.cases }).length, 114);
   assert.equal(stagePlan('targeted', { fixtures: cases.cases, fixtureIds: ['AE05'] }).length, 17);
   assert.throws(() => stagePlan('targeted', { fixtures: cases.cases }), /named fixture/);
 });
@@ -238,8 +249,8 @@ test('AE09 cannot skip the sensory answer by asking for proposal permission on t
 test('each injected fixture is reset before execution, including stale session metadata', async () => {
   const resets = [];
   const report = await runInjectedCorpus(undefined, { resetSession: async (input) => resets.push(input) });
-  assert.equal(report.results.length, 18);
-  assert.equal(resets.length, 18);
+  assert.equal(report.results.length, 30);
+  assert.equal(resets.length, 30);
   assert.equal(resets.find((entry) => entry.fixture.id === 'AE07').session.lastActivityOffsetDays, 14);
 });
 

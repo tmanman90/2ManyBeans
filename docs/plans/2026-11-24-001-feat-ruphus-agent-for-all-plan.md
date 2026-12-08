@@ -355,11 +355,12 @@ Rules for every phase:
 
 **Gate A.** `npm run test:ruphus-u3` and every `scripts/ruphus-*.test.mjs` suite green. Each guard has a test that it still refuses and a test that the refusal does not end the turn. Rematch decision rule applied. The chosen model fails at most 1 of the 30 fixture conversations and has zero catastrophic grader codes.
 
-**Phase A status (2026-12-08).** A1 and A2 are built and merged; A3 and A4 are not run.
+**Phase A status (2026-12-08).** A1-A4 are done. Gate A is not yet met: one AE13 wrong-coffee flag remains (see A4).
 - N1-N5: a blocked reply with no card, an information or not-yet-earned proposal call, a second proposal in a turn (`proposal_limit`), and a second invalid Aiden change now complete the turn in text. Each guard still refuses, and a card under a blocked reply still ends the turn. Tests in `ruphus-u2-runtime`, `ruphus-u3-runtime`, `ruphus-aiden-conversation`.
 - N4 keeps parallel tool calls on: serialising reads would trade the bug for the two-round tool limit. N5 adds no no-change Aiden card (`no_recipe_change` stays); AE18 expects a text description instead.
 - N6: `include: ['reasoning.encrypted_content']` on agent requests. N7: no production change (the cap is already configurable); per-arm caps belong in the rematch shim. N9: reply states defined in the schema, three prompt contradictions removed.
-- A1: AE12 repaired, unscripted questions judged not fatal, traps AE16-AE18 added. Not done here: the 12 general-chat cases and the 10/20 split need `cases/chat.json` from `~/dev/coffee-model-eval-2026-11-24` on the Studio.
+- A1: AE12 repaired, unscripted questions judged not fatal, traps AE16-AE18 added, general-chat cases AE19-AE30 and the 10/20 split added.
+- A3/A4: rematch run 2026-12-08 ($13.24 of $30). No challenger passed; gpt-5.6-luna medium stays, now with the measured notes block (0 of 30 failed conversations with it, 2 without). Results and what stays unverified: `docs/data/ruphus-model-eval/FINAL-MODEL-DECISION.md`.
 - Every `scripts/ruphus-*.test.mjs` suite now runs inside `npm test`, except `ruphus-eval-corpus` and `ruphus-eval-report`: they compare the sealed August corpus with live recipe code and fail by design after any recipe change (5 tests). Re-seal, pin snapshots or retire them when A4 rewrites the decision record.
 - A3 needs a Studio thread with the provider keys and the eval shim, within the $30 cap.
 

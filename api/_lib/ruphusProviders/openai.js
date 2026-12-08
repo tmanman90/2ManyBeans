@@ -5,6 +5,25 @@ import { SLOT_KEYS } from '../../../src/lib/ruphus/contracts.js';
 export const RUPHUS_OPENAI_MODEL = 'gpt-5.6-luna';
 export const RUPHUS_REASONING_EFFORT = 'medium';
 
+// Per-model notes block (plan 2026-11-24-001, N9 and section 5.4). Fitted on the
+// 10 tuning fixtures and confirmed 2026-12-08 at production settings on all 30:
+// 0 of 30 failed conversations with it, 2 of 30 without. See
+// docs/data/ruphus-model-eval/FINAL-MODEL-DECISION.md. Keep the text and the
+// way it is appended byte-identical to what was measured.
+export const RUPHUS_MODEL_NOTES = [
+  '- You get at most two tool rounds per turn. Put every read you need into the first round; after the second round, answer in text.',
+  '- If the user asks for two cards or two changes, prepare at most one card (the first option) and offer the other in text. Never call the proposal tool twice in a turn.',
+  '- If a proposal call is refused (any ok:false code), do not retry it. Give the advice in text and say plainly that no card was made.',
+  '- Diagnose first. Do not prepare a recipe card in the same turn as a diagnosis unless the user explicitly asked for a change or a card. Give the advice in text and offer to prepare it.',
+  '- Keep every paragraph to three sentences or fewer.',
+  '- When you recommend a change, state its size and the exact numbers (for example grind 4.2 to 4.0, or 94 C to 96 C).',
+  '- Only say a card is prepared when a proposal tool call succeeded in this same turn.',
+].join('\n');
+
+export function withModelNotes(instructions) {
+  return `${instructions}\n\nMODEL NOTES (apply to this conversation):\n${RUPHUS_MODEL_NOTES}`;
+}
+
 export const RUPHUS_RESPONSE_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -98,7 +117,7 @@ export function buildOpenAIRequest({ instructions, input, tools, model = RUPHUS_
   if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 1) throw Object.assign(new Error('provider output cap must be configured'), { code: 'provider_config' });
   return {
     model,
-    instructions,
+    instructions: withModelNotes(instructions),
     input,
     tools,
     store: false,
