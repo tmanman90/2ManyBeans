@@ -37,7 +37,7 @@ const MANUAL_GENERATORS = Object.freeze({
 function primitiveShape() { return { kind: 'primitive' }; }
 
 function shapeFor(value) {
-  if (Array.isArray(value)) return { kind: 'array', item: value.length ? shapeFor(value[0]) : null };
+  if (Array.isArray(value)) return { kind: 'array', item: value.reduce((shape, child) => mergeShapes(shape, shapeFor(child)), null) };
   if (value && typeof value === 'object') {
     const fields = new Map();
     for (const [key, child] of Object.entries(value)) fields.set(key, shapeFor(child));
