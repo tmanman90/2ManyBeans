@@ -5,9 +5,11 @@ import { withCorsAuthPro } from './_lib/cors-auth.js';
 import { logApiUsage } from './_lib/costLogger.js';
 import {
   ALLOWED_MODELS,
+  CHAT_MODEL,
   FALLBACK_MODEL,
   RATE_LIMIT,
   buildClaudeParams,
+  refusalNotice,
 } from './_lib/claudeShared.js';
 
 const client = new Anthropic({
@@ -38,6 +40,7 @@ async function runStream({ params, req, res, decodedToken }) {
   let headersSent = false;
   let usage = null;
   let stopReason = null;
+  let wroteText = false;
   let usageLogged = false;
 
   const logOnce = () => {
@@ -87,11 +90,14 @@ async function runStream({ params, req, res, decodedToken }) {
     }
 
     if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
+      wroteText = true;
       writeNdjson(res, { type: 'delta', text: event.delta.text });
       continue;
     }
 
     if (event.type === 'message_stop') {
+      const notice = refusalNotice({ stopReason, wroteText });
+      if (notice) writeNdjson(res, { type: 'delta', text: notice });
       logOnce();
       writeNdjson(res, { type: 'usage', usage, stop_reason: stopReason });
       res.end();
@@ -119,13 +125,13 @@ async function runStream({ params, req, res, decodedToken }) {
 
 export default withCorsAuthPro(async (req, res, decodedToken) => {
   try {
-    const { system, messages, maxTokens = 1000, model: requestedModel = 'claude-sonnet-5' } = req.body;
+    const { system, messages, maxTokens = 1000, model: requestedModel = CHAT_MODEL } = req.body;
 
     if (!messages || !Array.isArray(messages)) {
       return res.status(400).json({ error: 'messages array is required' });
     }
 
-    const model = ALLOWED_MODELS.includes(requestedModel) ? requestedModel : 'claude-sonnet-5';
+    const model = ALLOWED_MODELS.includes(requestedModel) ? requestedModel : CHAT_MODEL;
     let params = buildClaudeParams({ model, maxTokens, system, messages });
 
     try {
