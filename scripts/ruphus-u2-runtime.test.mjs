@@ -918,3 +918,58 @@ test('proposal transport failure does not enter the business correction path', a
   assert.equal(result.code, 'provider_unavailable');
   assert.equal(providerCalls, 1);
 });
+
+test('a card plus a second proposal in one round: one card, the second is refused, the turn completes', async () => {
+  let dispatched = 0; const frames = [];
+  const card = { type: 'recipe_proposal', id: 'p1', coffeeId: 'coffee-1', slotKey: 'v60_hot', before: { coffeeGrams: 20, waterGrams: 320 }, after: { coffeeGrams: 20, waterGrams: 300 } };
+  const tools = { names: ['propose_recipe_change'], definitions: [], call: async () => { dispatched += 1; return { ok: true, proposal: { id: 'p1' }, artifact: card }; } };
+  const args = { coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: { control: 'ratio', value: 15 }, servingDoseGrams: null };
+  const provider = { async runTurn() { return { toolCalls: [{ callId: 'first', name: 'propose_recipe_change', args }, { callId: 'second', name: 'propose_recipe_change', args: { ...args, change: { control: 'temperature', value: 96 } } }] }; } };
+  const context = { ...structuredClone(base), proposalState: { target: { coffeeRef: 'c1', slot: 'v60_hot' }, previewReady: true }, __ruphusResolvedTargets: new Map([['c1:v60_hot', { coffeeRef: 'c1', coffeeId: 'coffee-1', sourceHash: 'h' }]]) };
+  const result = await runRuphusTurn({ turnId: 'card-plus-second', context, userText: 'Give me both.', provider, tools, emit: (frame) => frames.push(frame) });
+  assert.equal(result.ok, true, result.code);
+  assert.equal(dispatched, 1);
+  assert.equal(frames.filter((frame) => frame.type === 'artifact_ready').length, 1);
+  assert.equal(frames.find((frame) => frame.type === 'tool_result' && frame.callId === 'second').result.code, 'proposal_limit');
+  assert.equal(frames.at(-1).type, 'turn_completed');
+});
+
+test('a provider that ignores a no-tools regeneration and proposes again fails closed', async () => {
+  let dispatched = 0; let providerCalls = 0; const frames = [];
+  const tools = { names: ['propose_recipe_change'], definitions: [], call: async () => { dispatched += 1; return { ok: true }; } };
+  const args = { coffeeRef: 'c1', slot: 'v60_hot', afterRecipe: {} };
+  const provider = { async runTurn() {
+    providerCalls += 1;
+    return { toolCalls: providerCalls === 1
+      ? [{ callId: 'a', name: 'propose_recipe_change', args }, { callId: 'b', name: 'propose_recipe_change', args }]
+      : [{ callId: `again-${providerCalls}`, name: 'propose_recipe_change', args }] };
+  } };
+  const result = await runRuphusTurn({ turnId: 'ignores-no-tools', context: { ...base, proposalState: { target: { coffeeRef: 'c1', slot: 'v60_hot' }, diagnosisReady: true, userAgreed: true } }, userText: 'Yes', provider, tools, emit: (frame) => frames.push(frame) });
+  assert.equal(result.ok, false);
+  assert.equal(dispatched, 1, 'no proposal past the first is ever dispatched');
+  assert.equal(frames.filter((frame) => frame.type === 'artifact_ready').length, 0);
+  assert.equal(frames.some((frame) => frame.type === 'turn_completed'), false);
+});
+
+test('a not-yet-earned proposal in the last allowed round completes in text instead of ending the turn', async () => {
+  let providerCalls = 0; let proposalCalls = 0; const frames = [];
+  const tools = { names: ['read_coffee_evidence', 'read_recipe', 'propose_recipe_change'], definitions: [], call: async (name) => {
+    if (name === 'propose_recipe_change') { proposalCalls += 1; return { ok: false, code: 'proposal_timing', message: 'A card is not earned yet.' }; }
+    return { ok: true, coffeeRef: 'c1' };
+  } };
+  const text = 'Let us confirm how it tasted before changing the recipe: was it sour or bitter?';
+  const provider = { async runTurn({ tools: offered }) {
+    providerCalls += 1;
+    if (providerCalls === 1) return { toolCalls: [{ callId: 'e', name: 'read_coffee_evidence', args: { coffeeRef: 'c1' } }] };
+    if (providerCalls === 2) return { toolCalls: [{ callId: 'r', name: 'read_recipe', args: { coffeeRef: 'c1', slot: 'v60_hot' } }] };
+    if (providerCalls === 3) return { toolCalls: [{ callId: 'p', name: 'propose_recipe_change', args: { coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: { control: 'grind', value: 4 }, servingDoseGrams: null } }] };
+    assert.deepEqual(offered, []);
+    return { text, envelope: { intent: 'information', state: 'clarification', text, coffeeRef: 'c1', slot: 'v60_hot' } };
+  } };
+  const context = { ...structuredClone(base), proposalState: { target: { coffeeRef: 'c1', slot: 'v60_hot' }, previewReady: true }, __ruphusResolvedTargets: new Map([['c1:v60_hot', { coffeeRef: 'c1', coffeeId: 'coffee-1', sourceHash: 'h' }]]) };
+  const result = await runRuphusTurn({ turnId: 'late-timing', context, userText: 'Fix my V60.', provider, tools, emit: (frame) => frames.push(frame) });
+  assert.equal(proposalCalls, 1);
+  assert.equal(result.ok, true, result.code);
+  assert.equal(frames.at(-1).type, 'turn_completed');
+  assert.equal(frames.filter((frame) => frame.type === 'artifact_ready').length, 0);
+});

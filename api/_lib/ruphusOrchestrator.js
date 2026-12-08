@@ -23,7 +23,7 @@ const PROPOSAL_RECOVERABLE_FAILURES = new Set([
   'one_change_required', 'technique-conflict', 'unsupported-dose-profile', 'invalid_aiden_change', 'invalid_aiden_candidate',
 ]);
 const PROPOSAL_TIMING_RESULT = Object.freeze({ ok: false, code: 'proposal_timing', message: 'Resolve the coffee and recipe, then give the bounded recommendation before preparing its review card.' });
-const PROPOSAL_LIMIT_RESULT = Object.freeze({ ok: false, code: 'proposal_limit', message: 'One review card per turn. Answer in text; refer to the card already prepared if there is one.' });
+const PROPOSAL_LIMIT_RESULT = Object.freeze({ ok: false, code: 'proposal_limit', message: 'Only one review card can be prepared per turn, and this one was not. Answer in text.' });
 const TECHNIQUE_RECOVERY = 'I can explain a different source-backed technique for this brewer, but I couldn’t prepare its review recipe safely. Your saved recipe is unchanged.';
 const CARD_RECOVERY = 'I haven’t prepared a recipe card yet. Your saved recipe is unchanged.';
 const ESPRESSO_STALE_UNDO = 'I couldn’t undo that espresso save because the recipe changed afterward. Undo is unavailable, and your newer saved recipe is unchanged.';
@@ -1005,7 +1005,8 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
         throwIfCancelled();
         continue;
       }
-      if (finalProposal) {
+      const softRefusal = results.some((item) => item.name === 'propose_recipe_change' && ['proposal_timing', 'proposal_limit'].includes(item.result?.code));
+      if (finalProposal && !softRefusal) {
         const proposalFailure = results.find((item) => item.name === 'propose_recipe_change' && item.result?.ok !== true);
         throw Object.assign(new Error('proposal could not be prepared safely'), { code: proposalFailure?.result?.code || 'proposal_failed' });
       }
