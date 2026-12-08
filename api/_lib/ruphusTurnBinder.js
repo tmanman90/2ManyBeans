@@ -2,7 +2,9 @@ import { appendLedger, MAX_LEDGER_BYTES } from './ruphusEvidence.js';
 import { resolveCoffeeReference } from '../../src/lib/ruphus/referenceResolver.js';
 
 const text = (value) => String(value ?? '').trim();
-const normalize = (value) => text(value).toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// fold keeps punctuation (clause breaks matter below); normalize drops it.
+const fold = (value) => text(value).toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+const normalize = (value) => fold(value).replace(/[^a-z0-9]+/g, ' ').trim();
 const SUPPORTED_PRONOUN = /^(?:this|that|current|earlier|previous)(?:\s+(?:coffee|bean|one))?$|^(?:back\s+to\s+)?the\s+first\s+(?:coffee|bean|one)$/i;
 const PRONOUN_PHRASE = /\b(?:this|that|current|earlier|previous)\s+(?:coffee|bean|one)\b/i;
 const RECIPE_PRONOUN = /\b(this|that|current)\s+(?:(?:hot|iced)\s+)?(?:(?:kalita(?:\s+(?:155|185))?|v60|aiden)\s+)?(?:trial(?:\s+recipe)?|recipe)\b/i;
@@ -17,6 +19,7 @@ const EXPLICIT_REFERENCE_ACTION = /\b(?:use|make|brew|try|pick|choose|switch\s+t
 const IDENTITY_HEDGE = /\b(?:maybe|perhaps|possibly|might|may|probably|likely|think|guess|unsure|unclear)\b/i;
 const REFERENCE_NEGATOR = /\b(?:don['’]t|do not|never|no|without|can['’]t|cannot|shouldn['’]t|wouldn['’]t|didn['’]t|did not)\b/i;
 const OTHER = /\bother\b/i;
+const OTHER_COFFEE = /\bother\s+(?:coffee|bean|one)\b/i;
 const DESCRIPTOR = /^(?:now\s+)?the\s+[a-z0-9][a-z0-9' -]{0,64}\s+one[.!?]?$/i;
 const CONTEXTUAL_TECHNIQUE_FOLLOWUP = /^(?:show|give)\s+me\s+(?:another|a\s+different)\s+(?:one|option)[.!?]?$/i;
 const CURRENT_UNDO_REFERENCE = /^(?:(?:nah|no|okay|ok|please)\s+)*(?:(?:can|could|would)\s+you\s+)?(?:(?:put\s+(?:it|that)\s+back(?:\s+how\s+it\s+was)?)|(?:(?:undo|revert|reverse)\s+(?:that|it))|back\s+how\s+it\s+was)(?:\s*,?\s*please)?$/i;
@@ -41,8 +44,87 @@ const TRUSTED_TECHNIQUE_ALIASES = Object.freeze({
 });
 const TECHNIQUE_EXPERIMENT_KINDS = new Set(['v60_technique', 'manual_source_technique']);
 const DELIVERED_PROPOSAL_STATUSES = new Set(['ready', 'proposed', 'applying', 'applied', 'kept', 'attempt_created', 'prepared']);
+// A pronoun is the weakest pointer in a message: on its own it means the coffee
+// the chat is already on. Anything else the same message says about a coffee
+// outranks it, so "What about the El Salvador, is that one still in here?" is
+// about the El Salvador, never about the coffee in focus.
+const CLAUSE_BREAK = /[,.;:?!\n]|\s[-–—]\s/g;
+const INTRODUCED_NOUN = /\b(?:the|a|an|my|another|some)\s+(?!(?:one|coffee|bean)\b)[a-z0-9]/;
+// What may come right before a phrase that points at a saved coffee: the start
+// of the message or of a clause, "about", "and", "or", or "the", "my", "that"
+// and the like with at most one word between ("the washed Honduras"). Anything
+// else describes ("is this one from Ethiopia?") or introduces a coffee the
+// user has just met ("a new Ethiopia", "a bag of Yemen from Passenger").
+const POINTER_LEAD = /(?:^|[,.;:?!\n]|\s[-–—]|\b(?:about|and|or)|\b(?:the|my|our|that|this)(?:\s+(?!(?:coffee|bean|one)\b)[a-z0-9]+)?)\s*$/;
+const ROASTER_SUFFIX = /(?:\s+(?:coffees?|roasters?|roastery|company|co|lab))+$/;
+const DEMONYM_ENDING = '(?:n|an|ian|vian)?';
 const FOCUS_ENTRY = 'coffee_focus';
 const REFERENCE_CONSTRAINT_ENTRY = 'coffee_reference_constraint';
+
+const coffeeKey = (coffee) => normalize(coffee?.name || coffee?.coffeeName);
+
+// Where the message names a saved coffee by part of what identifies it: its
+// origin ("the El Salvador", "the Ethiopian"), its roaster with or without
+// "Coffee Roasters", its farm or region, or its name without the origin and
+// process ("the Los Naranjos"). Process alone is a property, not a name.
+function savedCoffeeMentions(message, coffees) {
+  return coffees.flatMap((coffee) => {
+    const origin = normalize(coffee?.origin);
+    const roaster = normalize(coffee?.roaster);
+    const lot = [origin, normalize(coffee?.process)].filter(Boolean)
+      .reduce((name, part) => name.replace(` ${part} `, ' '), ` ${coffeeKey(coffee)} `).trim();
+    const phrases = new Set([origin, lot, roaster, roaster.replace(ROASTER_SUFFIX, ''), normalize(coffee?.farm), normalize(coffee?.region)]
+      .filter((phrase) => phrase.length > 2));
+    return [...phrases].flatMap((phrase) => {
+      const pattern = new RegExp(`(?<![a-z0-9])${phrase.split(' ').join('[^a-z0-9]+')}${phrase === origin ? DEMONYM_ENDING : ''}(?![a-z0-9])`, 'g');
+      return [...message.matchAll(pattern)]
+        .filter((match) => POINTER_LEAD.test(message.slice(0, match.index)))
+        .map((match) => ({ coffee, phrase, start: match.index, end: match.index + match[0].length }));
+    });
+  });
+}
+
+// Of the saved coffees one phrase fits, the user means the nearest: a coffee
+// in a jar before a sealed bag, a sealed bag before a finished coffee. Without
+// this, "the Ethiopia" would be a question about every Ethiopia ever archived.
+const shelfDistance = (coffee) => (coffee?.status === 'FINISHED' ? 2 : coffee?.status === 'SEALED' ? 1 : 0);
+const nearestMentions = (mentions) => mentions.filter((mention) => !mentions.some((other) => other.start === mention.start && shelfDistance(other.coffee) < shelfDistance(mention.coffee)));
+
+// What a message with a pronoun says beyond the pronoun. Returns the words
+// that name the saved coffee the pronoun points back at (with the coffees
+// they can mean), null when the message is about more than the current coffee
+// and nothing here can pick one (the model sorts it out with its own tools),
+// or undefined when the pronoun stands alone and the current coffee is the
+// right reading.
+function namedInsteadOfCurrent(value, coffees, current) {
+  const message = fold(value);
+  const mentions = savedCoffeeMentions(message, coffees);
+  const pronoun = message.match(PRONOUN_PHRASE);
+  // "This coffee" is the one on screen; only "that one" reaches back.
+  const pointsBack = pronoun?.[0].startsWith('that');
+  if (mentions.length) {
+    // "The El Salvador, is that one ..." points back at what was just named,
+    // and the resolver locks it or exposes the candidates when several fit.
+    const lastEnd = Math.max(...mentions.map(({ end }) => end));
+    if (pointsBack && message.slice(lastEnd, pronoun.index).search(CLAUSE_BREAK) >= 0) {
+      const nearest = nearestMentions(mentions).sort((left, right) => left.start - right.start);
+      return { reference: [...new Set(nearest.map(({ phrase }) => phrase))].join(' '), coffees: [...new Set(nearest.map(({ coffee }) => coffee))] };
+    }
+    // "Is the Burundi always this bright? Tell me about this coffee" only
+    // names the current coffee. "Is the Honduras better than this one?" and
+    // "Not that one, the Honduras" put a second coffee in play, so no single
+    // target is trusted.
+    const onCurrent = new Set(mentions.filter(({ coffee }) => coffeeKey(coffee) === normalize(current)).map(({ start }) => start));
+    return mentions.every(({ start }) => onCurrent.has(start)) ? undefined : null;
+  }
+  if (!pointsBack) return undefined;
+  // A coffee that is not saved cannot be matched by name, but the shape is
+  // the same: an earlier clause brings something up ("Just got a bag of
+  // Yemen, ...") and "that one" points back at it, not at the chat's coffee.
+  const earlier = message.slice(0, pronoun.index);
+  const lastBreak = [...earlier.matchAll(CLAUSE_BREAK)].at(-1)?.index ?? -1;
+  return lastBreak >= 0 && INTRODUCED_NOUN.test(earlier.slice(0, lastBreak)) ? null : undefined;
+}
 
 function candidateCoffee(coffee, coffeeRef) {
   const coffeeName = text(coffee?.name || coffee?.coffeeName);
@@ -293,9 +375,15 @@ function isSupportedReference(userText, coffees, ledger, launchContext, refs, pr
     return current ? { reference: 'current coffee', current } : null;
   }
   const phrase = value.match(PRONOUN_PHRASE)?.[0];
-  if (phrase) return { reference: phrase, current: currentName({ coffees, ledger, launchContext, refs }), certainty: referenceCertainty(value, phrase) };
-  const recipePronoun = value.match(RECIPE_PRONOUN);
-  if (recipePronoun) return { reference: `${recipePronoun[1]} coffee`, current: currentName({ coffees, ledger, launchContext, refs }) };
+  const recipePronoun = phrase ? null : value.match(RECIPE_PRONOUN);
+  // "Not this one, the other one" is the OTHER reference below, not a pronoun.
+  if ((phrase || recipePronoun) && !OTHER_COFFEE.test(value)) {
+    const current = currentName({ coffees, ledger, launchContext, refs });
+    const named = namedInsteadOfCurrent(value, coffees, current);
+    if (named !== undefined) return named && { ...named, certainty: referenceCertainty(value, named.reference) };
+    if (phrase) return { reference: phrase, current, certainty: referenceCertainty(value, phrase) };
+    return { reference: `${recipePronoun[1]} coffee`, current };
+  }
   if (SUPPORTED_PRONOUN.test(value) || OTHER.test(value) || DESCRIPTOR.test(value)) {
     return { reference: value, current: currentName({ coffees, ledger, launchContext, refs }) };
   }
@@ -347,14 +435,14 @@ export function bindRuphusTurn({ userText = '', coffees = [], ledger = {}, launc
   const resolverLedger = supported.current && (!Array.isArray(ledger?.namedCoffees) || !ledger.namedCoffees.length)
     ? { ...ledger, namedCoffees: [supported.current] }
     : ledger;
-  const reference = supported.current && /^(?:this|current|that|earlier|previous)\b/i.test(supported.reference)
+  const reference = supported.current && !OTHER.test(supported.reference) && /^(?:this|current|that|earlier|previous)\b/i.test(supported.reference)
     ? supported.current
     : supported.reference;
   const priorConstraint = activeReferenceConstraint(resolverLedger);
   const constrainedReference = priorConstraint && DESCRIPTOR.test(supported.reference)
     ? `${priorConstraint} ${supported.reference}`
     : reference;
-  const result = resolveCoffeeReference({ reference: constrainedReference, coffees: inventory, ledger: resolverLedger });
+  const result = resolveCoffeeReference({ reference: constrainedReference, coffees: supported.coffees || inventory, ledger: resolverLedger });
   const binding = publicResult(result, refs);
   if (binding.status === 'none') return { status: 'none', ledger, refs: {}, launchHintConsumed: false };
   if (binding.status === 'ambiguous') {

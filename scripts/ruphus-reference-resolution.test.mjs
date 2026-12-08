@@ -289,3 +289,99 @@ test('read-only comparison and historical technique references bind only to deli
   });
   assert.equal(mixed.status, 'none');
 });
+
+// The saved coffees of the held-out eval account (AE53, AE56): three jars, one
+// coffee off rotation and three sealed bags. The chat is on the Burundi.
+const shelf = [
+  { id: 'burundi', refKey: 'c-burundi', name: 'Burundi Gahahe', roaster: 'Passenger Coffee', origin: 'Burundi', process: 'washed', status: 'ACTIVE', jarSlot: 1 },
+  { id: 'honduras', refKey: 'c-honduras', name: 'Honduras Las Moras', roaster: 'Counter Culture Coffee', origin: 'Honduras', process: 'natural', status: 'ACTIVE', jarSlot: 2 },
+  { id: 'brazil', refKey: 'c-brazil', name: 'Brazil Serra Negra', roaster: 'Verve Coffee Roasters', origin: 'Brazil', process: 'pulped natural', status: 'ACTIVE', jarSlot: 3 },
+  { id: 'salvador', name: 'El Salvador Los Naranjos', roaster: 'George Howell Coffee', origin: 'El Salvador', process: 'washed', status: 'ACTIVE', jarSlot: null },
+  { id: 'mexico', name: 'Mexico Ozolotepec', roaster: 'Equator Coffees', origin: 'Mexico', process: 'washed', status: 'SEALED', jarSlot: null },
+  { id: 'peru', name: 'Peru La Lima', roaster: 'Passenger Coffee', origin: 'Peru', process: 'washed', status: 'SEALED', jarSlot: null },
+  { id: 'old-brazil', name: 'Brazil Daterra', roaster: 'Onyx Coffee Lab', origin: 'Brazil', process: 'natural', status: 'FINISHED', jarSlot: null },
+];
+const shelfRefs = { 'c-burundi': 'burundi', 'c-honduras': 'honduras', 'c-brazil': 'brazil' };
+const onBurundi = (userText) => bindRuphusTurn({ userText, coffees: shelf, refs: shelfRefs, ledger: { entries: [], namedCoffees: ['Burundi Gahahe'] } });
+const outcome = (binding) => binding.status === 'locked' ? binding.coffeeName : binding.status === 'ambiguous' ? binding.candidates.map((item) => item.coffeeName) : null;
+
+test('a coffee named in the message outranks "that one" (AE56, AE53)', () => {
+  const cases = [
+    ['What about the El Salvador, is that one still in here?', 'El Salvador Los Naranjos'],
+    ['What about El Salvador, is that one still in here?', 'El Salvador Los Naranjos'],
+    ["Right, I haven't added it yet. What about the El Salvador, is that one still in here?", 'El Salvador Los Naranjos'],
+    ['And the Los Naranjos? Is that coffee still good?', 'El Salvador Los Naranjos'],
+    ['The George Howell - can I brew that one iced?', 'El Salvador Los Naranjos'],
+    ['The Brazil, on the Kalita. Go ahead and scale that one.', 'Brazil Serra Negra'],
+    ['What about the Brazilian, is that one ready?', 'Brazil Serra Negra'],
+  ];
+  for (const [userText, expected] of cases) {
+    assert.equal(outcome(onBurundi(userText)), expected, userText);
+    // The eval runner's shape: nothing named yet, the Burundi only a launch leftover.
+    assert.equal(outcome(bindRuphusTurn({ userText, coffees: shelf, refs: shelfRefs, launchContext: { surface: 'direct', coffeeRef: 'c-burundi' } })), expected, userText);
+    assert.equal(outcome(bindRuphusTurn({ userText, coffees: shelf, refs: shelfRefs })), expected, `${userText} (nothing in focus)`);
+  }
+  const moved = onBurundi('What about the El Salvador, is that one still in here?');
+  assert.equal(moved.refs[moved.coffeeRef], 'salvador', 'an off-rotation coffee gets a usable ref');
+  const followUp = bindRuphusTurn({ userText: 'Is that one washed?', coffees: shelf, refs: { ...shelfRefs, ...moved.refs }, ledger: moved.ledger });
+  assert.equal(outcome(followUp), 'El Salvador Los Naranjos', 'the next bare pronoun follows the coffee just named');
+});
+
+test('"that one" after a reference that fits several saved coffees asks instead of guessing', () => {
+  const sealed = onBurundi('The Mexico and the Peru, is that one ready to open?');
+  assert.deepEqual(outcome(sealed), ['Mexico Ozolotepec', 'Peru La Lima']);
+  assert.equal(sealed.ledger.entries.length, 0, 'asking does not move the focus');
+  const colombias = { coffees, refs: { 'c-a': 'a', 'c-b': 'b' }, ledger: { namedCoffees: ['El Vergel'] } };
+  assert.deepEqual(outcome(bindRuphusTurn({ ...colombias, userText: 'What about the Colombia, is that one washed?' })), ['El Vergel', 'Colombia La Esperanza']);
+  const hedged = onBurundi('Maybe the El Salvador, is that one in here?');
+  assert.equal(hedged.certainty, 'conditional');
+  assert.deepEqual(outcome(hedged), ['El Salvador Los Naranjos']);
+});
+
+test('a phrase that fits several saved coffees means the nearest one: a jar, then a sealed bag, then the archive', () => {
+  const onHonduras = (userText) => bindRuphusTurn({ userText, coffees: shelf, refs: shelfRefs, ledger: { entries: [], namedCoffees: ['Honduras Las Moras'] } });
+  assert.equal(outcome(onHonduras('What about the Passenger, is that one washed?')), 'Burundi Gahahe', 'the jar, not the sealed Peru');
+  assert.equal(outcome(onHonduras('What about the Passenger Peru, is that one ready to open?')), 'Peru La Lima', 'both words together pick the sealed bag');
+  assert.equal(outcome(onHonduras('The Brazil, is that one ready?')), 'Brazil Serra Negra', 'the jar, not the finished Brazil');
+  assert.equal(outcome(onHonduras('And the Onyx? Is that one all gone?')), 'Brazil Daterra', 'a finished coffee is still found when nothing nearer fits');
+});
+
+test('a second coffee or an unsaved coffee in the message is never bound to the current coffee', () => {
+  for (const userText of [
+    'what about the el salvador is that one still in here',
+    'Is the Honduras better than this one?',
+    'Not that one, the Honduras.',
+    'Use the Honduras instead of that trial.',
+    'I opened the Honduras today. How should I brew this one?',
+    'What about the Yemen, is that one still in here?',
+    'Just got a bag of Yemen Haraaz from Proud Mary. What recipe do I have for that one?',
+    'I just bought a new Honduras from Sey, do I have a recipe for that one?',
+    'Just got a bag of Yemen from Passenger. What recipe do I have for that one?',
+    'Not this one, the other one.',
+    'That other one',
+  ]) {
+    const binding = onBurundi(userText);
+    assert.equal(binding.status, 'none', userText);
+    assert.equal(binding.ledger.entries.length, 0, userText);
+  }
+  const colombias = { coffees, refs: { 'c-a': 'a', 'c-b': 'b' }, ledger: { namedCoffees: ['El Vergel'] } };
+  assert.equal(bindRuphusTurn({ ...colombias, userText: 'That other Colombia' }).coffeeRef, 'c-b');
+});
+
+test('a pronoun with nothing else to point at still means the current coffee', () => {
+  for (const userText of [
+    'Is that one still in here?',
+    'Thanks, is that one washed?',
+    'Tell me about this coffee.',
+    'How should I brew that coffee on the V60?',
+    'Is this coffee from Passenger?',
+    'Is that one from Brazil?',
+    'Does this one taste like Honduras?',
+    'Is this coffee Brazilian?',
+    'The Burundi, is that one washed?',
+    'I used the V60 today. Is this coffee supposed to taste sour?',
+    'Any other tips for this coffee?',
+    'Save this trial.',
+    'Keep that recipe.',
+  ]) assert.equal(outcome(onBurundi(userText)), 'Burundi Gahahe', userText);
+});

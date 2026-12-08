@@ -549,6 +549,15 @@ because the El Salvador is off rotation. No arm found the saved El Salvador
 `api/_lib/ruphusTurnBinder.js`, not in the prompt, and is not part of this
 change.
 
+Update, later on 2026-12-08: fixed in the binder. A coffee named in the
+message now outranks "that one", a phrase that fits several saved coffees
+asks, and a second or unsaved coffee in the message leaves the turn unbound.
+AE53 turn 2 ("The Brazil, on the Kalita. Go ahead and scale that one.") had
+the same wrong lock. Of the 184 scripted turns and branch answers in the three
+fixture sets, only those two bindings changed. Tests:
+`scripts/ruphus-reference-resolution.test.mjs` and
+`scripts/ruphus-context.test.mjs`. Not re-run with live model calls.
+
 ### Server behaviour found on the way
 
 - AE54 ("back to the first one we talked about, which brewers does it have?")
@@ -595,7 +604,8 @@ records. Before the rerun, runs 1 and 2 alone already showed the same order
 - The reading of the nine grader flags above is a judgement made after the
   run. By the letter of the pre-registration the result would be
   `incumbent-retained`.
-- The AE56 wrong-coffee reply above is real and is not fixed.
+- The AE56 wrong-coffee reply above is real. It was fixed in the binder after
+  this run and has not been re-measured with live calls.
 - Only two judges count for the mean. The sol judge agrees on the order.
 - The held-out fixtures are synthetic and were written by a model, as were the
   judges. Tal's 10 blind pairs were not done.

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { createRuphusTools } from '../api/_lib/ruphusTools.js';
 import { buildRuphusContext } from '../api/_lib/ruphusContext.js';
 import { localDaysAgo } from './test-dates.mjs';
 import { sanitizeEvidence } from '../src/lib/ruphus/sanitizeEvidence.js';
@@ -186,4 +188,46 @@ test('naming a sealed bag binds to its sealed shelf ref', async () => {
   assert.equal(context.turnBinding?.status, 'locked');
   assert.equal(context.turnBinding.coffeeRef, sealedRef);
   assert.equal(context.__ruphusRefs[sealedRef], 'sealed-1');
+});
+
+// AE56 and AE53 of the held-out eval, run through the real context builder with
+// the eval's own account. The runner leaves the jar 1 coffee (the Burundi) as
+// a launch leftover in every direct chat, which is what the old binder locked.
+const heldOut = (file) => JSON.parse(readFileSync(new URL(`./fixtures/ruphus-conversation-heldout-2026-12/${file}`, import.meta.url), 'utf8'));
+const heldOutTurn = (id, turn) => heldOut('cases.json').cases.find((item) => item.id === id).turns[turn];
+async function heldOutContext(userText) {
+  const account = heldOut('dev-account.json');
+  const readers = {
+    listCoffees: async () => account.coffees, readSetup: async () => account.setup,
+    readCoffee: async ({ coffeeId }) => account.coffees.find((coffee) => coffee.id === coffeeId),
+    readRecipe: async () => [], readBrews: async () => [], readTastings: async () => [],
+  };
+  const burundi = account.coffees.find((coffee) => coffee.jarSlot === 1).id;
+  const context = await buildRuphusContext({ uid: 'u1', contextRef: { surface: 'direct', coffeeRef: burundi }, userText, evidenceByteCap: 20000, readers });
+  return { context, readers };
+}
+
+test('AE56: "What about the El Salvador, is that one still in here?" is about the El Salvador, not the coffee in focus', async () => {
+  const userText = heldOutTurn('AE56', 1);
+  assert.match(userText, /What about the El Salvador, is that one still in here\?/);
+  const { context, readers } = await heldOutContext(userText);
+  assert.deepEqual({ status: context.turnBinding.status, coffeeName: context.turnBinding.coffeeName }, { status: 'locked', coffeeName: 'El Salvador Los Naranjos' });
+  const target = buildDynamicEvidenceBlock(context).match(/<AUTHORITATIVE_TURN_TARGET>[\s\S]*<\/AUTHORITATIVE_TURN_TARGET>/)[0];
+  assert.match(target, /resolves to El Salvador Los Naranjos\. Answer about El Salvador Los Naranjos only/);
+  assert.doesNotMatch(target, /Burundi/);
+  // The El Salvador is off rotation, so it has no snapshot ref. The bound ref must read it.
+  const evidence = await createRuphusTools({ uid: 'u1', context, readers }).call('read_coffee_evidence', { coffeeRef: context.turnBinding.coffeeRef, windowDays: 14 });
+  assert.equal(evidence.coffee.coffee.name, 'El Salvador Los Naranjos');
+});
+
+test('AE53: "The Brazil, on the Kalita. Go ahead and scale that one." is about the Brazil', async () => {
+  const { context } = await heldOutContext(heldOutTurn('AE53', 1));
+  assert.deepEqual({ status: context.turnBinding.status, coffeeName: context.turnBinding.coffeeName }, { status: 'locked', coffeeName: 'Brazil Serra Negra' });
+  assert.equal(context.methodBinding.slot, 'kalita_hot');
+});
+
+test('a coffee that is not saved, followed by "that one", leaves the model to answer instead of binding the coffee in focus', async () => {
+  const { context } = await heldOutContext('Just got a bag of Yemen Haraaz from Proud Mary. What recipe do I have for that one?');
+  assert.equal(context.turnBinding, undefined);
+  assert.doesNotMatch(buildDynamicEvidenceBlock(context), /AUTHORITATIVE_TURN_TARGET/);
 });
