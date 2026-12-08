@@ -231,7 +231,8 @@ for (const [label, userText, binding] of [
     tools: guardedTools,
     emit: () => {},
   });
-  assert.equal(blocked.code, 'response_blocked', `${label} blocked recovery should remain blocked`);
+  assert.equal(blocked.ok, true, `${label} blocked reply completes the turn`);
+  assert.equal(blocked.state, 'blocked', `${label} blocked recovery should remain blocked`);
   assert.equal(undoCalls, 0, `${label} blocked recovery must not dispatch Undo`);
 }
 

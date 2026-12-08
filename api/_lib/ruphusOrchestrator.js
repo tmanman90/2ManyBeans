@@ -1017,6 +1017,14 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
     // not override a valid information response or manufacture recipe intent.
     // Failed proposals are already corrected above; missing preview artifacts
     // use the single envelope recovery below, with exact-read tools available.
+    // A blocked reply is an honest "I can't do that here" and completes the
+    // turn like any answer: its text still goes through the preparation-claim
+    // and reply checks below. It ends the turn only if a card would ride
+    // along with it, because a card must never sit under a refusal.
+    if (responseEnvelope?.state === 'blocked'
+      && artifacts.some((artifact) => ['recipe_proposal', 'action_receipt'].includes(artifact?.type))) {
+      throw Object.assign(new Error('provider marked a turn with a card blocked'), { code: 'response_blocked', responseText: safeRecoveryText(text) });
+    }
     if (responseEnvelope?.state === 'blocked') {
       // The provider can lose the server-only receipt marker on a resumed
       // chat and classify a plainly authorized Undo as an unprepared card.
@@ -1064,8 +1072,6 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
         } else {
           throw Object.assign(new Error('provider marked the turn blocked'), { code: 'response_blocked', responseText: safeRecoveryText(text) });
         }
-      } else {
-        throw Object.assign(new Error('provider marked the turn blocked'), { code: 'response_blocked', responseText: safeRecoveryText(text) });
       }
     }
     const artifactIssue = envelopeArtifactIssue(responseEnvelope, artifacts, context);
@@ -1091,7 +1097,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       && responseEnvelope?.state === 'answered'
       && responseEnvelope?.coffeeRef === noChangeRecovery.coffeeRef
       && responseEnvelope?.slot === noChangeRecovery.slot;
-    if (proposalRecoveryAttempted && !hasCurrentCard && responseEnvelope?.state !== 'clarification' && !noChangeAnswered) {
+    if (proposalRecoveryAttempted && !hasCurrentCard && !['clarification', 'blocked'].includes(responseEnvelope?.state) && !noChangeAnswered) {
       throw Object.assign(new Error('proposal recovery did not fulfill the recipe request'), { code: 'proposal_failed', responseText: safeRecoveryText(text) });
     }
     if (!hasCurrentCard && PREPARATION_CLAIM.test(text)) {
