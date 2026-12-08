@@ -376,7 +376,7 @@ test('iced size binding survives a new turn and can replace a saved smaller conf
   const tools = createRuphusTools({ uid, context, readers });
   const read = await tools.call('read_recipe', { coffeeRef: context.launchCoffeeId, slot: 'kalita_iced' });
   assert.equal(read.preparingNewConfiguration, true);
-  await assert.rejects(tools.call('propose_recipe_change', { coffeeRef: context.launchCoffeeId, slot: 'kalita_iced', intent: 'information', servingDoseGrams: 18 }), { code: 'proposal_timing' });
+  assert.equal((await tools.call('propose_recipe_change', { coffeeRef: context.launchCoffeeId, slot: 'kalita_iced', intent: 'information', servingDoseGrams: 18 })).code, 'proposal_timing');
   const result = await tools.call('propose_recipe_change', { coffeeRef: context.launchCoffeeId, slot: 'kalita_iced', intent: 'recipe_preview', change: null, servingDoseGrams: 18 });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.artifact.after.kalitaSize, '185');

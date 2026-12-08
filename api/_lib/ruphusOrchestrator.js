@@ -22,6 +22,8 @@ const PROPOSAL_RECOVERABLE_FAILURES = new Set([
   'invalid_proposal_intent', 'invalid_ratio_preview',
   'one_change_required', 'technique-conflict', 'unsupported-dose-profile', 'invalid_aiden_change', 'invalid_aiden_candidate',
 ]);
+const PROPOSAL_TIMING_RESULT = Object.freeze({ ok: false, code: 'proposal_timing', message: 'Resolve the coffee and recipe, then give the bounded recommendation before preparing its review card.' });
+const PROPOSAL_LIMIT_RESULT = Object.freeze({ ok: false, code: 'proposal_limit', message: 'One review card per turn. Answer in text; refer to the card already prepared if there is one.' });
 const TECHNIQUE_RECOVERY = 'I can explain a different source-backed technique for this brewer, but I couldn’t prepare its review recipe safely. Your saved recipe is unchanged.';
 const CARD_RECOVERY = 'I haven’t prepared a recipe card yet. Your saved recipe is unchanged.';
 const ESPRESSO_STALE_UNDO = 'I couldn’t undo that espresso save because the recipe changed afterward. Undo is unavailable, and your newer saved recipe is unchanged.';
@@ -452,6 +454,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
   const toolNames = []; const proposalIds = []; const artifacts = []; const toolEvidence = []; const usageSamples = []; const providerRetrySamples = [];
   let proposalClaimed = false;
   let proposalRecoveryAttempted = false;
+  let aidenLimitExplained = false;
   let noChangeRecovery = null;
   let proposalRetryAvailable = false;
   let sensoryRepairBinding = null;
@@ -780,7 +783,6 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       const proposalRequests = calls.filter((request) => request.name === 'propose_recipe_change');
       // Validate the whole round before dispatching any tool. This keeps the
       // one-proposal rule atomic while independent reads remain concurrent.
-      if (proposalRequests.length > 1 || (proposalClaimed && !proposalRetryAvailable && proposalRequests.length > 0)) throw Object.assign(new Error('at most one proposal is allowed per turn'), { code: 'proposal_timing' });
       for (const request of calls) {
         if (!tools.names?.includes(request.name) || RUPHUS_FORBIDDEN_TOOL_NAMES.includes(request.name)
           || (!READS.has(request.name) && request.name !== 'propose_recipe_change' && !RUPHUS_ESPRESSO_TOOL_NAMES.includes(request.name))) throw Object.assign(new Error('model requested an unavailable action'), { code: 'forbidden_tool' });
@@ -809,9 +811,18 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
           ],
         };
       }
-      const blockedProposalCalls = new Set();
+      // One review card per turn. A proposal past that limit, or one whose
+      // exact target is not verified, is refused without being dispatched, so
+      // nothing is stored and the model can still finish the turn in text.
+      const proposalLimitReached = proposalClaimed && !proposalRetryAvailable;
+      let proposalInRound = false;
+      const blockedProposalCalls = new Map();
       for (const request of calls) {
-        if (request.name === 'propose_recipe_change' && !proposalEligibleForTarget(context, request.args || {})) blockedProposalCalls.add(request.callId || request);
+        if (request.name === 'propose_recipe_change') {
+          if (proposalLimitReached || proposalInRound) blockedProposalCalls.set(request.callId || request, PROPOSAL_LIMIT_RESULT);
+          else if (!proposalEligibleForTarget(context, request.args || {})) blockedProposalCalls.set(request.callId || request, PROPOSAL_TIMING_RESULT);
+          proposalInRound = true;
+        }
         if (READS.has(request.name)) readCalls += 1;
       }
       if (proposalRequests.length) {
@@ -823,9 +834,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       toolCalls += calls.length;
       const readRoundStartedAt = performance.now();
       const settled = await Promise.allSettled(calls.map((request) => runTool(request, {
-        blockedResult: blockedProposalCalls.has(request.callId || request)
-          ? { ok: false, code: 'proposal_timing', message: 'Resolve the coffee and recipe, then give the bounded recommendation before preparing its review card.' }
-          : null,
+        blockedResult: blockedProposalCalls.get(request.callId || request) || null,
       })));
       readRoundMs = Math.max(readRoundMs, performance.now() - readRoundStartedAt);
       const rejected = settled.find((item) => item.status === 'rejected');
@@ -945,6 +954,20 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       });
       if (failedProposal) {
         if (proposalRecoveryAttempted) {
+          // The Aiden limits are a fixed device rule, not a transient error:
+          // after the one correction, explain them in text instead of ending
+          // the turn. Every other second validation failure stays terminal.
+          if (failedProposal.result.code === 'invalid_aiden_change' && !aidenLimitExplained) {
+            aidenLimitExplained = true;
+            response = await runProvider({
+              turnId, context, userText, conversation: context?.conversation || [], tools: [], previous: response,
+              toolResult: { results }, regeneration: true,
+              correctiveInstruction: 'The Aiden profile change failed its device limits twice, so no card was prepared and nothing was saved. In a short blocked or clarification reply, say what the Aiden can change here (ratio 1:14 to 1:20 in half steps, or the temperature curve within 50 to 99 C; dose and water are chosen on the machine) and offer the closest valid change in words. Do not call a tool or claim a card.',
+              signal,
+            });
+            throwIfCancelled();
+            continue;
+          }
           throw Object.assign(new Error('bounded proposal correction failed'), { code: failedProposal.result.code, responseText: 'I couldn’t prepare that recipe change safely. Your saved recipe is unchanged.' });
         }
         proposalRecoveryAttempted = true;
@@ -992,6 +1015,16 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
           ? 'Here’s the trial recipe you chose. Review it below, then choose “Make this my recipe” to save it.'
           : 'Here’s the exact trial recipe for review. Your saved recipe is unchanged.';
         break;
+      }
+      if (results.some((item) => item.result?.code === 'proposal_limit')) {
+        response = await runProvider({
+          turnId, context, userText, conversation: context?.conversation || [], tools: [], previous: response,
+          toolResult: { results }, regeneration: true,
+          correctiveInstruction: 'Only one review card can be prepared per turn and no further card was prepared. Answer the user in text from the evidence already loaded. Do not call another tool or claim a new card or save.',
+          signal,
+        });
+        throwIfCancelled();
+        continue;
       }
       const prematureProposal = results.some((item) => item.name === 'propose_recipe_change' && item.result?.code === 'proposal_timing');
       if (prematureProposal) {

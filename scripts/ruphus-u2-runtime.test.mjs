@@ -166,11 +166,14 @@ test('typed preview remains denied for information-only or unbound calls', async
   const before = generateV60Recipe({}, { dose: 15 });
   const context = { ...structuredClone(base), userText: 'Explain why this V60 recipe works.', __ruphusRefs: { c1: 'coffee-1' }, __ruphusResolvedTargets: new Map(), proposalState: { target: null, diagnosisReady: false, userAgreed: false, proposalIssued: false } };
   const tools = createRuphusTools({ uid: 'owner', context, readers: { readRecipe: async () => before } });
-  await assert.rejects(() => tools.call('propose_recipe_change', { coffeeRef: 'c1', slot: 'v60_hot', intent: 'information', change: { control: 'grind', value: '4.0' }, experiment: null }), (error) => error.code === 'proposal_timing');
+  assert.equal((await tools.call('propose_recipe_change', { coffeeRef: 'c1', slot: 'v60_hot', intent: 'information', change: { control: 'grind', value: '4.0' }, experiment: null })).code, 'proposal_timing');
+  assert.deepEqual(tools.definitions.find((definition) => definition.name === 'propose_recipe_change').parameters.properties.intent.enum, ['recipe_preview'], 'the proposal tool only prepares cards');
   const unbound = await tools.call('propose_recipe_change', { coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: { control: 'grind', value: '4.0' }, experiment: null });
   assert.equal(unbound.code, 'proposal_target_required');
   await tools.call('read_recipe', { coffeeRef: 'c1', slot: 'v60_hot' });
-  await assert.rejects(() => tools.call('propose_recipe_change', { coffeeRef: 'c1', slot: 'v60_hot', intent: 'information', change: { control: 'grind', value: '4.0' }, experiment: null }), (error) => error.code === 'proposal_timing');
+  const informationAfterRead = await tools.call('propose_recipe_change', { coffeeRef: 'c1', slot: 'v60_hot', intent: 'information', change: { control: 'grind', value: '4.0' }, experiment: null });
+  assert.equal(informationAfterRead.code, 'proposal_timing');
+  assert.equal(informationAfterRead.artifact, undefined);
   context.proposalState.target = { coffeeRef: 'c2', slot: 'v60_hot' };
   const mismatch = await tools.call('propose_recipe_change', { coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: { control: 'grind', value: '4.0' }, experiment: null });
   assert.equal(mismatch.code, 'proposal_target_mismatch');
@@ -441,7 +444,10 @@ test('conditional sensory diagnosis cannot mint proposal authority', async () =>
   } };
   const tools = createRuphusTools({ uid: 'u1', context: current, readers: { readRecipe: async () => before } });
   await tools.call('read_recipe', { coffeeRef: 'c1', slot: 'v60_hot' });
-  await assert.rejects(() => tools.call('propose_recipe_change', { coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: { control: 'dose', value: 16 } }), (error) => error.code === 'proposal_timing');
+  const premature = await tools.call('propose_recipe_change', { coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: { control: 'dose', value: 16 } });
+  assert.equal(premature.ok, false);
+  assert.equal(premature.code, 'proposal_timing');
+  assert.equal(premature.artifact, undefined);
   assert.equal(current.proposalState.proposalIssued, false);
 });
 test('proposal handoff names the exact change and makes review authority explicit', () => {
@@ -669,21 +675,30 @@ test('unavailable evidence cannot be turned into an absence claim', async () => 
   assert.equal(frames.at(-1).type, 'turn_completed');
 });
 
-test('proposal eligibility is exact-target scoped and one proposal per round is atomic', async () => {
+test('proposal eligibility is exact-target scoped and a second proposal in a round is refused, not fatal', async () => {
   const unrelated = { ...base, proposalState: { target: { coffeeRef: 'c2', slot: 'v60_hot' }, diagnosisReady: true, userAgreed: true } };
   assert.equal(proposalEligibleForTarget(unrelated, { coffeeRef: 'c1', slot: 'v60_hot' }), false);
   assert.equal(proposalEligibleForTarget({ ...base, proposalState: { target: { coffeeRef: 'c1', slot: 'v60_hot' }, diagnosisReady: true, userAgreed: true } }, { coffeeRef: 'c1', slot: 'v60_hot' }), true);
   const exactRead = { ...base, __ruphusResolvedTargets: new Map([['c1:v60_hot', { coffeeRef: 'c1', coffeeId: 'coffee-1', sourceHash: 'recipe-hash' }]]), proposalState: { target: { coffeeRef: 'c1', slot: 'v60_hot' }, diagnosisReady: false, userAgreed: false } };
   assert.equal(proposalEligibleForTarget(exactRead, { coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview' }), true);
   assert.equal(proposalEligibleForTarget(exactRead, { coffeeRef: 'c1', slot: 'v60_hot', intent: 'information' }), false);
-  let dispatched = 0; const frames = [];
+  let dispatched = 0; let providerCalls = 0; const frames = [];
   const tools = { names: ['propose_recipe_change'], definitions: [], call: async () => { dispatched += 1; return { ok: true }; } };
-  const provider = { async runTurn() { return { toolCalls: [
-    { callId: 'proposal-1', name: 'propose_recipe_change', args: { coffeeRef: 'c1', slot: 'v60_hot', afterRecipe: {} } },
-    { callId: 'proposal-2', name: 'propose_recipe_change', args: { coffeeRef: 'c1', slot: 'v60_hot', afterRecipe: {} } },
-  ] }; } };
+  const provider = { async runTurn({ tools: offered }) {
+    providerCalls += 1;
+    if (providerCalls === 1) return { toolCalls: [
+      { callId: 'proposal-1', name: 'propose_recipe_change', args: { coffeeRef: 'c1', slot: 'v60_hot', afterRecipe: {} } },
+      { callId: 'proposal-2', name: 'propose_recipe_change', args: { coffeeRef: 'c1', slot: 'v60_hot', afterRecipe: {} } },
+    ] };
+    assert.deepEqual(offered, [], 'the follow-up after a refused second card offers no tools');
+    return { text: 'One change at a time: try the first one.', envelope: { intent: 'information', state: 'answered', text: 'One change at a time: try the first one.', coffeeRef: null, slot: null } };
+  } };
   const result = await runRuphusTurn({ turnId: 'proposal-atomic', context: { ...base, proposalState: { target: { coffeeRef: 'c1', slot: 'v60_hot' }, diagnosisReady: true, userAgreed: true } }, userText: 'Yes', provider, tools, emit: (frame) => frames.push(frame) });
-  assert.equal(result.ok, false); assert.equal(result.code, 'proposal_timing'); assert.equal(dispatched, 0); assert.equal(frames.at(-1).type, 'turn_interrupted');
+  assert.equal(result.ok, true, result.code);
+  assert.equal(dispatched, 1, 'the second proposal is never dispatched, so nothing is stored for it');
+  const refused = frames.find((frame) => frame.type === 'tool_result' && frame.callId === 'proposal-2');
+  assert.equal(refused.result.code, 'proposal_limit');
+  assert.equal(frames.at(-1).type, 'turn_completed');
 });
 
 test('parallel tool calls start before either Promise settles and preserve completion order in frames', async () => {
