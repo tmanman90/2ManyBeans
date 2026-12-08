@@ -308,6 +308,7 @@ const outcome = (binding) => binding.status === 'locked' ? binding.coffeeName : 
 test('a coffee named in the message outranks "that one" (AE56, AE53)', () => {
   const cases = [
     ['What about the El Salvador, is that one still in here?', 'El Salvador Los Naranjos'],
+    ['What about El Salvador, is that one still in here?', 'El Salvador Los Naranjos'],
     ["Right, I haven't added it yet. What about the El Salvador, is that one still in here?", 'El Salvador Los Naranjos'],
     ['And the Los Naranjos? Is that coffee still good?', 'El Salvador Los Naranjos'],
     ['The George Howell - can I brew that one iced?', 'El Salvador Los Naranjos'],
@@ -340,6 +341,7 @@ test('"that one" after a reference that fits several saved coffees asks instead 
 test('a phrase that fits several saved coffees means the nearest one: a jar, then a sealed bag, then the archive', () => {
   const onHonduras = (userText) => bindRuphusTurn({ userText, coffees: shelf, refs: shelfRefs, ledger: { entries: [], namedCoffees: ['Honduras Las Moras'] } });
   assert.equal(outcome(onHonduras('What about the Passenger, is that one washed?')), 'Burundi Gahahe', 'the jar, not the sealed Peru');
+  assert.equal(outcome(onHonduras('What about the Passenger Peru, is that one ready to open?')), 'Peru La Lima', 'both words together pick the sealed bag');
   assert.equal(outcome(onHonduras('The Brazil, is that one ready?')), 'Brazil Serra Negra', 'the jar, not the finished Brazil');
   assert.equal(outcome(onHonduras('And the Onyx? Is that one all gone?')), 'Brazil Daterra', 'a finished coffee is still found when nothing nearer fits');
 });
@@ -354,6 +356,7 @@ test('a second coffee or an unsaved coffee in the message is never bound to the 
     'What about the Yemen, is that one still in here?',
     'Just got a bag of Yemen Haraaz from Proud Mary. What recipe do I have for that one?',
     'I just bought a new Honduras from Sey, do I have a recipe for that one?',
+    'Just got a bag of Yemen from Passenger. What recipe do I have for that one?',
     'Not this one, the other one.',
     'That other one',
   ]) {
@@ -372,6 +375,9 @@ test('a pronoun with nothing else to point at still means the current coffee', (
     'Tell me about this coffee.',
     'How should I brew that coffee on the V60?',
     'Is this coffee from Passenger?',
+    'Is that one from Brazil?',
+    'Does this one taste like Honduras?',
+    'Is this coffee Brazilian?',
     'The Burundi, is that one washed?',
     'I used the V60 today. Is this coffee supposed to taste sour?',
     'Any other tips for this coffee?',

@@ -50,9 +50,12 @@ const DELIVERED_PROPOSAL_STATUSES = new Set(['ready', 'proposed', 'applying', 'a
 // about the El Salvador, never about the coffee in focus.
 const CLAUSE_BREAK = /[,.;:?!\n]|\s[-–—]\s/g;
 const INTRODUCED_NOUN = /\b(?:the|a|an|my|another|some)\s+(?!(?:one|coffee|bean)\b)[a-z0-9]/;
-// "A new Ethiopia" or "a bag of Kenya" introduces a coffee the user has just
-// met. It is not a pointer at the saved coffee from the same origin.
-const INDEFINITE_LEAD = /\b(?:a|an|another|some|new|different)\s+(?:[a-z0-9]+\s+){0,2}$/;
+// What may come right before a phrase that points at a saved coffee: the start
+// of the message or of a clause, "about", "and", "or", or "the", "my", "that"
+// and the like with at most one word between ("the washed Honduras"). Anything
+// else describes ("is this one from Ethiopia?") or introduces a coffee the
+// user has just met ("a new Ethiopia", "a bag of Yemen from Passenger").
+const POINTER_LEAD = /(?:^|[,.;:?!\n]|\s[-–—]|\b(?:about|and|or)|\b(?:the|my|our|that|this)(?:\s+(?!(?:coffee|bean|one)\b)[a-z0-9]+)?)\s*$/;
 const ROASTER_SUFFIX = /(?:\s+(?:coffees?|roasters?|roastery|company|co|lab))+$/;
 const DEMONYM_ENDING = '(?:n|an|ian|vian)?';
 const FOCUS_ENTRY = 'coffee_focus';
@@ -75,7 +78,7 @@ function savedCoffeeMentions(message, coffees) {
     return [...phrases].flatMap((phrase) => {
       const pattern = new RegExp(`(?<![a-z0-9])${phrase.split(' ').join('[^a-z0-9]+')}${phrase === origin ? DEMONYM_ENDING : ''}(?![a-z0-9])`, 'g');
       return [...message.matchAll(pattern)]
-        .filter((match) => !INDEFINITE_LEAD.test(message.slice(0, match.index)))
+        .filter((match) => POINTER_LEAD.test(message.slice(0, match.index)))
         .map((match) => ({ coffee, phrase, start: match.index, end: match.index + match[0].length }));
     });
   });
@@ -107,9 +110,10 @@ function namedInsteadOfCurrent(value, coffees, current) {
       const nearest = nearestMentions(mentions).sort((left, right) => left.start - right.start);
       return { reference: [...new Set(nearest.map(({ phrase }) => phrase))].join(' '), coffees: [...new Set(nearest.map(({ coffee }) => coffee))] };
     }
-    // "Is this coffee from Passenger?" only describes the current coffee.
-    // "Is the Honduras better than this one?" and "Not that one, the
-    // Honduras" put a second coffee in play, so no single target is trusted.
+    // "Is the Burundi always this bright? Tell me about this coffee" only
+    // names the current coffee. "Is the Honduras better than this one?" and
+    // "Not that one, the Honduras" put a second coffee in play, so no single
+    // target is trusted.
     const onCurrent = new Set(mentions.filter(({ coffee }) => coffeeKey(coffee) === normalize(current)).map(({ start }) => start));
     return mentions.every(({ start }) => onCurrent.has(start)) ? undefined : null;
   }
