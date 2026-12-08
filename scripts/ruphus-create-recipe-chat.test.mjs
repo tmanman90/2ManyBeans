@@ -129,7 +129,7 @@ test('absent V60 creation exposes reviewed bounds and rejects out-of-range ratio
   const { tools } = harness({ code: 'recipe_missing' }, 'Make a new V60 recipe for Jar one');
   const read = await tools.call('read_recipe', { coffeeRef: 'c1', slot: 'v60_hot' });
   assert.deepEqual(read.creation.configurations[0].bounds.ratio, [15, 18.5]);
-  assert.deepEqual(read.creation.configurations[0].bounds.temperatureC, [92, 100]);
+  assert.deepEqual(read.creation.configurations[0].bounds.temperatureC, [90, 100]);
   assert.equal(read.creation.configurations[1].bounds, undefined, 'Switch configuration must not inherit classic V60 bounds');
   const rejected = await tools.call('propose_recipe_change', {
     coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: { control: 'ratio', value: 14 },

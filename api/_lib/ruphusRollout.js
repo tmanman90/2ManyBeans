@@ -33,7 +33,7 @@ const TRACE_CODES = new Set([
   'active_revision_not_found', 'legacy_recipe_ambiguous', 'recipe_invalid', 'recipe_missing', 'recipe_slot_mismatch',
   'read_timeout', 'read_failed', 'tool_failed', 'tool_unavailable', 'coffee_required', 'slot_required', 'invalid_tool_input',
   'cross_owner_or_context', 'invalid_launch_item', 'launch_item_not_found', 'unsupported_technique_brewer', 'source_format_unsupported',
-  'invalid_recipe_intent', 'proposal_timing', 'proposal_target_required', 'proposal_target_mismatch',
+  'invalid_recipe_intent', 'proposal_timing', 'proposal_limit', 'proposal_target_required', 'proposal_target_mismatch',
   'proposal_target_stale', 'proposal_failed', 'proposal_validation_failed', 'invalid_proposal', 'invalid_proposal_intent',
   'invalid_dose_preview', 'invalid_ratio_preview', 'invalid_aiden_change', 'invalid_recipe', 'one_change_required', 'no_recipe_change',
   'duplicate_alternative', 'physical_grind_required', 'technique_option_required', 'source_recipe_control_unsupported',

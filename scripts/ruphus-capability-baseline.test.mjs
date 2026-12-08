@@ -376,7 +376,7 @@ test('iced size binding survives a new turn and can replace a saved smaller conf
   const tools = createRuphusTools({ uid, context, readers });
   const read = await tools.call('read_recipe', { coffeeRef: context.launchCoffeeId, slot: 'kalita_iced' });
   assert.equal(read.preparingNewConfiguration, true);
-  await assert.rejects(tools.call('propose_recipe_change', { coffeeRef: context.launchCoffeeId, slot: 'kalita_iced', intent: 'information', servingDoseGrams: 18 }), { code: 'proposal_timing' });
+  assert.equal((await tools.call('propose_recipe_change', { coffeeRef: context.launchCoffeeId, slot: 'kalita_iced', intent: 'information', servingDoseGrams: 18 })).code, 'proposal_timing');
   const result = await tools.call('propose_recipe_change', { coffeeRef: context.launchCoffeeId, slot: 'kalita_iced', intent: 'recipe_preview', change: null, servingDoseGrams: 18 });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.artifact.after.kalitaSize, '185');
@@ -565,7 +565,7 @@ test('legacy V60 review capabilities expose finite dose bounds and ratio control
   assert.ok(read.currentReview.sourceControls.allowedControls.includes('ratio'));
   assert.ok(read.currentReview.sourceControls.servingDoseGrams.every(Number.isFinite));
   assert.ok(read.currentReview.bounds.servingDoseGrams.every(Number.isFinite));
-  assert.deepEqual(read.currentReview.bounds.temperatureC, [92, 100]);
+  assert.deepEqual(read.currentReview.bounds.temperatureC, [90, 100]);
   const resized = await tools.call('propose_recipe_change', {
     coffeeRef: 'coffee', slot: 'v60_hot', intent: 'recipe_preview', change: null,
     servingDoseGrams: 19, aidenProfile: null, experiment: null, explanation: null,

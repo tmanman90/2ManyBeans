@@ -170,3 +170,32 @@ test('a verified missing Aiden profile is explained instead of failing at the to
   assert.equal(frames.some(f=>f.type==='artifact_ready'),false);
   assert.match(frames.filter(f=>f.type==='text_delta').map(f=>f.text).join(''),/No Aiden profile is saved/);
 });
+
+test('the proposal tool states the Aiden limits and a refusal names the allowed controls', async () => {
+  const { tools } = setup();
+  const description = tools.definitions.find((definition) => definition.name === 'propose_recipe_change').description;
+  assert.match(description, /Aiden profile: it accepts only ratio \(1:14 to 1:20 in 0\.5 steps\) or temperature/);
+  const { result } = await propose('dose', 20);
+  assert.equal(result.code, 'invalid_aiden_change');
+  assert.deepEqual(result.allowedControls, ['ratio', 'temperature']);
+});
+
+test('two invalid Aiden changes end in a text answer with no card, not an interrupted turn', async () => {
+  const { tools, context } = setup();
+  let providerCalls = 0;
+  const frames = [];
+  const bad = (callId) => ({ toolCalls: [{ callId, name: 'propose_recipe_change', args: { coffeeRef: 'c1', slot: 'aiden', intent: 'recipe_preview', change: { control: 'dose', value: 22 } } }] });
+  const text = 'The Aiden only changes ratio or temperature here; try 1:15.5 for a stronger cup.';
+  const result = await runRuphusTurn({ turnId: 'aiden-limits', context, userText: 'Use 22 grams on the Aiden.', tools, emit: (frame) => frames.push(frame), provider: { runTurn: async ({ tools: offered }) => {
+    providerCalls += 1;
+    if (providerCalls === 1) return { toolCalls: [{ callId: 'read', name: 'read_recipe', args: { coffeeRef: 'c1', slot: 'aiden' } }] };
+    if (providerCalls === 2) return bad('first');
+    if (providerCalls === 3) return bad('second');
+    assert.deepEqual(offered, [], 'the explanation is text only');
+    return { text, envelope: { intent: 'recipe_preview', state: 'blocked', text, coffeeRef: 'c1', slot: 'aiden' } };
+  } } });
+  assert.equal(result.ok, true, JSON.stringify({ code: result.code }));
+  assert.equal(result.state, 'blocked');
+  assert.equal(frames.filter((frame) => frame.type === 'artifact_ready').length, 0);
+  assert.equal(frames.at(-1).type, 'turn_completed');
+});

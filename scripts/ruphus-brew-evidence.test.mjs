@@ -36,7 +36,7 @@ test('completed baseline preserves executed 18/279, temperature and pours during
   assert.equal(evidence.recentBrews[0].recipe.coffeeGrams, 18);
   assert.equal(evidence.recentBrews[0].actualElapsedMs, 203813);
   assert.equal(evidence.recentBrews[0].timing.measuredElapsedSeconds, 204);
-  assert.equal(evidence.recentBrews[0].timing.plannedTargetSeconds, 300);
+  assert.equal(evidence.recentBrews[0].timing.plannedTargetSeconds, 195);
   assert.equal(evidence.recentBrews[0].recipe.totalBrewTime, undefined);
   assert.equal(evidence.recentBrews[0].grinderGuidance.oneClickFiner, 6);
   assert.equal(evidence.currentReview.recipe.waterGrams, 348);

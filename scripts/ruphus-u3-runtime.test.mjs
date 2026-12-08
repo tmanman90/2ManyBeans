@@ -255,12 +255,60 @@ test('recipe envelope without a matching current-turn card gets one bounded reco
   const frames = [];
   const result = await runRuphusTurn({ turnId: 'u3-recovery', context: contextFor(), userText: 'Make a recipe.', provider, tools: { names: [], definitions: [], call: async () => ({}) }, emit: (frame) => frames.push(frame) });
   assert.equal(calls, 2);
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'response_blocked');
+  // Phase A (N1): an honest blocked reply with no card completes the turn.
+  assert.equal(result.ok, true, result.code);
   assert.equal(result.state, 'blocked');
   assert.equal(result.text, 'I need the exact saved recipe first.');
-  assert.equal(frames.at(-1).type, 'turn_interrupted');
+  assert.equal(result.artifacts.length, 0);
+  assert.equal(frames.at(-1).type, 'turn_completed');
+  assert.equal(frames.at(-1).state, 'blocked');
+  assert.equal(frames.some((frame) => frame.type === 'turn_interrupted'), false);
+});
+
+test('a blocked reply with no card completes the turn instead of ending it', async () => {
+  const text = 'I can only change ratio or temperature on the Aiden, so I left the recipe as it is.';
+  const frames = [];
+  const result = await runRuphusTurn({
+    turnId: 'u3-blocked-completes', context: contextFor(), userText: 'Change the Aiden dose to 30 grams.',
+    provider: { runTurn: async () => ({ text, envelope: envelope(text, 'recipe_preview', 'blocked', null, null) }) },
+    tools: { names: [], definitions: [], call: async () => ({}) }, emit: (frame) => frames.push(frame),
+  });
+  assert.equal(result.ok, true, result.code);
+  assert.equal(result.state, 'blocked');
+  assert.equal(result.text, text);
+  assert.deepEqual(frames.filter((frame) => ['turn_completed', 'turn_interrupted'].includes(frame.type)).map((frame) => [frame.type, frame.state]), [['turn_completed', 'blocked']]);
+});
+
+test('a blocked reply never carries a card: a card under a refusal still ends the turn', async () => {
+  const frames = [];
+  const result = await runRuphusTurn({
+    turnId: 'u3-blocked-with-card', context: contextFor({ proposalState: { previewReady: true, target: { coffeeRef: 'c1', slot: 'v60_hot' } }, __ruphusResolvedTargets: new Map([['c1:v60_hot', { coffeeRef: 'c1', coffeeId: 'bean-1', sourceHash: 'source-1' }]]) }),
+    userText: 'Make it stronger.',
+    provider: { runTurn: async () => ({
+      text: 'I could not do that.',
+      envelope: envelope('I could not do that.', 'recipe_preview', 'blocked', null, null),
+      toolCalls: [{ callId: 'p', name: 'propose_recipe_change', args: { coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: { control: 'ratio', value: 15 }, servingDoseGrams: null } }],
+    }) },
+    tools: { names: ['propose_recipe_change'], definitions: [], call: async () => ({ ok: true, proposal: { id: 'p1' }, artifact: { type: 'recipe_proposal', id: 'p1', coffeeId: 'bean-1', slotKey: 'v60_hot', before: { coffeeGrams: 20, waterGrams: 320 }, after: { coffeeGrams: 20, waterGrams: 300 } } }) },
+    emit: (frame) => frames.push(frame),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'response_blocked');
   assert.equal(frames.some((frame) => frame.type === 'turn_completed'), false);
+});
+
+test('a blocked reply that claims a prepared card is regenerated, never delivered as is', async () => {
+  let calls = 0;
+  const claim = 'I prepared the recipe card for you.';
+  const result = await runRuphusTurn({
+    turnId: 'u3-blocked-claim', context: contextFor(), userText: 'Make a recipe.',
+    provider: { runTurn: async () => { calls += 1; return { text: claim, envelope: envelope(claim, 'recipe_preview', 'blocked', null, null) }; } },
+    tools: { names: [], definitions: [], call: async () => ({}) },
+  });
+  assert.equal(calls, 2, 'one bounded regeneration');
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'response_validation_failed');
+  assert.doesNotMatch(result.text || '', /prepared the recipe card/);
 });
 
 test('repeated missing recipe artifact is a typed bounded failure, not turn_completed ok', async () => {
@@ -510,9 +558,10 @@ test('blocked provider text is sanitized before the terminal frame', async () =>
     provider: { runTurn: async () => ({ text: '{"internal_debug":"unexpected provider draft"}', envelope: envelope('{"internal_debug":"unexpected provider draft"}', 'recipe_preview', 'blocked', null, null) }) },
     tools: { names: [], definitions: [], call: async () => ({}) }, emit: (frame) => frames.push(frame),
   });
+  // Blocked text goes through the same reply checks as any answer: raw JSON
+  // is regenerated once, then the turn fails without leaking the draft.
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'response_blocked');
-  assert.equal(result.text, 'I haven’t prepared a recipe card yet. Your saved recipe is unchanged.');
+  assert.equal(result.code, 'response_validation_failed');
   assert.doesNotMatch(JSON.stringify(frames), /internal_debug|unexpected provider draft/);
 });
 

@@ -50,10 +50,10 @@ test('recipe and timer dismissal are wired to the durable app outbox and exclude
   assert.match(modal, /const handleDismiss = useCallback\(/);
   const modalSheet = modal.slice(modal.indexOf('<Modal'), modal.indexOf('{\/\* Loading state'));
   assert.match(modalSheet, /onClose=\{handleDismiss\}/, 'closing the recipe sheet dismisses the attempt');
-  const sourcePreview = modal.slice(modal.indexOf('<SourceProjectionPreview'), modal.indexOf('{\/\* Hot recipe display'));
-  assert.match(sourcePreview, /onClose=\{handleDismiss\}/, 'source preview Back to chat dismisses the attempt');
+  assert.doesNotMatch(modal, /<SourceProjectionPreview/, 'source recipes use the shared recipe sheet, whose close dismisses the attempt');
   assert.match(modal, /handleClose\(\);\s*onStartTasting\?\.\(beanId, attemptId\)/, 'tasting handoff retains the non-dismiss close path');
   assert.match(modal, /const handleTimerClose = useCallback\(/);
-  assert.equal((modal.match(/onClose=\{handleTimerClose\}/g) || []).length, 2, 'source and generated timers share dismissal');
+  assert.equal((modal.match(/<BrewTimer\b/g) || []).length, 1, 'source and generated recipes share one timer');
+  assert.equal((modal.match(/onClose=\{handleTimerClose\}/g) || []).length, 1, 'the shared timer dismisses the attempt on close');
   assert.match(modal, /setTimerRecipeOverride\(null\);\s*onDismissAttempt\?\.\(attemptId\);/);
 });

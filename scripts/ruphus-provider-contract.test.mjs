@@ -27,6 +27,7 @@ test('OpenAI adapter is pinned, stateless, and provider-neutral', () => {
   const request = buildOpenAIRequest({ instructions: 'coach', input: [{ role: 'user', content: 'coffee' }], tools: [], maxOutputTokens: 1 });
   assert.equal(request.model, RUPHUS_OPENAI_MODEL); assert.equal(request.store, false); assert.equal(request.tools.length, 0);
   assert.equal(request.reasoning.effort, 'medium');
+  assert.deepEqual(request.include, ['reasoning.encrypted_content'], 'stateless requests must ask for replayable reasoning');
   assert.equal(request.text.format.type, 'json_schema');
   assert.equal(request.text.format.strict, true);
   assert.deepEqual(request.text.format.schema.required, ['intent', 'state', 'text', 'coffeeRef', 'slot']);
@@ -116,10 +117,10 @@ test('app-side evidence without a provider call id is not sent as an orphan func
 test('OpenAI continuation replays prior response items alongside every tool result', async () => {
   const requests = [];
   const provider = createOpenAIProvider({ maxOutputTokens: 1, client: { responses: { create: async (request) => { requests.push(request); return { id: 'r-2', model: RUPHUS_OPENAI_MODEL, output_text: '', output: [] }; } } } });
-  await provider.runTurn({ context: {}, userText: 'coffee', tools: [], previous: { outputItems: [{ type: 'reasoning', id: 'reasoning-1' }] }, toolResult: { results: [{ callId: 'call-1', result: { ok: true } }, { callId: 'call-2', result: { ok: true } }] } });
+  await provider.runTurn({ context: {}, userText: 'coffee', tools: [], previous: { outputItems: [{ type: 'reasoning', id: 'reasoning-1', encrypted_content: 'opaque' }] }, toolResult: { results: [{ callId: 'call-1', result: { ok: true } }, { callId: 'call-2', result: { ok: true } }] } });
   assert.equal(requests[0].input[0].role, 'developer');
   assert.deepEqual(requests[0].input[1], { role: 'user', content: 'coffee' });
-  assert.deepEqual(requests[0].input.slice(2), [{ type: 'reasoning', id: 'reasoning-1' }, { type: 'function_call_output', call_id: 'call-1', output: '{"ok":true}' }, { type: 'function_call_output', call_id: 'call-2', output: '{"ok":true}' }]);
+  assert.deepEqual(requests[0].input.slice(2), [{ type: 'reasoning', id: 'reasoning-1', encrypted_content: 'opaque' }, { type: 'function_call_output', call_id: 'call-1', output: '{"ok":true}' }, { type: 'function_call_output', call_id: 'call-2', output: '{"ok":true}' }]);
 });
 
 test('provider adapter keeps app-initiated technique continuation outputs paired', async () => {
