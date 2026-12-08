@@ -1,0 +1,83 @@
+diff --git a/api/_lib/ruphusProviders/openai.js b/api/_lib/ruphusProviders/openai.js
+index f03232a..c8b0a08 100644
+--- a/api/_lib/ruphusProviders/openai.js
++++ b/api/_lib/ruphusProviders/openai.js
+@@ -1,6 +1,12 @@
+ import OpenAI from 'openai';
+ import { buildDynamicEvidenceBlock } from '../ruphusPrompt.js';
+ import { SLOT_KEYS } from '../../../src/lib/ruphus/contracts.js';
++import {
++  RUPHUS_GPT6_LUNA_PROMPT,
++  RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS,
++  RUPHUS_GPT6_LUNA_REASONING_EFFORT,
++  RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS,
++} from '../ruphusPromptGpt6Luna.js';
+ 
+ export const RUPHUS_OPENAI_MODEL = 'gpt-5.6-luna';
+ export const RUPHUS_REASONING_EFFORT = 'medium';
+@@ -24,6 +30,41 @@ export function withModelNotes(instructions) {
+   return `${instructions}\n\nMODEL NOTES (apply to this conversation):\n${RUPHUS_MODEL_NOTES}`;
+ }
+ 
++// gpt-6-luna reads its own tool wording. Names, parameters and strictness are
++// untouched, so every server guard sees the same calls.
++function describeForGpt6Luna(tools = []) {
++  return tools.map((tool) => {
++    const description = RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS[tool?.name];
++    if (!description) return tool;
++    const next = { ...tool, description };
++    if (tool.name === 'propose_recipe_change' && tool.parameters?.properties) {
++      const properties = { ...tool.parameters.properties };
++      for (const [field, text] of Object.entries(RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS)) {
++        const schema = properties[field];
++        if (Array.isArray(schema?.anyOf) && schema.anyOf[0]) properties[field] = { ...schema, anyOf: [{ ...schema.anyOf[0], description: text }, ...schema.anyOf.slice(1)] };
++      }
++      next.parameters = { ...tool.parameters, properties };
++    }
++    return next;
++  });
++}
++
++// One profile per supported agent model: what the model reads and how hard it
++// thinks. RUPHUS_OPENAI_MODEL picks the profile production uses.
++export const RUPHUS_MODEL_PROFILES = Object.freeze({
++  'gpt-5.6-luna': Object.freeze({
++    effort: RUPHUS_REASONING_EFFORT,
++    instructions: (instructions) => withModelNotes(instructions),
++    tools: (tools) => tools,
++  }),
++  'gpt-6-luna': Object.freeze({
++    effort: RUPHUS_GPT6_LUNA_REASONING_EFFORT,
++    // The adapted prompt replaces the base prompt and its notes block.
++    instructions: () => RUPHUS_GPT6_LUNA_PROMPT,
++    tools: describeForGpt6Luna,
++  }),
++});
++
+ export const RUPHUS_RESPONSE_SCHEMA = Object.freeze({
+   type: 'object',
+   additionalProperties: false,
+@@ -113,18 +154,19 @@ function outputParts(response) {
+ }
+ 
+ export function buildOpenAIRequest({ instructions, input, tools, model = RUPHUS_OPENAI_MODEL, maxOutputTokens }) {
+-  if (model !== RUPHUS_OPENAI_MODEL) throw Object.assign(new Error('unsupported Ruphus model'), { code: 'provider_model' });
++  const profile = Object.hasOwn(RUPHUS_MODEL_PROFILES, model) ? RUPHUS_MODEL_PROFILES[model] : null;
++  if (!profile) throw Object.assign(new Error('unsupported Ruphus model'), { code: 'provider_model' });
+   if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 1) throw Object.assign(new Error('provider output cap must be configured'), { code: 'provider_config' });
+   return {
+     model,
+-    instructions: withModelNotes(instructions),
++    instructions: profile.instructions(instructions),
+     input,
+-    tools,
++    tools: profile.tools(tools),
+     store: false,
+     // With store false, reasoning carries over between tool rounds only as
+     // encrypted content that the next request replays.
+     include: ['reasoning.encrypted_content'],
+-    reasoning: { effort: RUPHUS_REASONING_EFFORT },
++    reasoning: { effort: profile.effort },
+     max_output_tokens: maxOutputTokens,
+     text: { format: { type: 'json_schema', name: 'ruphus_turn', strict: true, schema: RUPHUS_RESPONSE_SCHEMA } },
+   };

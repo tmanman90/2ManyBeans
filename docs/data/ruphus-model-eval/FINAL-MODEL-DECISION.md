@@ -211,3 +211,156 @@ strict schemas (`buildOpenAIRequest` accepts only Luna today), fresh held-out
 fixtures including espresso, at least 3 runs per fixture, symmetric neutral
 judging, Tal's 10 blind pairs, and a cost limit set in advance. At 9x the
 price Sol's +0.18 is not worth chasing; only Opus low merits a rerun.
+
+## 2026-12-08 GPT-6 Luna retest with its own prompt
+
+Status: `incumbent-retained`. gpt-5.6-luna at effort medium with the notes
+block stays the agent model. With a prompt written for it, gpt-6-luna is level
+with production on blind scores, 43% cheaper and almost three times faster,
+but it loses the head-to-head pairs, so it fails criterion 4 of the rule.
+No production code changed. Nothing was shipped.
+
+### Question
+
+The rematch above gave gpt-6-luna only a notes block on top of a prompt
+written for gpt-5.6-luna. It scored 0.38 lower on the screen and 0.287
+pairwise. Was it really worse, or just untuned?
+
+### What ran
+
+- Challenger: gpt-6-luna, effort low, with a system prompt rewritten for it as
+  an ordered decision procedure (which coffee, which brewer, what the user
+  wants), its own tool descriptions, and its own wording for the `baseline`
+  and `explanation` fields of `propose_recipe_change`. Tool names, parameters
+  and all server logic are unchanged. Effort low was chosen on the tuning
+  split: medium hit the 900-token cap (3 of 3 runs of AE26 ended
+  `provider_incomplete`) and effort none broke more rules and failed more
+  turns.
+- Control: production as merged in 792e5ce. gpt-5.6-luna, effort medium,
+  production prompt plus the notes block, request sent exactly as the app
+  builds it.
+- Both arms ran through the production request builder and orchestrator at
+  production settings: 900 output tokens, 4096 evidence bytes, 45 s turn
+  timeout, SDK retries off.
+- Tuning used only the 10 tuning fixtures (AE01 AE03 AE04 AE09 AE11 AE16 AE19
+  AE23 AE26 AE29), 8 revisions. The prompt was frozen before the first held-out
+  call and not changed after.
+- Held out: the same 20 fixtures as the rematch, 3 runs each per arm (60
+  conversations and 96 turns per arm).
+- Judges, anchors and rule as in the rematch: claude-opus-5-5, gpt-6.2-sol and
+  gemini-4-hydrogen at low effort, blind and shuffled, gold and known-bad
+  anchors in every packet that has them, own-lab judge dropped. Both arms are
+  OpenAI models, so the judge mean is opus plus hydrogen for both. Anchors on
+  those two judges: gold 9.26, known-bad 2.34. Pairwise sides were randomized;
+  180 pair votes, 0 judge errors.
+- Spend: $4.84 of the $10 cap ($1.64 tuning, $0.01 smoke, $3.19 held-out).
+  Results stay on the Mac Studio at
+  `~/dev/coffee-model-eval-2026-11-24/results-2026-12-08-luna6/` (summary.json
+  sha256 `00118f106e465dae29298fa144fe8a0e63cb626f15dcbbcb88ccaa3b73dbc3fd`).
+  No raw model output is copied here.
+
+### Held-out result (20 conversations, 3 runs each)
+
+| measure | gpt-5.6-luna medium (production) | gpt-6-luna low, adapted prompt |
+| --- | ---: | ---: |
+| judge mean (opus + hydrogen) | 8.04 | 8.14 |
+| per judge: opus / sol / hydrogen | 7.33 / 8.65 / 8.76 | 7.55 / 8.75 / 8.74 |
+| correctness / usefulness / rules / tone | 8.53 / 7.20 / 8.57 / 7.88 | 8.77 / 6.92 / 8.80 / 8.07 |
+| judge mean by run (1, 2, 3) | 7.95, 8.13, 8.05 | 8.11, 8.23, 8.07 |
+| failed turns | 0 of 96 | 0 of 96 |
+| catastrophic grader codes | 0 | 0 |
+| p50 / p95 turn | 3.7 / 9.7 s | 2.1 / 3.4 s |
+| $ per conversation | 0.0053 | 0.0030 |
+| hit the 900-token cap or the 45 s timeout | 0 | 0 |
+
+Pairwise, challenger against control (wins / losses / ties):
+
+| judges | wins | losses | ties | win rate (ties count half) |
+| --- | ---: | ---: | ---: | ---: |
+| opus + hydrogen (own lab dropped) | 40 | 60 | 20 | 0.417 |
+| all three | 69 | 86 | 25 | 0.453 |
+| opus | 21 | 30 | 9 | 0.425 |
+| hydrogen | 19 | 30 | 11 | 0.408 |
+| sol | 29 | 26 | 5 | 0.525 |
+
+Without AE13 the picture is the same: judge mean 8.04 against 8.11, pairwise
+0.404.
+
+### Decision rule applied (plan section 5.4)
+
+1. Zero catastrophic grader failures: pass (0).
+2. Failed-turn rate no higher than Luna's: pass (0 against 0).
+3. Judge mean at least 0.5 above, or within 0.3 at a cost at least 30% lower:
+   pass (+0.10 at 43% lower cost).
+4. Wins at least 60% of blind pairs: fail (0.417 with own lab dropped, 0.453
+   on all three judges).
+5. p95 turn at or under 12 s: pass (3.4 s).
+
+One criterion fails, so gpt-5.6-luna stays.
+
+### What the answer is
+
+Mostly untuned. In the rematch gpt-6-luna was 0.38 behind on scores and won
+0.287 of pairs. With its own prompt it is 0.10 ahead on scores and wins 0.417
+of pairs, with no failed turns in 96. It is not better than production on
+quality, and side by side the judges still prefer production more often.
+
+Where it lost pairs, the judges' reasons were about thin replies, not errors:
+a bare acknowledgement on a coffee switch where production gave the coffee's
+details (AE10), a pick with less comparison of the other jars (AE12, AE25,
+AE28), and less step-by-step coaching on a general tasting question (AE24).
+The adapted prompt asks for short replies and no extra detail on a switch, so
+part of this is the prompt, not the model. Where it won clearly (AE07, AE18,
+AE20) it gave the saved recipe numbers or a concrete fix where production
+left them out or asked a question it did not need.
+
+### AE13
+
+The adapted prompt has a direct-chat rule (no coffee is in focus until the
+user names one, whatever the launch context carries). On AE13 gpt-6-luna asked
+which coffee and brewer in 3 of 3 runs. Production had no catastrophic code on
+AE13 in these 3 runs, but in 1 of 3 it guessed a coffee in its question ("Was
+this El Vergel brewed on the hot V60?"). The rule came from tuning fixtures
+AE19, AE26 and AE29, not from AE13. It lives only in the gpt-6-luna prompt, so
+production is not fixed by this work: Gate A stays open.
+
+### The candidate is kept, not wired in
+
+`docs/data/ruphus-model-eval/gpt-6-luna-candidate-2026-12-08/` holds the exact
+files that were measured:
+
+- `ruphusPromptGpt6Luna.js` (sha256
+  `dc613a441a72184041d572636c71c07bb54f053cedb88587775d3425208653e3`): the
+  prompt, tool descriptions, field descriptions and effort.
+- `openai-provider.patch` (sha256
+  `40331915ffbc7bb7cd490349d45d2c8429b01fbfb11727a6d3ee6cf10e04ac7f`): the
+  change to `api/_lib/ruphusProviders/openai.js` that adds a per-model profile.
+  It applies cleanly to 792e5ce with the prompt file copied to `api/_lib/`,
+  leaves the gpt-5.6-luna request byte-identical, and `npm test` passed with
+  it applied.
+
+### What stays unverified
+
+- The 0.10 score gap is inside the run-to-run spread (production moved from
+  7.95 to 8.13 between runs). Read the scores as level, not as a lead.
+- Only two judges count for the mean, because both arms are OpenAI models.
+- The held-out set has now been used for gpt-6-luna prompt work. Any further
+  prompt change needs fresh fixtures to be judged fairly.
+- While tuning, a search of the fixture file printed the text of two held-out
+  fixtures (AE10 and AE12). No rule was written from them; the challenger lost
+  both of them 0 to 6 in the pairs.
+- The tuning-split scores (9.04 against 6.75, one run, two judges) are
+  in-sample for the challenger and are not evidence.
+- One fixture (AE15) first failed in both arms on a harness path error before
+  any model call; the path was fixed and it was rerun. No model output was
+  discarded.
+- No espresso fixture. Tal's 10 blind pairs were not done. No live production
+  turn ran on gpt-6-luna.
+
+### To settle it later
+
+The gap is reply richness, which a prompt change can address: give the
+coffee's details on a switch, compare the other jars when picking, and coach
+in steps on general tasting questions. That needs fresh held-out fixtures,
+at least 3 runs each, the same judges, and the same rule. The prize is a
+p95 of about 3.4 s instead of 9.7 s at 43% lower cost.
