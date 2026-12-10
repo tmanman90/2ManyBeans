@@ -30,6 +30,36 @@ export function sourceTimerMode(recipe) {
   return automatic ? 'automatic' : 'confirmed';
 }
 
+// A recipe that ends with a pull on the clock (Glitch, Leaves and Koffee
+// Mameya lift the dripper while coffee is still on the bed) finishes when you
+// lift, not when the bed drains, so the timer must not say "finish on
+// drawdown". Source cards mark it as finish.cue 'clock'; the V60 engine names
+// that last step "Lift the dripper".
+export function recipeEndsWithPull(recipe) {
+  const projection = sourceProjectionFor(recipe);
+  if (projection) return projection.finish?.cue === 'clock';
+  const steps = Array.isArray(recipe?.steps) ? recipe.steps : [];
+  return steps.at(-1)?.name === 'Lift the dripper';
+}
+
+// What the user lifts to end a pull: the SD1 ends by lifting the paper
+// filter out, every other brewer by lifting the dripper off the server.
+export function pullTarget(recipe) {
+  return recipe?.device === 'sd1' ? 'paper filter' : 'dripper';
+}
+
+// When to lift, for a recipe that ends with a pull: the last timed step
+// (Glitch 2:20-2:30, Leaves 2:00-2:05, Mameya's five-pour 2:15-2:20), which
+// matches that step's own words. The guide window can open earlier (Leaves
+// opens at 1:35), so "lift now" must wait for this step. Null otherwise.
+export function pullWindowSeconds(recipe) {
+  if (!recipeEndsWithPull(recipe)) return null;
+  const last = buildTimerSteps(recipe)?.at(-1);
+  if (!Number.isFinite(last?.startSeconds)) return null;
+  const duration = Number.isFinite(last.durationSeconds) && last.durationSeconds > 0 ? last.durationSeconds : 0;
+  return [last.startSeconds, last.startSeconds + duration];
+}
+
 export function sourceTimerTotalSeconds(recipe) {
   const projection = sourceProjectionFor(recipe);
   const maxSeconds = projection?.finish?.maxSeconds;

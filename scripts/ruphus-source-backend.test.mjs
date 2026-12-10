@@ -110,7 +110,7 @@ test('source option selection preserves the requested Kalita serving instead of 
   assert.ok(executable.every((option) => option.targetDoseGrams === 14));
   const source = generateManualSourceTechniqueOption(executable[0].sourceId, {}, { ...executable[0].sourceConfiguration, dose: executable[0].targetDoseGrams }).recipe;
   assert.equal(source.coffeeGrams, 14);
-  assert.equal(source.sourceProjection.adaptation.timingPolicy, 'ruphus-manual-source-checkpoint-v2');
+  assert.equal(source.sourceProjection.adaptation.timingPolicy, 'ruphus-manual-source-flow-v3');
   assert.equal(validateManualSourceRecipeSnapshot(source).valid, true);
 });
 
@@ -135,16 +135,28 @@ test('ordinary source dose proposals dispatch through the native source preview'
   assert.equal(proposal.artifact.after.coffeeGrams, 20);
   assert.equal(proposal.artifact.after.waterMilliliters, 300);
   assert.equal(Object.hasOwn(proposal.artifact.after, 'waterGrams'), false);
-  assert.equal(proposal.artifact.after.sourceProjection.adaptation.timingPolicy, 'ruphus-manual-source-checkpoint-v2');
+  assert.equal(proposal.artifact.after.sourceProjection.adaptation.timingPolicy, 'ruphus-manual-source-flow-v3');
 });
 
-test('source dose guides preserve pour duration, size boundaries and conservative Switch loads', () => {
+test('source dose guides keep pour speed, size boundaries and conservative Switch loads', () => {
   const id = 'art-of-brew-wave-155-pulse-2024';
   const original = generateManualSourceTechniqueOption(id).recipe;
   const scaled = createRecipePreview({ recipe: original, dose: 20 });
   assert.equal(scaled.coffeeGrams, 20);
   assert.equal(scaled.waterGrams, 320);
-  assert.deepEqual(scaled.sourceProjection.sourceExecution.stages.map(stage => stage.durationSeconds ?? null), original.sourceProjection.sourceExecution.stages.map(stage => stage.durationSeconds ?? null));
+  // 12.5g -> 20g pours 1.6x the water per stage. Each pour keeps the card's
+  // speed and runs longer, stopping 5 s before the next pour (the 10 s pulses
+  // have a 10 s gap, so they reach 15 s); the 30 s bloom fills its whole slot
+  // and stays put. Before 2026-12-10 every duration was kept, which asked for
+  // a 1.6x faster pour.
+  assert.deepEqual(original.sourceProjection.sourceExecution.stages.map(stage => stage.durationSeconds ?? null), [30, 10, 10, 10, 10, 15]);
+  assert.deepEqual(scaled.sourceProjection.sourceExecution.stages.map(stage => stage.durationSeconds ?? null), [30, 15, 15, 15, 15, 24]);
+  assert.deepEqual(scaled.sourceProjection.sourceExecution.stages.map(stage => stage.trigger.seconds), original.sourceProjection.sourceExecution.stages.map(stage => stage.trigger.seconds), 'start times stay the card\'s');
+  assert.equal(scaled.sourceProjection.sourceExecution.stages[1].label, '0:30–0:45 first pour with 60g');
+  assert.equal(scaled.sourceProjection.sourceExecution.stages[5].label, '1:50–2:14 final pour with 80g');
+  // A smaller dose keeps the card's pour times (a slower pour is never harder).
+  const smaller = createRecipePreview({ recipe: original, dose: 12 });
+  assert.deepEqual(smaller.sourceProjection.sourceExecution.stages.map(stage => stage.durationSeconds ?? null), [30, 10, 10, 10, 10, 15]);
   assert.throws(() => createRecipePreview({ recipe: original, dose: 20.1 }), /unsupported-dose|supports an app dose/);
   assert.throws(() => createRecipePreview({ recipe: original, dose: 11.9 }), /unsupported-dose|supports an app dose/);
   const immersion = generateManualSourceTechniqueOption('hario-switch-03-instruction-manual-36-2023').recipe;

@@ -95,7 +95,7 @@ import { Firestore } from '@google-cloud/firestore';
   assert.equal(Object.hasOwn(response.body.preview, 'waterGrams'), false);
   assert.equal(Object.hasOwn(response.body.preview, 'ratio'), false);
   assert.equal(response.body.preview.sourceProjection.sourceId, source.sourceProjection.sourceId);
-  assert.equal(response.body.preview.sourceProjection.adaptation.timingPolicy, 'ruphus-manual-source-checkpoint-v2');
+  assert.equal(response.body.preview.sourceProjection.adaptation.timingPolicy, 'ruphus-manual-source-flow-v3');
   assert.equal(response.body.proposal.preview.ratio, null);
   const doseResponse = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return value; } };
   await handleRecipePreview({ method: 'POST', body: { requestId: 'legacy-dose-preview-30', proposalId: legacyDoseProposal.id, coffeeId: 'coffee', slotKey: 'v60_hot', sessionId: 'legacy-dose-session', dose: 30 } }, doseResponse, { uid }, { db });

@@ -31,7 +31,10 @@ export const SD1_SOURCES = [
       { id: 'fourth', kind: 'pour', label: 'Pour 40g; total 160g', trigger: { type: 'elapsed', seconds: 135 }, waterToGrams: 160, geometry: null, agitation: null, valve: null, durationSeconds: null },
       { id: 'lift', kind: 'finish', label: 'Lift the paper filter out at about 4:05', trigger: { type: 'elapsed', seconds: 245 }, waterToGrams: null, geometry: null, agitation: null, valve: null, durationSeconds: null },
     ],
-    finish: { minSeconds: 240, maxSeconds: 255 },
+    // Mameya ends by lifting the paper out on the clock (cue 'clock'), so the
+    // timer says lift, not drawdown. No source times it at other doses, so the
+    // window stays put (no movesWithDose).
+    finish: { minSeconds: 240, maxSeconds: 255, cue: 'clock' },
     unknowns: [
       'Koffee Mameya does not publish its pour start times or grind; the pour times come from THE COFFEESHOP\'s identical recipe.',
       'No pour path is named, and no stir or swirl is described.',

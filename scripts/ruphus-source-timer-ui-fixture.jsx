@@ -9,6 +9,7 @@ import { UserPreferencesProvider } from '../src/hooks/useUserProfile.jsx';
 import { SWITCH_SOURCES } from '../src/data/manualSources/switch.js';
 import { KALITA_SOURCES } from '../src/data/manualSources/kalita.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
+import { generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 import { projectManualSource } from '../src/lib/manualSourceProjection.js';
 import { buildTimingEvent } from '../src/lib/brewTimingMemory.js';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
@@ -17,11 +18,19 @@ import { previewSavedSourceDose, savedSourceDosePersistence } from '../src/lib/s
 const params = new URLSearchParams(window.location.search);
 const ordinaryMode = params.has('ordinary');
 const onyx23 = params.has('onyx23');
+// ?glitch20: Glitch's Kalita card at 20g (longer pours, moved pull, lift copy).
+const glitch20 = params.has('glitch20');
+// ?ordinary&v60=<technique>: that V60 method at 15g in the ordinary flow (pull copy).
+const v60Technique = params.get('v60');
 const recoveryOverlay = params.has('recovery-overlay');
-const source = onyx23
+const source = glitch20
+  ? KALITA_SOURCES.find((record) => record.id === 'glitch-origami-wave-155-2026')
+  : onyx23
   ? KALITA_SOURCES.find((record) => record.id === 'onyx-monarch-wave-185')
   : SWITCH_SOURCES.find((record) => record.id === 'hario-switch-03-matt-winton-hybrid-24-2022');
-const generatedSource = generateManualSourceTechniqueOption(source.id, onyx23
+const generatedSource = glitch20
+  ? generateManualSourceTechniqueOption(source.id, {}, { device: 'kalita', variant: 'wave', size: '155', model: 'Wave', filter: 'wave-155', mode: 'hot', dose: 20, grinder: 'fellow-ode-gen2' }).recipe
+  : generateManualSourceTechniqueOption(source.id, onyx23
   ? { grindAdjustmentMicrons: -20, evidenceHash: 'fixture-high-density', reasonCodes: ['high-density'] }
   : {}, onyx23 ? {
     device: 'kalita', variant: 'wave', size: '185', model: 'Wave', filter: 'wave-185', mode: 'hot', dose: 23, grinder: 'fellow-ode-gen2',
@@ -46,12 +55,14 @@ function Fixture() {
   const [sourceOpen, setSourceOpen] = useState(!ordinaryMode);
   const [ordinaryReviewMode, setOrdinaryReviewMode] = useState(true);
   const [ordinarySaved, setOrdinarySaved] = useState(false);
-  const [ordinaryDose, setOrdinaryDose] = useState(13);
+  const [ordinaryDose, setOrdinaryDose] = useState(v60Technique ? 15 : 13);
   const [timingEvent, setTimingEvent] = useState(null);
   const [sourceRecipe, setSourceRecipe] = useState(initialSourceRecipe);
   const [sourceDoseUpdate, setSourceDoseUpdate] = useState(null);
   const ordinaryRecipe = useMemo(
-    () => generateKalitaRecipe({}, { size: '155', dose: ordinaryDose }),
+    () => v60Technique
+      ? generateV60RecipeForTechnique(v60Technique, {}, { dose: ordinaryDose })
+      : generateKalitaRecipe({}, { size: '155', dose: ordinaryDose }),
     [ordinaryDose],
   );
   const recipe = ordinaryMode ? ordinaryRecipe : sourceRecipe;

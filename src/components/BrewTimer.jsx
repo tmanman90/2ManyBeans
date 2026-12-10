@@ -44,6 +44,8 @@ import {
   sourceTimerDisplayStages,
   sourceTimerMode,
   sourceTimerTotalSeconds,
+  recipeEndsWithPull,
+  pullTarget,
 } from '../lib/brewTimerSteps';
 
 const RING_SIZE = 280;
@@ -572,6 +574,14 @@ const BrewTimerShell = ({
   const guideWindowText = guideRangeSeconds
     ? `${formatMMSS(guideWindowMs[0])}–${formatMMSS(guideWindowMs[1])}`
     : totalMs > 0 ? formatMMSS(totalMs) : null;
+  const finishIsPull = recipeEndsWithPull(recipe);
+  const pullNoun = pullTarget(recipe);
+  // A pull recipe says "lift now" only once its lift step is current; until
+  // then it names the lift time (Leaves' window opens 25 s before its lift).
+  const liftAtText = finishIsPull && Number.isFinite(timerSteps?.at(-1)?.startSeconds)
+    ? formatMMSS(timerSteps.at(-1).startSeconds * 1000)
+    : guideWindowText;
+  const liftNow = finishIsPull && isFinalStep;
 
   // Freeze the effective render-time recipe as the session opens. This is
   // after HandBrewModal's dose scaling/iced transform and cannot be polluted
@@ -1167,8 +1177,8 @@ const BrewTimerShell = ({
                 : guideWindowPassed
                 ? `past expected window · +${formatMMSS(globalElapsedMs - guideWindowMs[1])}`
                 : guideWindowStarted
-                  ? 'in expected window · finish on drawdown'
-                  : `expected drawdown ${guideWindowText}`}
+                  ? finishIsPull ? (liftNow ? `lift the ${pullNoun} now` : `lift the ${pullNoun} at ${liftAtText}`) : 'in expected window · finish on drawdown'
+                  : finishIsPull ? `lift the ${pullNoun} at ${liftAtText}` : `expected drawdown ${guideWindowText}`}
             </div>
           </div>
         </div>
@@ -1183,7 +1193,7 @@ const BrewTimerShell = ({
           >
             {isConfirmedSource && currentStep
               ? timer.sourceActionLabel
-              : guideWindowStarted ? 'Finish When Drawdown Ends' : 'Finish Brew'}
+              : finishIsPull ? (liftNow ? (pullNoun === 'dripper' ? 'Dripper Lifted' : 'Filter Lifted') : 'Finish Brew') : guideWindowStarted ? 'Finish When Drawdown Ends' : 'Finish Brew'}
           </button>
         )}
 
@@ -1287,7 +1297,7 @@ const BrewTimerShell = ({
                   ? guideWindowPassed
                     ? `+${formatMMSS(globalElapsedMs - guideWindowMs[1])} past window`
                     : guideWindowStarted
-                      ? 'finish on drawdown'
+                      ? finishIsPull ? `lift the ${pullNoun} now` : 'finish on drawdown'
                       : `${formatMMSS(guideWindowMs[0] - globalElapsedMs)} to window`
                   : isFinalStep && guideState.reached
                     ? `+${formatMMSS(guideState.overtimeMs)} over`

@@ -34,7 +34,7 @@ import {
 
 export const RUPHUS_V60_TECHNIQUE_OPTIONS_VERSION = 'ruphus-v60-technique-options-v1';
 export const RUPHUS_MANUAL_SOURCE_OPTIONS_VERSION = 'ruphus-manual-source-options-v1';
-export const MANUAL_SOURCE_DOSE_POLICY_VERSION = 'ruphus-manual-source-checkpoint-v2';
+export const MANUAL_SOURCE_DOSE_POLICY_VERSION = 'ruphus-manual-source-flow-v3';
 
 const MANUAL_SOURCE_RECORDS = Object.freeze([
   ...KALITA_SOURCES,
@@ -53,6 +53,10 @@ const MANUAL_SOURCE_FAMILY_BY_ID = Object.freeze({
   'ozone-wave-185-2026': 'kalita-185-six-pulse-v1',
 });
 const MANUAL_V60_GRIND_TECHNIQUE_BY_ID = Object.freeze({
+  // Glitch's printed card names no grind. The Kalita run of the card starts
+  // from the same estimate as the V60 run of the same card ('glitch-card'),
+  // so the grind card shows a setting instead of "Source" (2026-12-10).
+  'glitch-origami-wave-155-2026': 'glitch-card',
   'hoffmann-v60-30-hario': 'hoffmann-large-batch',
   'kasuya-v60-20-hario': 'kasuya-coarse-pulses',
   'rao-v60-20-hario-2022': 'rao-two-stage',
@@ -508,6 +512,84 @@ export function validateManualSourceDoseAdaptation(projection) {
   return { valid: errors.length === 0, errors: [...new Set(errors)], bounds };
 }
 
+const clockLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const ceilToFive = (seconds) => Math.ceil(seconds / 5) * 5;
+const roundToFive = (seconds) => Math.round(seconds / 5) * 5;
+
+// Swap clock times in a stage label in one pass, only where each old time
+// appears exactly once, so a card's own wording ("0:35–0:50 second pour",
+// "by 1:01", "Finish at 2:20–2:30") stays true. Otherwise the label is kept.
+function retimeLabel(label, swaps) {
+  const pairs = swaps.filter(([from, to]) => from !== to);
+  if (typeof label !== 'string' || !pairs.length) return label;
+  const byOld = new Map(pairs.map(([from, to]) => [clockLabel(from), clockLabel(to)]));
+  const pattern = new RegExp(`(?<![\\d:])(${[...byOld.keys()].join('|')})(?!\\d)`, 'g');
+  const hits = label.match(pattern) || [];
+  if (hits.length !== byOld.size || new Set(hits).size !== byOld.size) return label;
+  return label.replace(pattern, (match) => byOld.get(match));
+}
+
+// Timing at a scaled dose (2026-12-10). A bigger dose pours more water in
+// each timed pour, so the pour keeps the card's speed and runs longer instead
+// of asking for a faster kettle (Glitch at 20g: 133g in 15 s is about 9 g/s).
+// It stops 5 s before the next timed stage and never runs past it, so a bloom
+// that fills its whole slot stays put. A smaller dose keeps the card's pour
+// times (a slower pour is never harder). A pull on the clock that the record
+// says moves with the dose (`finish.cue === 'clock'` and `movesWithDose`, e.g.
+// Glitch lifts the dripper while coffee is still on the bed) moves 2 s per
+// gram, the V60 engine's rule, and starts at least 40 s after the last pour
+// ends. Every other finish keeps the card's window.
+function scaledSourceTiming(projection) {
+  const snapshot = projection.sourceSnapshot;
+  const execution = projection.sourceExecution;
+  const factor = projection.adaptation?.factor;
+  const sourceDose = projection.adaptation?.sourceDose;
+  const dose = projection.coffeeGrams;
+  const stages = execution.stages.map((stage, index) => ({
+    ...stage, durationSeconds: snapshot.stages[index].durationSeconds ?? null,
+  }));
+  const changes = [];
+  const elapsedStarts = stages.map((stage) => (stage.trigger?.type === 'elapsed' ? stage.trigger.seconds : null));
+  if (Number.isFinite(factor) && factor > 1) {
+    stages.forEach((stage, index) => {
+      const duration = stage.durationSeconds;
+      const start = elapsedStarts[index];
+      if (stage.kind !== 'pour' || !Number.isFinite(duration) || !Number.isFinite(start)) return;
+      const next = elapsedStarts.slice(index + 1).find(Number.isFinite);
+      const room = Number.isFinite(next) ? next - start - Math.min(5, Math.max(0, next - start - duration)) : Infinity;
+      const scaled = Math.max(duration, Math.min(Math.round(duration * factor), room));
+      if (scaled === duration) return;
+      const label = retimeLabel(stage.label, [[start + duration, start + scaled]]);
+      changes.push({ path: `stages.${index}.durationSeconds`, original: duration, value: scaled, reason: 'Keep the source pour speed at the scaled dose: a bigger pour runs longer.' });
+      if (label !== stage.label) changes.push({ path: `stages.${index}.label`, original: stage.label, value: label, reason: 'Keep the stage wording aligned with the longer pour.' });
+      stages[index] = { ...stage, durationSeconds: scaled, label };
+    });
+  }
+  let finish = execution.finish == null ? null : { ...execution.finish };
+  if (finish?.cue === 'clock' && finish.movesWithDose === true && Number.isFinite(sourceDose) && Number.isFinite(dose) && dose !== sourceDose) {
+    const lastPourEnd = Math.max(0, ...stages.map((stage, index) => (
+      stage.kind === 'pour' && Number.isFinite(elapsedStarts[index]) ? elapsedStarts[index] + (stage.durationSeconds || 0) : 0
+    )));
+    const minSeconds = Math.max(roundToFive(finish.minSeconds + (dose - sourceDose) * 2), ceilToFive(lastPourEnd + 40));
+    const maxSeconds = minSeconds + (finish.maxSeconds - finish.minSeconds);
+    if (minSeconds !== finish.minSeconds) {
+      const last = stages.length - 1;
+      const stage = stages[last];
+      if (stage.kind === 'finish') {
+        const trigger = stage.trigger?.type === 'elapsed' && stage.trigger.seconds === finish.minSeconds
+          ? { ...stage.trigger, seconds: minSeconds } : stage.trigger;
+        const label = retimeLabel(stage.label, [[finish.minSeconds, minSeconds], [finish.maxSeconds, maxSeconds]]);
+        if (trigger !== stage.trigger) changes.push({ path: `stages.${last}.trigger.seconds`, original: stage.trigger.seconds, value: minSeconds, reason: 'A pull on the clock moves with the dose: more coffee drains slower.' });
+        if (label !== stage.label) changes.push({ path: `stages.${last}.label`, original: stage.label, value: label, reason: 'Keep the finish wording aligned with the moved pull.' });
+        stages[last] = { ...stage, trigger, label };
+      }
+      changes.push({ path: 'finish', original: { ...execution.finish }, value: { ...finish, minSeconds, maxSeconds }, reason: 'A pull on the clock moves 2 s per gram of dose: more coffee drains slower.' });
+      finish = { ...finish, minSeconds, maxSeconds };
+    }
+  }
+  return { stages, finish, changes };
+}
+
 export function applyManualSourceDosePolicy(projection) {
   const checked = validateManualSourceDoseAdaptation(projection);
   if (!checked.valid) {
@@ -520,28 +602,40 @@ export function applyManualSourceDosePolicy(projection) {
     );
   }
   const blockers = (projection.readiness.blockers || []).filter((blocker) => blocker !== 'dose-adaptation-timing-unvalidated');
+  const timing = scaledSourceTiming(projection);
+  const longerPours = timing.changes.some((change) => /\.durationSeconds$/.test(change.path));
+  const movedFinish = timing.changes.some((change) => change.path === 'finish');
   const adaptation = {
     ...projection.adaptation,
     timing: 'app-source-checkpoints',
     timingPolicy: MANUAL_SOURCE_DOSE_POLICY_VERSION,
-    changes: (projection.adaptation.changes || []).filter(change => !/\.durationSeconds$/.test(change.path || change.field || '')),
+    changes: [
+      ...(projection.adaptation.changes || []).filter(change => !/\.durationSeconds$/.test(change.path || change.field || '')),
+      ...timing.changes,
+    ],
     notes: [
       ...(projection.adaptation.notes || []),
-      `The app keeps the source checkpoint/event anchors unchanged at ${projection.coffeeGrams}g; this is an app guide, not an author-timed validation.`,
+      `The app keeps the source's start times at ${projection.coffeeGrams}g; this is an app guide, not an author-timed validation.`,
+      ...(longerPours ? ['Each timed pour keeps the source\'s pour speed, so the bigger pours run a few seconds longer.'] : []),
+      ...(movedFinish ? [`The pull moves to ${clockLabel(timing.finish.minSeconds)}–${clockLabel(timing.finish.maxSeconds)}: the app moves a pull on the clock 2 s per gram, since more coffee drains slower.`] : []),
     ],
-    disclosure: 'Water amounts and step wording are adjusted for this coffee dose while preserving the source units and checkpoint/event anchors. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.',
+    disclosure: `Water amounts and step wording are adjusted for this coffee dose while keeping the source's units and start times${longerPours ? '; the bigger pours keep the source\'s pour speed and run longer' : ''}${movedFinish ? '; the pull on the clock moves with the dose' : ''}. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.`,
   };
+  const typed = (stage, index) => ({
+    ...projection.stages[index],
+    label: stage.label,
+    trigger: stage.trigger,
+    durationSeconds: stage.durationSeconds ?? null,
+  });
   const next = {
     ...projection,
     sourceExecution: {
       ...projection.sourceExecution,
-      stages: projection.sourceExecution.stages.map((stage, index) => ({
-        ...stage, durationSeconds: projection.sourceSnapshot.stages[index].durationSeconds ?? null,
-      })),
+      stages: timing.stages,
+      finish: timing.finish,
     },
-    stages: projection.stages.map((stage, index) => ({
-      ...stage, durationSeconds: projection.sourceSnapshot.stages[index].durationSeconds ?? null,
-    })),
+    stages: timing.stages.map(typed),
+    finish: timing.finish,
     readiness: {
       ...projection.readiness,
       timerReady: true,

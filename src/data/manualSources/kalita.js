@@ -96,7 +96,10 @@ export const KALITA_SOURCES = [
       { id: 'third', kind: 'pour', label: '1:20–1:35 third pour, 100g, to 240g', trigger: { type: 'elapsed', seconds: 80 }, waterToGrams: 240, geometry: null, agitation: null, valve: null, durationSeconds: 15 },
       { id: 'finish', kind: 'finish', label: 'Finish at 2:20–2:30: lift the dripper off on the clock, even if coffee is still on the bed', trigger: { type: 'elapsed', seconds: 140 }, waterToGrams: null, geometry: null, agitation: null, valve: null, durationSeconds: null },
     ],
-    finish: { minSeconds: 140, maxSeconds: 150 },
+    // Glitch lifts the dripper on the clock while coffee is still on the bed
+    // (cue 'clock'), so at another dose the app moves the pull with the bed
+    // depth (movesWithDose; see applyManualSourceDosePolicy).
+    finish: { minSeconds: 140, maxSeconds: 150, cue: 'clock', movesWithDose: true },
     unknowns: ['The card gives no grind, pour path or agitation.', 'Glitch cuts the brew by server weight, on a scale that weighs the server separately (yield 185–190g on this card). With one scale under the server and dripper the reading stays at the water poured, so the app lifts the dripper on the card\'s clock, at 2:20–2:30.', 'The card is written for the Origami Dripper S; no measured drain comparison with the Kalita Wave 155 dripper was found.'],
     admission: { status: 'ready', blockers: [] },
   },

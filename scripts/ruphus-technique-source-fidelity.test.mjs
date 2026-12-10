@@ -19,6 +19,9 @@ import {
   validateManualSourceProjection,
 } from '../src/lib/manualSourceProjection.js';
 import { validateManualSourceRecord } from '../src/lib/manualRecipeContract.js';
+import { generateManualSourceTechniqueOption, projectManualSourceForApp, recipeFromManualSourceProjection } from '../src/lib/ruphus/techniqueOptions.js';
+import { recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
+import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/ruphus-techniques/primary-cases.json', import.meta.url), 'utf8'));
 const records = [...KALITA_SOURCES, ...SWITCH_SOURCES, ...V60_SOURCES];
@@ -401,7 +404,7 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   assert.deepEqual(record.temperature, { value: { min: 86, max: 92 }, unit: 'C' });
   assert.deepEqual(record.stages.map((stage) => [stage.trigger.seconds, stage.waterToGrams, stage.durationSeconds]),
     [[0, 40, 10], [35, 140, 15], [80, 240, 15], [140, null, null]]);
-  assert.deepEqual(record.finish, { minSeconds: 140, maxSeconds: 150 });
+  assert.deepEqual(record.finish, { minSeconds: 140, maxSeconds: 150, cue: 'clock', movesWithDose: true });
   assert.equal(record.stages.at(-1).kind, 'finish');
   // The finish is on the clock only: Tal's one scale sits under the server and
   // dripper, and weighing the cup is never a step (2026-12-10).
@@ -418,4 +421,48 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   const smaller = projectManualSource(record, { ...configuration, dose: 12, allowDoseAdaptation: true });
   assert.equal(smaller.water.value, 192);
   assert.equal(smaller.stages.at(-1).label, record.stages.at(-1).label);
+
+  // The app's dose guide (2026-12-10). At 20g each pour carries a third more
+  // water, so it keeps the card's speed and runs longer (133g in 15 s would be
+  // about 9 g/s), and Glitch's pull on the clock moves 2 s per gram, since a
+  // deeper bed drains slower. Start times stay the card's.
+  const app = (dose) => projectManualSourceForApp(record.id, { ...configuration, dose });
+  const twenty = app(20);
+  assert.equal(twenty.timerReady, true);
+  assert.deepEqual(twenty.sourceExecution.stages.map((stage) => [stage.trigger.seconds, stage.durationSeconds]), [[0, 13], [35, 20], [80, 20], [150, null]]);
+  assert.deepEqual(twenty.finish, { minSeconds: 150, maxSeconds: 160, cue: 'clock', movesWithDose: true });
+  assert.deepEqual(manualSourceDisplay(twenty).stages.map((stage) => stage.label), [
+    '0:00–0:13 first pour to 53g',
+    '0:35–0:55 second pour, 134g, to 187g',
+    '1:20–1:40 third pour, 133g, to 320g',
+    'Finish at 2:30–2:40: lift the dripper off on the clock, even if coffee is still on the bed',
+  ]);
+  const twentyRecipe = recipeFromManualSourceProjection(twenty);
+  assert.deepEqual(twentyRecipe.guideRangeSeconds, [150, 160]);
+  assert.equal(recipeEndsWithPull(twentyRecipe), true, 'the timer says lift the dripper, not finish on drawdown');
+  // The recipe sheet says lift, not "confirm the bed has drained", and its
+  // note matches what changed.
+  const sheet = manualSourceRecipeView(twentyRecipe, { dose: 20 });
+  assert.equal(sheet.sourceFinishLabel, 'Lift the dripper off at 2:30–2:40 from first water, even if coffee is still on the bed.');
+  assert.match(sheet.reasoning, /pour speed, so the bigger pours run a few seconds longer\. Lift on the clock/);
+  assert.doesNotMatch(`${sheet.sourceFinishLabel} ${sheet.reasoning}`, /drained/);
+  assert.match(twenty.adaptation.disclosure, /bigger pours keep the source's pour speed/);
+  // A smaller dose keeps the pour times and pulls a little earlier.
+  const twelve = app(12);
+  assert.deepEqual(twelve.sourceExecution.stages.map((stage) => [stage.trigger.seconds, stage.durationSeconds]), [[0, 10], [35, 15], [80, 15], [135, null]]);
+  assert.equal(manualSourceDisplay(twelve).stages.at(-1).label, 'Finish at 2:15–2:25: lift the dripper off on the clock, even if coffee is still on the bed');
+  // The card's own dose is untouched.
+  assert.deepEqual(app(15).finish, record.finish);
+  assert.equal(app(15).adaptation.timing, 'source');
+  // The card names no grind; the app starts from the V60 Glitch card's
+  // estimate, so the grind card shows a setting (Ode Gen 2 at 7), not "Source".
+  const withGrind = generateManualSourceTechniqueOption(record.id, {}, { ...configuration, dose: 20, grinder: 'fellow-ode-gen2' }).recipe;
+  assert.equal(withGrind.grindSize.setting, '7');
+  assert.equal(withGrind.grindSize.sourceExact, false);
+  // A card that finishes on the drawdown keeps its window at any dose.
+  const kurasu = byId.get('kurasu-wave-155-2023');
+  const kurasu18 = projectManualSourceForApp(kurasu.id, { ...configuration, dose: 18 });
+  assert.deepEqual(kurasu18.finish, kurasu.finish);
+  assert.equal(recipeEndsWithPull(recipeFromManualSourceProjection(kurasu18)), false);
+  assert.match(manualSourceRecipeView(recipeFromManualSourceProjection(kurasu18), { dose: 18 }).sourceFinishLabel, /Confirm the bed has drained/);
 });

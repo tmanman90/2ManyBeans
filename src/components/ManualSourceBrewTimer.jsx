@@ -507,10 +507,10 @@ function SourceTimerSession({ projection, sourceTimerBinding, initialState, onSt
             ) : (
               <section aria-label="Finish source brew" style={{ display: 'grid', gap: 12, background: C.cream, border: `1px solid ${C.borderLight}`, borderRadius: radius.lg, padding: 18, boxShadow: shadows.e1 }}>
                 <div style={{ ...type.label, color: C.textMuted }}>All source actions confirmed</div>
-                <h2 style={{ ...type.h2, margin: 0 }}>{record.equipment?.brewer === 'french-press' ? 'Decant the coffee' : 'Finish the drawdown'}</h2>
-                <div style={{ ...type.body, color: C.textMuted, lineHeight: 1.5 }}>{record.equipment?.brewer === 'french-press' ? 'Pour the coffee out of the press to separate it from the grounds, then confirm.' : 'Watch the coffee and confirm when drainage is complete. The guide does not stop the brew automatically.'}</div>
+                <h2 style={{ ...type.h2, margin: 0 }}>{record.equipment?.brewer === 'french-press' ? 'Decant the coffee' : projection.finish?.cue === 'clock' ? (record.equipment?.brewer === 'sd1' ? 'Lift the paper filter out' : 'Lift the dripper') : 'Finish the drawdown'}</h2>
+                <div style={{ ...type.body, color: C.textMuted, lineHeight: 1.5 }}>{record.equipment?.brewer === 'french-press' ? 'Pour the coffee out of the press to separate it from the grounds, then confirm.' : projection.finish?.cue === 'clock' ? `${record.equipment?.brewer === 'sd1' ? 'Lift the paper filter out' : 'Lift the dripper off the server'} on the clock, even if coffee is still in it, then confirm.` : 'Watch the coffee and confirm when drainage is complete. The guide does not stop the brew automatically.'}</div>
                 {projection.finish && <div style={{ ...type.caption, color: C.textMuted }}>Source finish guide: {formatTimingMs(projection.finish.minSeconds * 1000)}{projection.finish.maxSeconds !== projection.finish.minSeconds ? `–${formatTimingMs(projection.finish.maxSeconds * 1000)}` : ''} {clockLabel(record.clock?.origin)}.</div>}
-                <button type="button" onClick={() => act('finish')} style={primaryButtonStyle}><Check size={17} aria-hidden="true" /> Drawdown complete</button>
+                <button type="button" onClick={() => act('finish')} style={primaryButtonStyle}><Check size={17} aria-hidden="true" /> {projection.finish?.cue === 'clock' ? (record.equipment?.brewer === 'sd1' ? 'Filter lifted' : 'Dripper lifted') : 'Drawdown complete'}</button>
               </section>
             )}
 
