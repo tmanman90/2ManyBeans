@@ -26,6 +26,9 @@ assert.deepEqual(all.map((option) => option.sourceId), [
   'mameya-three-pour-observed-v1',
   'leaves-v60-card-v1',
   'glitch-card-v1',
+  'glitch-v60-guide-v1',
+  'mameya-card-five-v1',
+  'mameya-card-six-v1',
 ]);
 assert.ok(all.every((option) => option.timerReady && option.executable));
 assert.ok(all.every((option) => option.sourceId && option.familyId && option.attribution?.canonicalUrl));

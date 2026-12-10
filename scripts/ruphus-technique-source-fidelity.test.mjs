@@ -314,12 +314,15 @@ test('choice listing separates timer-ready choices from readable references', ()
     'vibrant-wave-155',
     'fuglen-wave-155',
     'glitch-origami-wave-155-2026',
+    'mameya-kalita-wave-2021',
     'foundation-wave-155',
     'art-of-brew-wave-155-pulse-2024',
     'drop-wave-155',
     'ozone-wave-155-scaled-from-185-2026',
   ]);
   assert.ok(hot155WithReferences.some((source) => source.id === 'vibrant-wave-155'));
+  // Mameya's 2021 Kalita card has no pours or times, so it is a reference only.
+  assert.equal(records.find((source) => source.id === 'mameya-kalita-wave-2021').admission.status, 'research-only');
   const hot155 = listManualSourceRecords(records, {
     device: 'kalita', size: '155', model: 'Wave', filter: 'wave-155', mode: 'hot',
   });
@@ -400,7 +403,9 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
     [[0, 40, 10], [35, 140, 15], [80, 240, 15], [140, null, null]]);
   assert.deepEqual(record.finish, { minSeconds: 140, maxSeconds: 150 });
   assert.equal(record.stages.at(-1).kind, 'finish');
-  assert.match(record.stages.at(-1).label, /lift the dripper off on the clock, even if coffee is still on the bed; the cup should weigh 185–190g/);
+  // The finish is on the clock only: Tal's one scale sits under the server and
+  // dripper, and weighing the cup is never a step (2026-12-10).
+  assert.equal(record.stages.at(-1).label, 'Finish at 2:20–2:30: lift the dripper off on the clock, even if coffee is still on the bed');
   assert.deepEqual(record.editorialChoices.map((choice) => [choice.path, choice.original, choice.value]), [['equipment.model', 'Origami Dripper S', 'Wave']]);
 
   const configuration = { device: 'kalita', variant: 'wave', size: '155', model: 'Wave', filter: 'wave-155', mode: 'hot' };
@@ -409,9 +414,8 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   assert.equal(validateManualSourceProjection(exact).valid, true);
   assert.equal(exact.stages.at(-1).label, record.stages.at(-1).label);
 
-  // The finish label quotes the yield, so it scales like the pours (12g: 192g water).
+  // Another dose scales the water and keeps the clock (12g: 192g water).
   const smaller = projectManualSource(record, { ...configuration, dose: 12, allowDoseAdaptation: true });
   assert.equal(smaller.water.value, 192);
-  assert.match(smaller.stages.at(-1).label, /the cup should weigh 148–152g/);
-  assert.match(projectManualSource(record, { ...configuration, dose: 18, allowDoseAdaptation: true }).stages.at(-1).label, /the cup should weigh 222–228g/);
+  assert.equal(smaller.stages.at(-1).label, record.stages.at(-1).label);
 });

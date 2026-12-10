@@ -94,11 +94,44 @@ export const KALITA_SOURCES = [
       { id: 'first', kind: 'pour', label: '0:00–0:10 first pour to 40g', trigger: { type: 'elapsed', seconds: 0 }, waterToGrams: 40, geometry: null, agitation: null, valve: null, durationSeconds: 10 },
       { id: 'second', kind: 'pour', label: '0:35–0:50 second pour, 100g, to 140g', trigger: { type: 'elapsed', seconds: 35 }, waterToGrams: 140, geometry: null, agitation: null, valve: null, durationSeconds: 15 },
       { id: 'third', kind: 'pour', label: '1:20–1:35 third pour, 100g, to 240g', trigger: { type: 'elapsed', seconds: 80 }, waterToGrams: 240, geometry: null, agitation: null, valve: null, durationSeconds: 15 },
-      { id: 'finish', kind: 'finish', label: 'Finish at 2:20–2:30: lift the dripper off on the clock, even if coffee is still on the bed; the cup should weigh 185–190g', trigger: { type: 'elapsed', seconds: 140 }, waterToGrams: null, geometry: null, agitation: null, valve: null, durationSeconds: null },
+      { id: 'finish', kind: 'finish', label: 'Finish at 2:20–2:30: lift the dripper off on the clock, even if coffee is still on the bed', trigger: { type: 'elapsed', seconds: 140 }, waterToGrams: null, geometry: null, agitation: null, valve: null, durationSeconds: null },
     ],
     finish: { minSeconds: 140, maxSeconds: 150 },
-    unknowns: ['The card gives no grind, pour path or agitation.', 'The yield is read in the server, so with the dripper on the scale the reading stays at the water poured; lift the dripper at 2:20–2:30 and weigh the coffee in the cup.', 'The card is written for the Origami Dripper S; no measured drain comparison with the Kalita Wave 155 dripper was found.'],
+    unknowns: ['The card gives no grind, pour path or agitation.', 'Glitch cuts the brew by server weight, on a scale that weighs the server separately (yield 185–190g on this card). With one scale under the server and dripper the reading stays at the water poured, so the app lifts the dripper on the card\'s clock, at 2:20–2:30.', 'The card is written for the Origami Dripper S; no measured drain comparison with the Kalita Wave 155 dripper was found.'],
     admission: { status: 'ready', blockers: [] },
+  },
+  {
+    // Koffee Mameya (Tokyo) on the Kalita Wave, before the shop moved its slow
+    // brews to the Suprima SD1 (2024). A December 2021 card, photographed by a
+    // customer at Omotesando (Harajuku) where Kalita Wave drippers were in use
+    // that day, reads "14 / 210 / 170 / 90 / 中挽" (14g, 210ml, 170 s, 90C, medium).
+    // The card names no dripper, no pour count and no pour times; Mameya used
+    // the Kalita Wave for its darker coffees (2019 and 2024 reports) and the
+    // V60 for lighter ones. Reference only: the app does not invent the pours.
+    // Research: docs/data/mameya-research-2026-12-10.md.
+    id: 'mameya-kalita-wave-2021', revision: 1, title: 'Koffee Mameya Kalita Wave (2021 card)', author: 'Koffee Mameya',
+    source: {
+      url: 'https://useacc.com/2021/12/12/koffee-mameya-harajuku-report/', publishedAt: '2021-12-12', accessedAt: '2026-12-10', verification: 'primary-text',
+      locator: 'Photo of the handwritten Mameya card in the report, verbatim: "BREWING RECIPE / Drip / 豆量 14 / お湯の量 210 / 抽出時間 170 / お湯の温度 90 / 挽き目 中挽" (Costa Rica Shumava, Bontain Coffee); the same report shows stainless Kalita Wave drippers at the counter',
+      relatedUrls: ['https://kazuhicoffeelab.com/coffee-tour/326/', 'https://note.com/bhjapan/n/n86969d29f31b'],
+    },
+    equipment: { brewer: 'kalita', size: '155', model: 'Wave', filter: 'wave-155', material: null },
+    mode: 'hot', coffeeGrams: 14,
+    water: { brewGrams: 210, bypassGrams: 0, iceGrams: 0, servingIceGrams: null, yieldGrams: null, icePlacement: null },
+    temperature: { value: 90, unit: 'C' },
+    grind: { description: 'medium (中挽)', microns: null, native: null },
+    applicability: { roasts: ['medium', 'dark'], beans: [], notes: 'Mameya put its darker coffees on the Kalita Wave before the SD1; the card names no roast.' },
+    editorialChoices: [
+      { path: 'equipment.size', original: null, value: '155', reason: 'The card names no dripper size; 14g sits in the Wave 155 range.' },
+    ],
+    clock: { origin: null },
+    preparation: ['Rinse the Kalita Wave filter and warm the server; discard the rinse water.'],
+    stages: [
+      { id: 'pours', kind: 'pour', label: 'Pour to 210g; the card gives no pour count or pour times', trigger: { type: 'manual' }, waterToGrams: 210, geometry: null, agitation: null, valve: null, durationSeconds: null },
+    ],
+    finish: { minSeconds: 170, maxSeconds: 170 },
+    unknowns: ['The card names no dripper; the Kalita Wave link comes from the drippers in use at the counter that day.', 'No pour count, pour times, bloom or pour path.', 'Wave 155 or 185 is not stated.'],
+    admission: { status: 'research-only', blockers: ['The card gives no pour count or pour times; brew the Koffee Mameya six-pour V60 card or the SD1 recipe instead.'] },
   },
   {
     id: 'foundation-wave-155', revision: 1, title: 'Foundation Coffee Roasters Kalita Wave 155', author: 'Foundation Coffee Roasters / Tom Saxon',

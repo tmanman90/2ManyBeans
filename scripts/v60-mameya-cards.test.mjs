@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { generateV60Recipe, generateV60RecipeForTechnique, isMameyaCoffee, validateV60Candidate } from '../src/lib/v60Adapter.js';
+import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
+import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
+import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
+import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
+
+// Koffee Mameya's per-bean V60 cards (2020-2024): 90C, 1:15, equal pours,
+// 5 for light roasts (2022 card photo: 14g, 210ml, 5 pours, 140 sec) and 6
+// for medium and dark (2021 card: 14g, 210ml, 6 pours, 180 s).
+const five = generateV60RecipeForTechnique('mameya-card-five', {}, { dose: 14, grinder: 'fellow-ode-gen2' });
+assert.equal(validateV60Candidate(five).valid, true, validateV60Candidate(five).errors.join(', '));
+assert.deepEqual(five.steps.map((step) => [step.timeSeconds, step.waterTotal]), [[0, 42], [30, 84], [55, 126], [80, 168], [105, 210], [135, 210]]);
+assert.equal(five.waterTemp.celsius, 90);
+assert.equal(five.ratio, '1:15');
+assert.equal(five.totalBrewTime, '2:20');
+assert.match(five.steps[0].action, /^Pour 42g over the whole bed .* bloom until 0:30\. Do not stir or swirl\.$/);
+assert.match(five.steps[1].action, /circles across the bed so the stream stirs the grounds a little/);
+assert.ok(five.steps.slice(2, 5).every((step) => /thin, quiet stream on the center only/.test(step.action)));
+assert.equal(five.steps[5].action, 'Finish by 2:20: lift the dripper off the server, even if it is still dripping.');
+assert.ok(five.steps.every((step) => !/spoon|swirl the|weigh/i.test(step.action)), 'no spoon, no swirl, no scale reading');
+// The pours after the bloom are not timed on any card: the recipe says the
+// spacing is the app's.
+assert.equal(five.sourceLineage.status, 'adapted');
+assert.deepEqual(five.sourceLineage.changedFields, ['cadence']);
+assert.match(five.sourceLineage.adaptation, /the app spaces them 25 seconds apart/);
+assert.equal(buildTimerSteps(five).length, 6);
+
+const six = generateV60RecipeForTechnique('mameya-card-six', {}, { dose: 14 });
+assert.equal(validateV60Candidate(six).valid, true);
+assert.deepEqual(six.steps.map((step) => step.waterTotal), [35, 70, 105, 140, 175, 210, 210]);
+assert.deepEqual(six.steps.map((step) => step.timeSeconds), [0, 30, 55, 80, 105, 130, 175]);
+assert.equal(six.totalBrewTime, '3:00');
+assert.ok(six.grindSize.microns > five.grindSize.microns, 'medium (中挽) is coarser than medium-fine (中細挽き)');
+
+// Other doses keep the pour count and clock and end a little later.
+for (const dose of [12, 15, 18, 20, 24]) {
+  for (const id of ['mameya-card-five', 'mameya-card-six']) {
+    const recipe = generateV60RecipeForTechnique(id, {}, { dose });
+    assert.equal(validateV60Candidate(recipe).valid, true, `${id} ${dose}g`);
+    assert.equal(recipe.steps.length, id === 'mameya-card-five' ? 6 : 7);
+    assert.equal(recipe.steps.at(-2).waterTotal, recipe.waterGrams);
+    assert.ok(recipe.guideTargetSeconds >= (id === 'mameya-card-five' ? 140 : 180) - 5);
+  }
+}
+
+// A coffee from Mameya (it sells other roasters' beans, so the roaster or the
+// "sourced by" field) gets a Mameya recipe by roast: the fast three-pour for a
+// delicate light washed coffee, five pours for other light roasts, six for
+// medium and darker. Everyone else keeps their usual recipe.
+const pick = (bean) => generateV60Recipe(buildExtractionIntent(normalizeRecipeEvidence(bean, null)), { dose: 15 }, normalizeRecipeEvidence(bean, null)).technique;
+const base = { name: 'Test', origin: 'Ethiopia', process: 'Washed', roastLevel: 'Light' };
+assert.equal(pick({ ...base, roaster: 'Tokado', sourcedBy: 'Koffee Mameya', process: 'Natural' }), 'mameya-card-five');
+assert.equal(pick({ ...base, roaster: 'Tokado', sourcedBy: 'KOFFEE MAMEYA', roastLevel: 'Medium' }), 'mameya-card-six');
+assert.equal(pick({ ...base, roaster: 'Bontain', sourcedBy: 'Koffee Mameya Kakeru', roastLevel: 'Dark' }), 'mameya-card-six');
+assert.equal(pick({ ...base, roaster: 'Koffee Mameya', roastLevel: 'Light-Medium', process: 'Honey' }), 'mameya-card-five');
+assert.notEqual(pick({ ...base, roaster: 'Onyx', sourcedBy: '豆屋 Coffee', process: 'Natural' }), 'mameya-card-five', '豆屋 alone is a generic word');
+assert.equal(isMameyaCoffee({ roaster: 'Rose', sourcedBy: null }), false);
+assert.equal(isMameyaCoffee({ roaster: 'Mame Polepole', sourcedBy: 'コーヒーマメヤ' }), true);
+// Explicit Mameya reasons explain the pick.
+const mameyaRecipe = generateV60Recipe(buildExtractionIntent(normalizeRecipeEvidence({ ...base, roaster: 'Tokado', sourcedBy: 'Koffee Mameya', roastLevel: 'Medium' }, null)), { dose: 15 }, normalizeRecipeEvidence({ ...base, roaster: 'Tokado', sourcedBy: 'Koffee Mameya', roastLevel: 'Medium' }, null));
+assert.match(mameyaRecipe.reasoning, /^This coffee is from Koffee Mameya\. For medium and darker roasts/);
+
+assert.equal(getV60TechniqueOption('mameya-card-five').name, 'Koffee Mameya Five-Pour Card');
+assert.equal(getV60TechniqueOption('mameya-card-six').name, 'Koffee Mameya Six-Pour Card');
+
+console.log('v60 Mameya card methods passed');

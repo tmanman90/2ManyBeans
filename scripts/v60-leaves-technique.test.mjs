@@ -25,7 +25,7 @@ assert.match(exact.steps[3].action, /drained well before 1:30, grind finer next 
 assert.ok(exact.steps.every((step) => !/\b(?:gently swirl|give .* swirl|stir once|kettle)\b/i.test(step.action)), 'no agitation and one kettle');
 assert.ok(!exact.prepSteps.some((step) => /second kettle/.test(step.action)), 'one kettle');
 assert.doesNotMatch(exact.tips, /occasional drips/i, 'early-pull tips must not say to wait for drawdown');
-assert.equal(exact.grindSize.microns, 806, 'starts at the top of Leaves\' 500-800 micron range');
+assert.equal(exact.grindSize.microns, 806, 'Leaves\' medium (中挽き), about 800 microns');
 assert.equal(buildTimerSteps(exact).length, 4);
 
 // 92C on the V60 card, whatever the bean's usual temperature.

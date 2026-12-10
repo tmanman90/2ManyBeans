@@ -27,12 +27,16 @@ assert.match(exact.steps[2].action, /^Pour the last 100g, to 240g total, by 1:35
 assert.match(exact.steps[0].action, /spout low: start in the center and drift outward in small circles/);
 assert.match(exact.steps[1].action, /small circles kept around the center/);
 assert.match(exact.steps[2].action, /small circles kept around the center/);
-assert.match(exact.steps[3].action, /^Finish between 2:20 and 2:30: lift the dripper off on the clock, even if coffee is still on the bed\. To check the grind, pour the coffee into a cup on the zeroed scale: it should weigh about 185-190g\./);
+assert.equal(exact.steps[3].action, 'Finish between 2:20 and 2:30: lift the dripper off the server, even if coffee is still on the bed. Glitch stops the brew before it drains, for a clean, sweet cup.');
+// Tal's one scale sits under the server and dripper: no step asks him to read
+// or weigh the coffee (2026-12-10). The yield is an optional tip only.
+assert.ok(exact.steps.every((step) => !/weigh|server holds|on the scale/i.test(step.action)), 'no step needs a scale reading');
+assert.match(exact.tips, /Optional: .*weigh the coffee in your cup once\. Glitch aims for about 185-190g/);
 assert.equal(exact.guideTargetSeconds, 150);
 assert.deepEqual(exact.guideRangeSeconds, [140, 150]);
 assert.ok(exact.steps.every((step) => !/\b(?:swirl the|gentle swirl|give .* swirl|stir once|let it drain)\b/i.test(step.action)), 'no swirl, no stir, no full drain');
 assert.doesNotMatch(exact.tips, /occasional drips/i);
-assert.equal(exact.grindSize.microns, 688);
+assert.equal(exact.grindSize.microns, 806, 'Glitch: medium to medium-coarse, ~800 microns');
 assert.equal(buildTimerSteps(exact).length, 4);
 assert.deepEqual(exact.sourceLineage.changedFields, ['brewer']);
 assert.match(exact.sourceLineage.adaptation, /Written for an Origami Dripper S with a Kalita Wave 155 filter; the app runs it on the V60 02\.$/);
@@ -42,8 +46,9 @@ assert.match(exact.sourceLineage.adaptation, /Written for an Origami Dripper S w
 const twenty = generateV60RecipeForTechnique('glitch-card', {}, { dose: 20 });
 assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 35, 80, 150]);
 assert.deepEqual(twenty.steps.map((step) => step.waterTotal), [53, 187, 320, 320]);
-assert.match(twenty.steps[3].action, /between 2:30 and 2:40.*weigh about 247-253g/);
-assert.match(generateV60RecipeForTechnique('glitch-card', {}, { dose: 12 }).steps[3].action, /between 2:15 and 2:25.*weigh about 148-152g/);
+assert.match(twenty.steps[3].action, /^Finish between 2:30 and 2:40: lift the dripper off/);
+assert.match(twenty.tips, /about 247-253g/);
+assert.match(generateV60RecipeForTechnique('glitch-card', {}, { dose: 12 }).steps[3].action, /^Finish between 2:15 and 2:25/);
 for (const dose of [12, 15, 18, 20, 24, 30]) {
   const recipe = generateV60RecipeForTechnique('glitch-card', {}, { dose });
   assert.equal(validateV60Candidate(recipe).valid, true, `${dose}g`);
@@ -61,11 +66,13 @@ const technique = (roaster) => {
   const bean = { name: 'La Loma', roaster, origin: 'Colombia', process: 'Natural', roastLevel: 'light' };
   return generateV60Recipe(buildExtractionIntent(bean, null), { dose: 15 }, normalizeRecipeEvidence(bean, null)).technique;
 };
-assert.equal(technique('GLITCH COFFEE & ROASTERS'), 'glitch-card');
-assert.equal(technique('Glitch Coffee'), 'glitch-card');
+// Glitch's beans get Glitch's own V60 recipe (their web brew guide); the
+// printed Origami card stays available on request.
+assert.equal(technique('GLITCH COFFEE & ROASTERS'), 'glitch-v60-guide');
+assert.equal(technique('Glitch Coffee'), 'glitch-v60-guide');
 assert.equal(technique('Leaves Coffee Roasters'), 'leaves-v60-card');
 assert.equal(technique('LEAVES COFFEE'), 'leaves-v60-card');
-assert.notEqual(technique('Onyx Coffee Lab'), 'glitch-card');
+assert.ok(!['glitch-card', 'glitch-v60-guide'].includes(technique('Onyx Coffee Lab')));
 assert.notEqual(technique('Green Leaves Tea Co'), 'leaves-v60-card');
 assert.equal(roasterCardTechnique(''), null);
 // A complete roaster V60 recipe scanned onto the bean still wins (the exact
@@ -76,17 +83,40 @@ assert.equal(scannedRecipe.technique, 'direct-roaster-v60');
 assert.equal(scannedRecipe.waterTemp.celsius, 90);
 
 const option = getV60TechniqueOption('glitch-card');
-assert.equal(option.name, 'Glitch Coffee Card');
-assert.ok(option.differences.some((line) => /2:20-2:30 on the clock.*cup should weigh 185-190g/.test(line)));
+assert.equal(option.name, 'Glitch Coffee Origami Card');
+assert.ok(option.differences.some((line) => /2:20-2:30 on the clock, even with coffee still on the bed\.$/.test(line)));
+
+// Glitch's own V60 recipe, verbatim from its web brew guide (2026-12-10):
+// Hario 01, 86-90C, 15.5g, 0:00-0:10 60g stir 5 times, 0:30-0:40 to 170g,
+// 1:20-1:30 to 260g, yield 200-210g.
+const guide = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 15.5, grinder: 'fellow-ode-gen2' });
+assert.equal(validateV60Candidate(guide).valid, true);
+assert.deepEqual(guide.steps.map((step) => [step.timeSeconds, step.waterTotal]), [[0, 60], [30, 170], [80, 260], [140, 260]]);
+assert.equal(guide.waterGrams, 260);
+assert.equal(guide.waterTemp.celsius, 90);
+assert.equal(guide.steps[0].action, 'Pour 60g by 0:10 in small circles from the center, then stir 5 times with a spoon so every ground is wet.');
+assert.match(guide.steps[1].action, /^Pour 110g, to 170g total, by 0:40, .*No more stirring\.$/);
+assert.match(guide.steps[2].action, /^Pour the last 90g, to 260g total, by 1:30: a little slower and calmer/);
+assert.match(guide.steps[3].action, /^Finish between 2:20 and 2:30: lift the dripper off the server/);
+assert.ok(guide.steps.every((step) => !/swirl the|gentle swirl|weigh|server holds/i.test(step.action)));
+assert.match(guide.tips, /Optional: .*Glitch aims for about 200-210g/);
+assert.deepEqual(guide.sourceLineage.changedFields, ['brewer']);
+assert.match(guide.sourceLineage.adaptation, /Written for the Hario V60 01; the app runs it on the V60 02\.$/);
+assert.equal(getV60TechniqueOption('glitch-v60-guide').name, 'Glitch Coffee V60 Guide');
+// At 15g the pours scale with the water and keep the clock.
+assert.deepEqual(generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 15 }).steps.map((step) => [step.timeSeconds, step.waterTotal]), [[0, 58], [30, 165], [80, 252], [140, 252]]);
 
 // The chat quotes the engine's own recipes, with the no-swirl rule, so its
 // cards and the Brew button say the same thing.
-for (const id of ['mameya-three-pour', 'leaves-v60-card', 'glitch-card']) {
-  const card = generateV60RecipeForTechnique(id, {}, { dose: { 'mameya-three-pour': 12, 'leaves-v60-card': 13, 'glitch-card': 15 }[id] });
+const cardDoses = { 'mameya-three-pour': 12, 'mameya-card-five': 14, 'mameya-card-six': 14, 'leaves-v60-card': 13, 'glitch-v60-guide': 15.5, 'glitch-card': 15 };
+for (const id of Object.keys(cardDoses)) {
+  const card = generateV60RecipeForTechnique(id, {}, { dose: cardDoses[id] });
   for (const step of card.steps) assert.ok(SHOP_RECIPE_KNOWLEDGE.includes(`${step.time} ${step.action}`), `${id} ${step.time}`);
 }
 assert.match(SHOP_RECIPE_KNOWLEDGE, /0:00–0:10 first pour to 40g\. 0:35–0:50 second pour, 100g, to 140g\. 1:20–1:35 third pour, 100g, to 240g\. Finish at 2:20–2:30/);
-assert.match(SHOP_RECIPE_KNOWLEDGE, /Never add a swirl, a stir, a bloom rest or a "let it drain" step/);
+assert.match(SHOP_RECIPE_KNOWLEDGE, /never add a swirl, a stir, a bloom rest or a "let it drain" step/);
+assert.match(SHOP_RECIPE_KNOWLEDGE, /The only stir is the one in Glitch's V60 recipe/);
+assert.match(SHOP_RECIPE_KNOWLEDGE, /Weighing the cup afterwards is only an optional tip, never a step/);
 assert.match(SHOP_RECIPE_KNOWLEDGE, /Never write a "style" version/);
 // claude.js uses Vite-style imports, so bundle it the way the app does.
 const bundled = await build({ entryPoints: [fileURLToPath(new URL('../src/lib/claude.js', import.meta.url))], bundle: true, write: false, format: 'esm', platform: 'browser', define: { 'import.meta.env': '{}' }, logLevel: 'error' });

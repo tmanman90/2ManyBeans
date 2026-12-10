@@ -7,9 +7,12 @@ import { KALITA_SOURCES } from '../data/manualSources/kalita.js';
 import { V60_TECHNIQUES, sourceById } from '../data/v60SourceRegistry.js';
 
 const V60_SHOP_RECIPES = [
-  ['Koffee Mameya (Tokyo), V60 02, from the staff\'s handwritten cards; the app picks it for light, washed, delicate coffees', 'mameya-three-pour'],
+  ['Koffee Mameya (Tokyo), three-pour V60, from the cards the staff wrote for Tal and his counter videos; Mameya brews delicate light washed coffees this way', 'mameya-three-pour'],
+  ['Koffee Mameya, five-pour bean-card method for light roasts (their per-bean cards, 2020-2024)', 'mameya-card-five'],
+  ['Koffee Mameya, six-pour bean-card method for medium and dark roasts (their per-bean cards)', 'mameya-card-six'],
   ['Leaves Coffee (Tokyo), their V60 card, packed with every bag', 'leaves-v60-card'],
-  ['Glitch Coffee (Tokyo), their brew card run on a V60 02 (the card is written for an Origami Dripper S with a Kalita Wave 155 filter)', 'glitch-card'],
+  ['Glitch Coffee (Tokyo), their own HARIO V60 recipe from their web brew guide', 'glitch-v60-guide'],
+  ['Glitch Coffee, their printed Origami card run on a V60 02 (the card is written for an Origami Dripper S with a Kalita Wave 155 filter)', 'glitch-card'],
 ];
 
 // Each recipe at its card's own dose.
@@ -17,13 +20,16 @@ function v60Recipe([label, techniqueId]) {
   const technique = Object.values(V60_TECHNIQUES).find((candidate) => candidate.id === techniqueId);
   const recipe = generateV60RecipeForTechnique(techniqueId, {}, { dose: sourceById(technique.sourceIds[0]).doseGrams });
   const steps = recipe.steps.map((step) => `${step.time} ${step.action}`).join(' ');
-  return `- ${label}: ${recipe.coffeeGrams}g coffee to ${recipe.waterGrams}g water (${recipe.ratio}), ${recipe.waterTemp.celsius}C, grind about ${recipe.grindSize.microns} microns (${recipe.grindSize.description}). ${steps}`;
+  // The shop's own grind words (shops call ~800 microns "medium"), then the
+  // app's starting point.
+  return `- ${label}: ${recipe.coffeeGrams}g coffee to ${recipe.waterGrams}g water (${recipe.ratio}), ${recipe.waterTemp.celsius}C; grind: ${sourceById(technique.sourceIds[0]).grind}. ${steps}`;
 }
 
 function kalitaRecipe(id, label) {
   const record = KALITA_SOURCES.find((source) => source.id === id);
-  const [low, high] = [record.temperature.value.min, record.temperature.value.max];
-  return `- ${label}: ${record.coffeeGrams}g coffee to ${record.water.brewGrams}g water, ${low}-${high}C. ${record.stages.map((stage) => stage.label).join('. ')}.`;
+  const value = record.temperature.value;
+  const temperature = typeof value === 'object' ? `${value.min}-${value.max}C` : `${value}C`;
+  return `- ${label}: ${record.coffeeGrams}g coffee to ${record.water.brewGrams}g water, ${temperature}. ${record.stages.map((stage) => stage.label).join('. ')}.`;
 }
 
 export const SHOP_RECIPE_KNOWLEDGE = `SHOP RECIPES (exact, from each shop's own card; the Brew button runs these same recipes):
@@ -31,7 +37,9 @@ ${V60_SHOP_RECIPES.map(v60Recipe).join('\n')}
 ${kalitaRecipe('glitch-origami-wave-155-2026', 'Glitch Coffee on a Kalita Wave 155, their card as printed (it takes the card\'s Kalita Wave 155 filter)')}
 Rules for these recipes:
 - When the user asks for one of these shops' recipes, or a recipe like or close to theirs, give that recipe with these exact numbers and steps for the brewer they use. Never write a "style" version of your own.
-- None of these shops stirs or swirls, and none lets the dripper drain dry. Never add a swirl, a stir, a bloom rest or a "let it drain" step to them. They lift the dripper at the time shown, even with coffee still on the bed.
-- Another dose: scale every gram (and Glitch's server yield) with the dose, keep the pour clock, and lift the dripper about 2 seconds later per extra gram.
-- A coffee roasted by Leaves or Glitch gets its roaster's own card on the V60 automatically.
+- Add nothing to them. The only stir is the one in Glitch's V60 recipe (stir 5 times after the first pour, as their guide says). No shop swirls, and none lets the dripper drain dry: never add a swirl, a stir, a bloom rest or a "let it drain" step. They lift the dripper at the time shown, even with coffee still on the bed.
+- Every step runs on the clock: the user has one scale under the server and dripper, so never ask them to read the coffee in the server during the brew. Weighing the cup afterwards is only an optional tip, never a step.
+- Another dose: scale every gram with the dose and keep the pour clock; the recipe ends a few seconds later for a bigger dose (about 2 seconds per extra gram for Glitch and Leaves).
+- Which one the app picks: a coffee roasted by Glitch gets Glitch's V60 recipe and one roasted by Leaves gets the Leaves card. A coffee from Koffee Mameya (roaster or "sourced by") gets the three-pour if it is a delicate light washed coffee, the five-pour if it is another light roast, and the six-pour if it is medium or darker. Offer the others as alternatives when the user wants a change.
+- Koffee Mameya also brews some coffees, for more body, on a different dripper (the Suprima SD1, four 40g pours over about 4 minutes). Do not run that recipe on a V60: it only works in an SD1.
 - For any other shop, say these are the only shop cards you have; do not invent one.`;

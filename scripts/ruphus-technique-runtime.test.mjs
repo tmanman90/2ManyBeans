@@ -124,9 +124,10 @@ test('technique reader returns executable alternatives and preserves another-sel
   assert.equal(first.ok, true);
   assert.equal(first.actionable, true);
   assert.equal(first.current.sourceLineage.sourceIds[0], 'hoffmann-one-cup-v1');
-  // Seven V60 sources minus the current one; 6 since Glitch's card (2026-12-09).
-  assert.equal(first.options.length, 6);
-  assert.ok(first.options.some((option) => option.sourceId === 'glitch-card-v1'));
+  // Ten V60 sources minus the current one: 9 since Glitch's V60 guide and
+  // Mameya's five- and six-pour cards (2026-12-10).
+  assert.equal(first.options.length, 9);
+  assert.ok(['glitch-card-v1', 'glitch-v60-guide-v1', 'mameya-card-five-v1', 'mameya-card-six-v1'].every((id) => first.options.some((option) => option.sourceId === id)));
   assert.ok(first.options.every((option) => option.executable && option.timerReady));
   assert.ok(first.options.every((option) => option.familyId !== recipe.technique));
   assert.ok(!first.options.some((option) => ['rao-two-stage-v1', 'kurasu-controlled-pulses-v1'].includes(option.sourceId)));

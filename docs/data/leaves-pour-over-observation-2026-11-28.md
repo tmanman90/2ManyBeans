@@ -1,10 +1,10 @@
 # Leaves Coffee Roasters pour over (2026-11-28)
 
-Sources:
+Sources (a full re-check on 2026-12-10, with every Leaves recipe since 2020, is in `docs/data/leaves-research-2026-12-10.md`):
 
 - Tal's two 4K phone videos from the Leaves Coffee Roasters bar in Tokyo, 2026-11-28. Brew A is 96 s and starts mid-bloom. Brew B is 141 s, filmed about 3 minutes later as a wide shot from setup to the pull. None of the media is in this repo.
 - **Leaves' own routine.** Acaia's video of Yasuo Ishii's Japan Brewers Cup 2025 routine (2nd place) shows every number on screen ([YouTube](https://www.youtube.com/watch?v=u7h58iudp-0)):
-  - 13.0g coffee to 180.0g water (1:13.8). The coffee was Lost Origin Finca Maya, Panama Geisha, natural.
+  - 12g coffee to 180g water (1:15). Corrected 2026-12-10: Ishii says "コーヒー12g 180gを注ぐ" on stage, Acaia's own page says 12g and the scale in its video reads 12.00; only one Acaia caption says 13.0g. The coffee was Lost Origin Finca Maya, Panama Geisha, natural.
   - First pour: 35g at 95°C.
   - Second pour: starts at 0:25, 65g at 95°C.
   - Third pour: starts at 0:45, 80g at 78°C.

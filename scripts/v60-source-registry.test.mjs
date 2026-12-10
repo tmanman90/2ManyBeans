@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { V60_SOURCES, V60_TECHNIQUES, validateV60Registry, V60_SOURCE_REGISTRY_VERSION } from '../src/data/v60SourceRegistry.js';
 const result = validateV60Registry();
 assert.equal(result.valid, true, result.errors.join(', '));
-assert.equal(V60_SOURCE_REGISTRY_VERSION, 'v60-hot-sources-v6');
+assert.equal(V60_SOURCE_REGISTRY_VERSION, 'v60-hot-sources-v7');
 assert.ok(Object.keys(V60_TECHNIQUES).length >= 6);
 assert.ok(V60_SOURCES.every((source) => source.evidenceType === 'primary' || (source.evidenceType === 'observed' && source.observedAt)));
 const mameya = V60_SOURCES.find((source) => source.id === 'mameya-three-pour-observed-v1');
@@ -36,7 +36,23 @@ assert.match(leaves.geometry, /spiral.*center/);
 assert.equal(V60_SOURCES.some((source) => source.id === 'leaves-two-kettle-v1'), false, 'the competition routine is retired');
 const glitch = V60_SOURCES.find((source) => source.id === 'glitch-card-v1');
 // Glitch's card: 15g/240g, 86-92C, 40g / to 140g / to 240g at 0:00 / 0:35 / 1:20, finish 2:20-2:30 at 185-190g.
-assert.deepEqual(glitch.pourTargets, [{ seconds: 0, grams: 40, pourSeconds: 10 }, { seconds: 35, grams: 140, pourSeconds: 15 }, { seconds: 80, grams: 240, pourSeconds: 15 }]);
+assert.deepEqual(glitch.pourTargets.map(({ seconds, grams, pourSeconds }) => ({ seconds, grams, pourSeconds })), [{ seconds: 0, grams: 40, pourSeconds: 10 }, { seconds: 35, grams: 140, pourSeconds: 15 }, { seconds: 80, grams: 240, pourSeconds: 15 }]);
+// Glitch's own V60 recipe on its web brew guide (read 2026-12-10), verbatim:
+// Hario 01, 86-90C, 15.5g, yield 200-210g; 0:00-0:10 60g stir 5 times;
+// 0:30-0:40 110g (170g); 1:20-1:30 90g (260g).
+const glitchV60 = V60_SOURCES.find((source) => source.id === 'glitch-v60-guide-v1');
+assert.deepEqual(glitchV60.pourTargets.map(({ seconds, grams, pourSeconds }) => [seconds, grams, pourSeconds]), [[0, 60, 10], [30, 170, 10], [80, 260, 10]]);
+assert.deepEqual([glitchV60.doseGrams, Math.round(glitchV60.doseGrams * glitchV60.ratio), glitchV60.temperatureC], [15.5, 260, 90]);
+assert.deepEqual(glitchV60.temperatureRangeC, [86, 90]);
+assert.deepEqual(glitchV60.yieldGrams, [200, 210]);
+assert.match(glitchV60.agitation, /stir 5 times/);
+assert.equal(glitchV60.canonicalUrl, 'https://shop.glitchcoffee.com/pages/brew-guide');
+// Mameya's per-bean cards: equal pours, 5 light / 6 dark, 14g/210g, 90C.
+for (const [id, count, finish] of [['mameya-card-five-v1', 5, 140], ['mameya-card-six-v1', 6, 180]]) {
+  const card = V60_SOURCES.find((source) => source.id === id);
+  assert.deepEqual([card.doseGrams, card.doseGrams * card.ratio, card.temperatureC, card.equalPours.count, card.equalPours.bloomRestSeconds, card.equalPours.finishSeconds], [14, 210, 90, count, 30, finish]);
+  assert.match(card.inferredCadence, /the app spaces them 25 seconds apart/, `${id} says which timing is the app's`);
+}
 assert.deepEqual([glitch.doseGrams, glitch.doseGrams * glitch.ratio, glitch.temperatureC], [15, 240, 90]);
 assert.deepEqual(glitch.temperatureRangeC, [86, 92]);
 assert.deepEqual(glitch.guideRangeSeconds, [140, 150]);
