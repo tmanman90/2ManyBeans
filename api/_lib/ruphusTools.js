@@ -405,13 +405,23 @@ function generatedDoseRecipe(before, slotKey, dose) {
     chillingMethod: before.chillingMethod || before.selectedChillingMethod,
   };
   // A resize keeps the saved V60 method (a shop card stays that shop's card);
-  // without this the adapter re-picked a method with no coffee evidence.
+  // without this the adapter re-picked a method with no coffee evidence. The
+  // method is generated at its own ratio (a fixed-water resize is rescaled
+  // below), so the saved water/dose ratio cannot push it out of bounds; if it
+  // still cannot be built, fall back to the ordinary adapter.
   const savedV60Technique = Object.values(V60_TECHNIQUES).some((technique) => technique.id === before.technique) ? before.technique : null;
+  const savedTechniqueRecipe = () => {
+    try {
+      return generateV60RecipeForTechnique(savedV60Technique, {}, configuration);
+    } catch {
+      return generateV60Recipe(intent, configuration);
+    }
+  };
   let generated;
   try {
     generated = slotKey === 'v60_hot'
       ? (String(before.variant || before.v60Variant || '').toLowerCase() === 'switch' ? generateV60SwitchRecipe(intent, configuration)
-        : savedV60Technique ? generateV60RecipeForTechnique(savedV60Technique, intent, configuration) : generateV60Recipe(intent, configuration))
+        : savedV60Technique ? savedTechniqueRecipe() : generateV60Recipe(intent, configuration))
       : slotKey === 'v60_iced' ? generateV60IcedRecipe(intent, configuration)
         : slotKey === 'kalita_hot' ? generateKalitaRecipe(intent, configuration)
           : slotKey === 'kalita_iced' ? generateKalitaIcedRecipe(intent, configuration)
@@ -455,7 +465,7 @@ function generatedDoseRecipe(before, slotKey, dose) {
   return result;
 }
 
-function generatedFirstRecipe(context, slotKey, change, servingDose, coffee = null) {
+function generatedFirstRecipe(context, slotKey, change, servingDose, extraction = null) {
   const text = String(context.userText || '');
   const explicitDose = text.match(/\b(\d+(?:\.\d+)?)\s*(?:g|grams)\s+(?:of\s+)?coffee\b/i)?.[1];
   const dose = servingDose ?? (change?.control === 'dose' ? Number(change.value) : explicitDose ? Number(explicitDose) : 15);
@@ -507,12 +517,13 @@ function generatedFirstRecipe(context, slotKey, change, servingDose, coffee = nu
   else if (slotKey === 'kalita_hot') recipe = generateKalitaRecipe(intent, configuration);
   else {
     const switchRequested = boundVariant === 'switch';
-    // Same evidence as the Brew button (useHandBrew): the coffee's roaster,
-    // "sourced by" and research pick the method, so a Glitch, Leaves or
-    // Koffee Mameya coffee gets that shop's recipe here too.
-    const evidence = coffee ? normalizeRecipeEvidence(coffee, null) : null;
+    // Same evidence as the Brew button (useHandBrew): the full bean with its
+    // research (roaster, "sourced by", roast, cup family, a scanned roaster
+    // recipe) picks the method, so a Glitch, Leaves or Koffee Mameya coffee
+    // gets that shop's recipe here too.
+    const evidence = extraction?.evidence || null;
     recipe = switchRequested ? generateV60SwitchRecipe(intent, configuration)
-      : generateV60Recipe(evidence ? { ...buildExtractionIntent(evidence), ...intent } : intent, configuration, evidence);
+      : generateV60Recipe(evidence ? { ...extraction.intent, ...intent } : intent, configuration, evidence);
   }
   // Iced adapters own their separate hot-water/ice accounting; use the
   // existing preview reconciler for an explicit ratio without changing that
@@ -2192,7 +2203,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
             : generatedFirstAidenProfile(snapshot.coffees?.find((coffee) => coffee.refKey === args.coffeeRef), args.aidenProfile)
           : draftBase
             ? continueUnsavedDraft(context, draftBase, args.change, servingDose)
-            : generatedFirstRecipe(context, slotKey, args.change, servingDose, snapshot.coffees?.find((coffee) => coffee.refKey === args.coffeeRef) || null);
+            : generatedFirstRecipe(context, slotKey, args.change, servingDose, slotKey === 'v60_hot' ? await trustedExtraction(coffeeId, args.coffeeRef) : null);
       } catch (error) {
         return { ok: false, code: error.code || 'first_recipe_generation_failed', message: error.message };
       }

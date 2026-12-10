@@ -90,10 +90,13 @@ export function roasterCardTechnique(roaster) {
 // the fast three-pour for delicate light washed coffees (Tal's 2026 V60
 // brew), five equal pours for other light roasts, six for medium and dark
 // (their per-bean cards, 2020-2024).
-// Not 豆屋 ("bean shop"), a generic word.
-const MAMEYA_PATTERN = /koffee[\s-]*mameya|mameya[\s-]*kakeru|コーヒーマメヤ|マメヤ\s*カケル/i;
+// Not 豆屋 ("bean shop"), a generic word. A bare "Mameya" counts only in
+// "sourced by", where it can only be the shop.
+const MAMEYA_PATTERN = /(?:koffee|coffee)[\s-]*mameya|mameya[\s-]*kakeru|コーヒー\s*マメヤ|マメヤ\s*カケル/i;
 export function isMameyaCoffee(evidence = null) {
-  return [evidence?.roaster, evidence?.sourcedBy].some((value) => MAMEYA_PATTERN.test(String(value || '')));
+  return MAMEYA_PATTERN.test(String(evidence?.roaster || ''))
+    || MAMEYA_PATTERN.test(String(evidence?.sourcedBy || ''))
+    || /^\s*(?:mameya|マメヤ)\s*$/i.test(String(evidence?.sourcedBy || ''));
 }
 
 export function mameyaTechniqueFor(intent = {}) {
@@ -101,10 +104,34 @@ export function mameyaTechniqueFor(intent = {}) {
   const roast = String((intentValue(intent, 'softPriors', {}) || {}).roast || '').toLowerCase();
   // Light and light-medium are "light" on Mameya's cards (5 pours); medium,
   // dark and developed roasts get 6.
-  const fuller = /developed|dark|deep|city|full/.test(roast) || (/medium/.test(roast) && !/light/.test(roast));
+  const fuller = /developed|dark|deep|city|full|french|italian|vienna|深煎|中深|フレンチ|イタリアン/.test(roast)
+    || (/medium|中煎/.test(roast) && !/light|浅/.test(roast));
   return fuller
     ? { ...V60_TECHNIQUES.mameyaSix, reasonCode: 'MAMEYA_OWN_COFFEE_SIX_POUR' }
     : { ...V60_TECHNIQUES.mameyaFive, reasonCode: 'MAMEYA_OWN_COFFEE_FIVE_POUR' };
+}
+
+// A rules or registry bump rebuilds every saved V60 recipe, which throws away
+// a grind the user tuned or a change the agent applied. These methods have
+// not changed since the versions below (production ran registry v4 / rules
+// v7), so a saved recipe from them is still exactly what the app would make
+// and is kept. Shop coffees (Glitch, Leaves, Mameya) always rebuild to get
+// their own recipe, and so does a scanned roaster recipe.
+const V60_CARRY_OVER = Object.freeze({
+  engine: 'v60-hot-engine-v3',
+  rules: new Set(['v60-hot-rules-v7-mameya-light-washed', 'v60-hot-rules-v8-card-timings', 'v60-hot-rules-v9-roaster-cards']),
+  registries: new Set(['v60-hot-sources-v4', 'v60-hot-sources-v5', 'v60-hot-sources-v6']),
+  techniques: new Set(['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'rao-two-stage', 'gentle-main-pour', 'kurasu-controlled-pulses']),
+});
+export function v60RecipeCarriesOver(recipe, evidence = null) {
+  return Boolean(recipe)
+    && recipe.engineVersion === V60_CARRY_OVER.engine
+    && V60_CARRY_OVER.rules.has(recipe.rulesVersion)
+    && V60_CARRY_OVER.registries.has(recipe.sourceRegistryVersion)
+    && V60_CARRY_OVER.techniques.has(recipe.technique)
+    && !roasterCardTechnique(evidence?.roaster)
+    && !isMameyaCoffee(evidence)
+    && !sourceRecipesFor(evidence).length;
 }
 
 export function selectV60Technique(intent = {}, configuration = {}, evidence = null) {

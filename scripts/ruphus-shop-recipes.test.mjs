@@ -6,18 +6,18 @@ import { generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 // The agent must pick the same shop recipe as the Brew button. Before
 // 2026-12-10 its first V60 recipe and its resize ran the V60 adapter with no
 // coffee evidence, so a Glitch coffee got Hoffmann's one-cup recipe there.
-function harness(recipe, coffee) {
+function harness(recipe, coffee, fullBean = null) {
   const context = {
     userText: 'Make a V60 recipe for Jar one', sessionId: 'shop-recipes', conversation: [],
     rotationSnapshot: { refs: { c1: 'coffee-1' }, coffees: [{ refKey: 'c1', name: 'Jar one', recipes: recipe ? ['v60_hot'] : [], ...coffee }], setup: { grinder: 'fellow-ode-gen2' } },
     proposalState: { target: null },
     __ruphusPriorProposals: [],
   };
-  return createRuphusTools({ uid: 'owner', context, readers: { readRecipe: async () => recipe } });
+  return createRuphusTools({ uid: 'owner', context, readers: { readRecipe: async () => recipe, ...(fullBean ? { readCoffee: async () => fullBean } : {}) } });
 }
 
-async function firstRecipe(coffee, servingDoseGrams = null) {
-  const tools = harness({ code: 'recipe_missing' }, coffee);
+async function firstRecipe(coffee, servingDoseGrams = null, fullBean = null) {
+  const tools = harness({ code: 'recipe_missing' }, coffee, fullBean);
   await tools.call('read_recipe', { coffeeRef: 'c1', slot: 'v60_hot' });
   const result = await tools.call('propose_recipe_change', {
     coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: null,
@@ -46,4 +46,32 @@ test('resizing a saved shop recipe keeps that shop\'s method', async () => {
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.artifact.after.technique, 'glitch-v60-guide');
   assert.match(result.artifact.after.steps[0].action, /stir 5 times/);
+});
+
+test('the agent reads the full bean, research included, like the Brew button', async () => {
+  // Research says this light washed Ethiopia is the delicate family Mameya
+  // brews with the fast three-pour; the rotation snapshot alone cannot say so.
+  const bean = { name: 'Alo', roaster: 'Tokado', sourcedBy: 'Koffee Mameya', origin: 'Ethiopia', process: 'Washed', roastLevel: 'Light', beanResearch: { cupStructureFamily: 'washed-ethiopia-clarity', roastLevel: 'light' } };
+  assert.equal((await firstRecipe({ roaster: 'Tokado', origin: 'Ethiopia', process: 'Washed' }, null, bean)).technique, 'mameya-three-pour');
+  // A roast known only from research still picks the six-pour.
+  const dark = { name: 'Deep', roaster: 'Bontain', sourcedBy: 'Koffee Mameya', origin: 'Brazil', process: 'Natural', beanResearch: { roastLevel: 'dark' } };
+  assert.equal((await firstRecipe({ roaster: 'Bontain', origin: 'Brazil' }, null, dark)).technique, 'mameya-card-six');
+});
+
+test('a dose change on a saved shop recipe rebuilds it consistently (dose control)', async () => {
+  for (const [technique, dose, next] of [['mameya-card-five', 14, 16], ['glitch-v60-guide', 15.5, 18], ['leaves-v60-card', 13, 16]]) {
+    const saved = generateV60RecipeForTechnique(technique, {}, { dose, grinder: 'fellow-ode-gen2' });
+    const tools = harness(saved, { roaster: 'Somebody' });
+    await tools.call('read_recipe', { coffeeRef: 'c1', slot: 'v60_hot' });
+    const result = await tools.call('propose_recipe_change', {
+      coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', change: { control: 'dose', value: next },
+      servingDoseGrams: null, aidenProfile: null, experiment: null, explanation: null,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const after = result.artifact.after;
+    assert.equal(after.technique, technique, `${technique} keeps its method`);
+    assert.equal(after.coffeeGrams, next);
+    assert.equal(after.steps.at(-1).waterTotal, after.waterGrams, `${technique} last step ends at the brew water`);
+    assert.equal(after.ratio, `1:${Math.round((after.waterGrams / next) * 10) / 10}`, `${technique} ratio label matches the water`);
+  }
 });

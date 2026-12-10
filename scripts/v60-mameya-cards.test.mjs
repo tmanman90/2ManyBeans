@@ -34,7 +34,7 @@ assert.equal(six.totalBrewTime, '3:00');
 assert.ok(six.grindSize.microns > five.grindSize.microns, 'medium (中挽) is coarser than medium-fine (中細挽き)');
 
 // Other doses keep the pour count and clock and end a little later.
-for (const dose of [12, 15, 18, 20, 24]) {
+for (const dose of [12, 15, 15.5, 18, 20, 24, 25, 30]) {
   for (const id of ['mameya-card-five', 'mameya-card-six']) {
     const recipe = generateV60RecipeForTechnique(id, {}, { dose });
     assert.equal(validateV60Candidate(recipe).valid, true, `${id} ${dose}g`);
@@ -56,6 +56,14 @@ assert.equal(pick({ ...base, roaster: 'Bontain', sourcedBy: 'Koffee Mameya Kaker
 assert.equal(pick({ ...base, roaster: 'Koffee Mameya', roastLevel: 'Light-Medium', process: 'Honey' }), 'mameya-card-five');
 assert.notEqual(pick({ ...base, roaster: 'Onyx', sourcedBy: '豆屋 Coffee', process: 'Natural' }), 'mameya-card-five', '豆屋 alone is a generic word');
 assert.equal(isMameyaCoffee({ roaster: 'Rose', sourcedBy: null }), false);
+assert.equal(isMameyaCoffee({ roaster: 'Rose', sourcedBy: 'Mameya' }), true, 'a bare "Mameya" counts in sourced-by');
+assert.equal(isMameyaCoffee({ roaster: 'Mameya', sourcedBy: null }), false, 'but not as a roaster name on its own');
+assert.equal(isMameyaCoffee({ roaster: 'Coffee Mameya', sourcedBy: null }), true);
+assert.equal(isMameyaCoffee({ roaster: 'x', sourcedBy: 'コーヒー マメヤ' }), true);
+// The scanner stores roasts in English; dark-roast names map to six pours.
+for (const roast of ['French', 'Italian', 'Full City', 'Medium-Dark']) {
+  assert.equal(pick({ ...base, roaster: 'Tokado', sourcedBy: 'Koffee Mameya', roastLevel: roast }), 'mameya-card-six', roast);
+}
 assert.equal(isMameyaCoffee({ roaster: 'Mame Polepole', sourcedBy: 'コーヒーマメヤ' }), true);
 // Explicit Mameya reasons explain the pick.
 const mameyaRecipe = generateV60Recipe(buildExtractionIntent(normalizeRecipeEvidence({ ...base, roaster: 'Tokado', sourcedBy: 'Koffee Mameya', roastLevel: 'Medium' }, null)), { dose: 15 }, normalizeRecipeEvidence({ ...base, roaster: 'Tokado', sourcedBy: 'Koffee Mameya', roastLevel: 'Medium' }, null));
@@ -63,5 +71,15 @@ assert.match(mameyaRecipe.reasoning, /^This coffee is from Koffee Mameya\. For m
 
 assert.equal(getV60TechniqueOption('mameya-card-five').name, 'Koffee Mameya Five-Pour Card');
 assert.equal(getV60TechniqueOption('mameya-card-six').name, 'Koffee Mameya Six-Pour Card');
+
+// A saved recipe from a method this release did not change is kept (with any
+// tuned grind) after the version bump; shop coffees always rebuild.
+const { v60RecipeCarriesOver } = await import('../src/lib/v60Adapter.js');
+const oldVersions = { engineVersion: 'v60-hot-engine-v3', rulesVersion: 'v60-hot-rules-v7-mameya-light-washed', sourceRegistryVersion: 'v60-hot-sources-v4' };
+assert.equal(v60RecipeCarriesOver({ ...oldVersions, technique: 'hoffmann-small-pulses' }, { roaster: 'Onyx' }), true);
+assert.equal(v60RecipeCarriesOver({ ...oldVersions, technique: 'hoffmann-small-pulses' }, { roaster: 'GLITCH COFFEE & ROASTERS' }), false, 'Glitch beans rebuild to get their own recipe');
+assert.equal(v60RecipeCarriesOver({ ...oldVersions, technique: 'rao-two-stage' }, { roaster: 'x', sourcedBy: 'Koffee Mameya' }), false);
+assert.equal(v60RecipeCarriesOver({ ...oldVersions, technique: 'mameya-three-pour' }, { roaster: 'Rose' }), false, 'a changed method rebuilds');
+assert.equal(v60RecipeCarriesOver({ ...oldVersions, technique: 'hoffmann-small-pulses', engineVersion: 'v60-hot-engine-v2' }, { roaster: 'Onyx' }), false);
 
 console.log('v60 Mameya card methods passed');

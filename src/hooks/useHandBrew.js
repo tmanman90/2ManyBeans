@@ -15,7 +15,7 @@ import { generateKalitaRecipe, KALITA_ENGINE_VERSION, KALITA_RULES_VERSION, KALI
 import { KALITA_ICED_ENGINE_VERSION, KALITA_ICED_RULES_VERSION, KALITA_ICED_PHASE_CONTRACT_VERSION, kalitaIcedConfigurationKey, validateKalitaIcedCandidate } from '../lib/kalitaIcedAdapter';
 import { KALITA_ICED_SOURCE_REGISTRY_VERSION } from '../data/kalitaIcedSourceRegistry';
 import { generateKalitaIcedWithFallback } from '../lib/kalitaIcedGeneration';
-import { V60_ENGINE_VERSION, V60_RULES_VERSION, V60_CONFIGURATION_KEY, V60_PHASE_CONTRACT_VERSION, validateV60Candidate } from '../lib/v60Adapter';
+import { V60_ENGINE_VERSION, V60_RULES_VERSION, V60_CONFIGURATION_KEY, V60_PHASE_CONTRACT_VERSION, validateV60Candidate, v60RecipeCarriesOver } from '../lib/v60Adapter';
 import { V60_ICED_ENGINE_VERSION, V60_ICED_RULES_VERSION, V60_ICED_CONFIGURATION_KEY, V60_ICED_PHASE_CONTRACT_VERSION, validateV60IcedCandidate } from '../lib/v60IcedAdapter';
 import { V60_SWITCH_ENGINE_VERSION, V60_SWITCH_RULES_VERSION, V60_SWITCH_PHASE_CONTRACT_VERSION, validateV60SwitchCandidate } from '../lib/v60SwitchAdapter';
 import { V60_SWITCH_CONFIGURATION_KEY } from '../data/v60SwitchConfiguration';
@@ -124,7 +124,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     return recipe.sourceContextHash === hash;
   };
 
-  const candidateMatchesConfiguration = (recipe, device, dose, activePreferences = preferences) => {
+  const candidateMatchesConfiguration = (recipe, device, dose, activePreferences = preferences, bean = null) => {
     if (!recipe?.candidate) return false;
     if (recipe.device !== device || recipe.coffeeGrams !== dose) return false;
     if (device === 'kalita') {
@@ -153,12 +153,15 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
           && recipe.phaseContractVersion === V60_SWITCH_PHASE_CONTRACT_VERSION
           && validateV60SwitchCandidate(recipe).valid;
       }
+      // A saved recipe from a method this release did not change is kept
+      // (with any tuned grind or applied change) instead of being rebuilt.
+      const currentVersions = recipe.engineVersion === V60_ENGINE_VERSION
+        && recipe.rulesVersion === V60_RULES_VERSION
+        && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION;
       return recipe.mode === 'hot'
         && (recipe.variant || 'classic') === 'classic'
-        && recipe.engineVersion === V60_ENGINE_VERSION
-        && recipe.rulesVersion === V60_RULES_VERSION
+        && (currentVersions || v60RecipeCarriesOver(recipe, bean ? normalizeRecipeEvidence(bean, null) : null))
         && recipe.configurationKey === V60_CONFIGURATION_KEY
-        && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION
         && recipe.phaseContractVersion === V60_PHASE_CONTRACT_VERSION
         && validateV60Candidate(recipe).valid;
     }
@@ -242,7 +245,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     const kalitaCacheEligible = device !== 'kalita' || cachedCandidate?.candidate === true;
     const cached = kalitaCacheEligible
       && recipeMatchesSource(bean, cachedCandidate)
-      && candidateMatchesConfiguration(cachedCandidate, device, candidateDose, activePreferences)
+      && candidateMatchesConfiguration(cachedCandidate, device, candidateDose, activePreferences, bean)
       ? cachedCandidate : null;
 
     const candidateIced = bean.handBrewIcedRecipes?.[device];
