@@ -48,6 +48,18 @@ export function pullTarget(recipe) {
   return recipe?.device === 'sd1' ? 'paper filter' : 'dripper';
 }
 
+// When to lift, for a recipe that ends with a pull: the last timed step
+// (Glitch 2:20-2:30, Leaves 2:00-2:05, Mameya's five-pour 2:15-2:20), which
+// matches that step's own words. The guide window can open earlier (Leaves
+// opens at 1:35), so "lift now" must wait for this step. Null otherwise.
+export function pullWindowSeconds(recipe) {
+  if (!recipeEndsWithPull(recipe)) return null;
+  const last = buildTimerSteps(recipe)?.at(-1);
+  if (!Number.isFinite(last?.startSeconds)) return null;
+  const duration = Number.isFinite(last.durationSeconds) && last.durationSeconds > 0 ? last.durationSeconds : 0;
+  return [last.startSeconds, last.startSeconds + duration];
+}
+
 export function sourceTimerTotalSeconds(recipe) {
   const projection = sourceProjectionFor(recipe);
   const maxSeconds = projection?.finish?.maxSeconds;

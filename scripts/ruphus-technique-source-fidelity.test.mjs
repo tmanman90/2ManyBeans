@@ -21,6 +21,7 @@ import {
 import { validateManualSourceRecord } from '../src/lib/manualRecipeContract.js';
 import { generateManualSourceTechniqueOption, projectManualSourceForApp, recipeFromManualSourceProjection } from '../src/lib/ruphus/techniqueOptions.js';
 import { recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
+import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/ruphus-techniques/primary-cases.json', import.meta.url), 'utf8'));
 const records = [...KALITA_SOURCES, ...SWITCH_SOURCES, ...V60_SOURCES];
@@ -439,6 +440,13 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   const twentyRecipe = recipeFromManualSourceProjection(twenty);
   assert.deepEqual(twentyRecipe.guideRangeSeconds, [150, 160]);
   assert.equal(recipeEndsWithPull(twentyRecipe), true, 'the timer says lift the dripper, not finish on drawdown');
+  // The recipe sheet says lift, not "confirm the bed has drained", and its
+  // note matches what changed.
+  const sheet = manualSourceRecipeView(twentyRecipe, { dose: 20 });
+  assert.equal(sheet.sourceFinishLabel, 'Lift the dripper off at 2:30–2:40 from first water, even if coffee is still on the bed.');
+  assert.match(sheet.reasoning, /pour speed, so the bigger pours run a few seconds longer\. Lift on the clock/);
+  assert.doesNotMatch(`${sheet.sourceFinishLabel} ${sheet.reasoning}`, /drained/);
+  assert.match(twenty.adaptation.disclosure, /bigger pours keep the source's pour speed/);
   // A smaller dose keeps the pour times and pulls a little earlier.
   const twelve = app(12);
   assert.deepEqual(twelve.sourceExecution.stages.map((stage) => [stage.trigger.seconds, stage.durationSeconds]), [[0, 10], [35, 15], [80, 15], [135, null]]);
@@ -456,4 +464,5 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   const kurasu18 = projectManualSourceForApp(kurasu.id, { ...configuration, dose: 18 });
   assert.deepEqual(kurasu18.finish, kurasu.finish);
   assert.equal(recipeEndsWithPull(recipeFromManualSourceProjection(kurasu18)), false);
+  assert.match(manualSourceRecipeView(recipeFromManualSourceProjection(kurasu18), { dose: 18 }).sourceFinishLabel, /Confirm the bed has drained/);
 });

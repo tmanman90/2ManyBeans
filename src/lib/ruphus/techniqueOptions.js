@@ -619,7 +619,7 @@ export function applyManualSourceDosePolicy(projection) {
       ...(longerPours ? ['Each timed pour keeps the source\'s pour speed, so the bigger pours run a few seconds longer.'] : []),
       ...(movedFinish ? [`The pull moves to ${clockLabel(timing.finish.minSeconds)}–${clockLabel(timing.finish.maxSeconds)}: the app moves a pull on the clock 2 s per gram, since more coffee drains slower.`] : []),
     ],
-    disclosure: 'Water amounts and step wording are adjusted for this coffee dose while keeping the source\'s units and start times; pours keep the source\'s speed, and a pull on the clock moves with the dose. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.',
+    disclosure: `Water amounts and step wording are adjusted for this coffee dose while keeping the source's units and start times${longerPours ? '; the bigger pours keep the source\'s pour speed and run longer' : ''}${movedFinish ? '; the pull on the clock moves with the dose' : ''}. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.`,
   };
   const typed = (stage, index) => ({
     ...projection.stages[index],

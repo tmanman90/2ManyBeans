@@ -568,14 +568,20 @@ const BrewTimerShell = ({
     ? recipe.guideRangeSeconds
     : null;
   const hasGuideWindow = Boolean(guideRangeSeconds || totalMs > 0);
-  const finishIsPull = recipeEndsWithPull(recipe);
-  const pullNoun = pullTarget(recipe);
   const guideWindowMs = guideRangeSeconds?.map((seconds) => seconds * 1000) || (totalMs > 0 ? [totalMs, totalMs] : [0, 0]);
   const guideWindowStarted = hasGuideWindow && globalElapsedMs >= guideWindowMs[0];
   const guideWindowPassed = hasGuideWindow && globalElapsedMs > guideWindowMs[1];
   const guideWindowText = guideRangeSeconds
     ? `${formatMMSS(guideWindowMs[0])}–${formatMMSS(guideWindowMs[1])}`
     : totalMs > 0 ? formatMMSS(totalMs) : null;
+  const finishIsPull = recipeEndsWithPull(recipe);
+  const pullNoun = pullTarget(recipe);
+  // A pull recipe says "lift now" only once its lift step is current; until
+  // then it names the lift time (Leaves' window opens 25 s before its lift).
+  const liftAtText = finishIsPull && Number.isFinite(timerSteps?.at(-1)?.startSeconds)
+    ? formatMMSS(timerSteps.at(-1).startSeconds * 1000)
+    : guideWindowText;
+  const liftNow = finishIsPull && isFinalStep;
 
   // Freeze the effective render-time recipe as the session opens. This is
   // after HandBrewModal's dose scaling/iced transform and cannot be polluted
@@ -1171,8 +1177,8 @@ const BrewTimerShell = ({
                 : guideWindowPassed
                 ? `past expected window · +${formatMMSS(globalElapsedMs - guideWindowMs[1])}`
                 : guideWindowStarted
-                  ? finishIsPull ? `in window · lift the ${pullNoun} now` : 'in expected window · finish on drawdown'
-                  : finishIsPull ? `lift the ${pullNoun} at ${guideWindowText}` : `expected drawdown ${guideWindowText}`}
+                  ? finishIsPull ? (liftNow ? `lift the ${pullNoun} now` : `lift the ${pullNoun} at ${liftAtText}`) : 'in expected window · finish on drawdown'
+                  : finishIsPull ? `lift the ${pullNoun} at ${liftAtText}` : `expected drawdown ${guideWindowText}`}
             </div>
           </div>
         </div>
@@ -1187,7 +1193,7 @@ const BrewTimerShell = ({
           >
             {isConfirmedSource && currentStep
               ? timer.sourceActionLabel
-              : guideWindowStarted ? (finishIsPull ? (pullNoun === 'dripper' ? 'Dripper Lifted' : 'Filter Lifted') : 'Finish When Drawdown Ends') : 'Finish Brew'}
+              : finishIsPull ? (liftNow ? (pullNoun === 'dripper' ? 'Dripper Lifted' : 'Filter Lifted') : 'Finish Brew') : guideWindowStarted ? 'Finish When Drawdown Ends' : 'Finish Brew'}
           </button>
         )}
 

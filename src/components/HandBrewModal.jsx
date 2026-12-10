@@ -17,7 +17,7 @@ import { isDeterministicKalitaHot } from '../lib/kalitaIcedAdapter';
 import { kalitaDoseBounds } from '../data/kalitaConfiguration';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration';
 import { formatTimingMs, selectTimingMemory, timingContextFromRecipe } from '../lib/brewTimingMemory';
-import { buildTimerSteps, normalizeRecipePhases } from '../lib/brewTimerSteps';
+import { buildTimerSteps, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
 import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
 import { buildRecipeLaunchContext } from '../lib/ruphus/launch.js';
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
@@ -727,6 +727,14 @@ export const HandBrewModal = ({
     return reasoning;
   }, [directIcedRecipe, displayRecipe, recipe?.device]);
   const hotGuideRange = useMemo(() => renderGuideRange(displayRecipe), [displayRecipe]);
+  // Glitch, Leaves and Mameya end by lifting the dripper on the clock: show
+  // that lift, not a drawdown window (Leaves' window opens 25 s earlier).
+  const liftWindowLabel = useMemo(() => {
+    const window = displayRecipe?.sourceProjection ? null : pullWindowSeconds(displayRecipe);
+    if (!window) return null;
+    const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    return window[0] === window[1] ? clock(window[0]) : `${clock(window[0])}–${clock(window[1])}`;
+  }, [displayRecipe]);
   const hotTimerSteps = useMemo(() => buildTimerSteps(displayRecipe), [displayRecipe]);
   const timerReady = Boolean(hotTimerSteps);
   const sourceTimerReady = Boolean(sourceProjection?.timerReady === true && sourceExecution);
@@ -1113,7 +1121,9 @@ export const HandBrewModal = ({
               marginBottom: 14,
               paddingTop: 4,
             }}>
-              {displayRecipe.sourceFinishLabel || <>Expected drawdown: <strong style={{ color: C.text, fontFamily: fonts.heading }}>{hotGuideRange}</strong></>}
+              {displayRecipe.sourceFinishLabel || (liftWindowLabel
+                ? <>Lift the dripper: <strong style={{ color: C.text, fontFamily: fonts.heading }}>{liftWindowLabel}</strong></>
+                : <>Expected drawdown: <strong style={{ color: C.text, fontFamily: fonts.heading }}>{hotGuideRange}</strong></>)}
             </div>
           )}
 

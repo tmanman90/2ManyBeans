@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { generateV60Recipe, generateV60RecipeForTechnique, isMameyaCoffee, validateV60Candidate } from '../src/lib/v60Adapter.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
-import { buildTimerSteps, pullTarget, recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
+import { buildTimerSteps, pullTarget, pullWindowSeconds, recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
 import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 
 // Koffee Mameya's per-bean V60 cards (2020-2024): 90C, 1:15, equal pours,
@@ -90,6 +90,15 @@ for (const id of ['mameya-card-five', 'mameya-card-six', 'mameya-three-pour', 'g
   assert.equal(pullTarget(recipe), 'dripper');
 }
 assert.equal(recipeEndsWithPull(generateV60RecipeForTechnique('hoffmann-small-pulses', {}, { dose: 15 })), false, 'a drawdown finish stays a drawdown');
+// "Lift now" waits for the lift step, which matches that step's own words.
+// Leaves' guide window opens at 1:35, 25 s before its lift at 2:00-2:05.
+const leaves = generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 15 });
+assert.deepEqual(pullWindowSeconds(leaves), [120, 125]);
+assert.ok(leaves.guideRangeSeconds[0] < 120, 'the drawdown window opens before the lift');
+assert.match(leaves.steps.at(-1).action, /by 2:05/);
+assert.deepEqual(pullWindowSeconds(generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20 })), [150, 160]);
+assert.deepEqual(pullWindowSeconds(five), [135, 140]);
+assert.equal(pullWindowSeconds(generateV60RecipeForTechnique('hoffmann-small-pulses', {}, { dose: 15 })), null);
 {
   const { generateSd1Recipe } = await import('../src/lib/sd1Generation.js');
   const sd1 = generateSd1Recipe({ sourceId: 'mameya-sd1-kakeru-10', dose: 15 });

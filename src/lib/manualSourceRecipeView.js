@@ -72,7 +72,25 @@ function finishLabel(projection, range) {
   const format = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   const target = min === max ? format(min) : `${format(min)}–${format(max)}`;
   const origin = clockOrigin === 'first-water' ? 'from first water' : clockOrigin ? `from ${String(clockOrigin).replaceAll('-', ' ')}` : 'on the source clock';
+  // A pull on the clock (Glitch lifts the dripper, Mameya lifts the SD1's
+  // paper out) ends on time, before the bed drains.
+  if (projection?.finish?.cue === 'clock') {
+    return projection?.equipment?.brewer === 'sd1'
+      ? `Lift the paper filter out at ${target} ${origin}, even if coffee is still in it.`
+      : `Lift the dripper off at ${target} ${origin}, even if coffee is still on the bed.`;
+  }
   return `Source finish target: around ${target} ${origin}. Confirm the bed has drained; this is not an automatic stop.`;
+}
+
+function scaledReasoning(projection) {
+  const longerPours = (projection.adaptation?.changes || []).some((change) => /\.durationSeconds$/.test(change?.path || ''));
+  const pours = longerPours
+    ? 'keeping the original pour pattern and pour speed, so the bigger pours run a few seconds longer'
+    : 'keeping the original pour pattern and timing';
+  const end = projection.finish?.cue === 'clock'
+    ? 'Lift on the clock at the finish time shown, even if coffee is still on the bed.'
+    : 'Treat the timing as a guide and finish when the coffee has drained.';
+  return `Scaled to your dose, ${pours}. ${end}`;
 }
 
 export function manualSourceRecipeView(recipe, { dose = null } = {}) {
@@ -154,7 +172,7 @@ export function manualSourceRecipeView(recipe, { dose = null } = {}) {
     candidate: false,
     generationStatus: undefined,
     reasoning: recipe.reasoning || (projection.adaptation?.disclosure
-      ? 'Scaled to your dose, keeping the original pour pattern and timing. Treat the timing as a guide and finish when the coffee has drained.'
+      ? scaledReasoning(projection)
       : sourceLineage.disclosure || null),
     tips: recipe.tips || projection.finish?.guidance || null,
     sourceConfiguration,
