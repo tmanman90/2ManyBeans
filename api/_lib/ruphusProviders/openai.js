@@ -1,10 +1,14 @@
 import OpenAI from 'openai';
 import { buildDynamicEvidenceBlock } from '../ruphusPrompt.js';
 import { SLOT_KEYS } from '../../../src/lib/ruphus/contracts.js';
+import { agentSlotKeys } from '../../../src/lib/brewSlots.js';
+import { agentSlotsForContext } from '../ruphusAgentSlots.js';
 import {
   RUPHUS_GPT6_LUNA_PROMPT,
   RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS,
   RUPHUS_GPT6_LUNA_REASONING_EFFORT,
+  RUPHUS_GPT6_LUNA_SD1_ADDENDUM,
+  RUPHUS_GPT6_LUNA_SD1_TOOL_NOTES,
   RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS,
 } from '../ruphusPromptGpt6Luna.js';
 
@@ -70,7 +74,7 @@ export const RUPHUS_MODEL_PROFILES = Object.freeze({
   }),
 });
 
-export const RUPHUS_RESPONSE_SCHEMA = Object.freeze({
+const responseSchema = (slotKeys) => Object.freeze({
   type: 'object',
   additionalProperties: false,
   properties: {
@@ -78,10 +82,27 @@ export const RUPHUS_RESPONSE_SCHEMA = Object.freeze({
     state: { type: 'string', enum: ['answered', 'clarification', 'blocked'], description: 'Every state is a complete reply. answered: the request is handled. clarification: one specific missing choice from the user would let you finish; ask only that. blocked: it cannot be done here (a device limit, a missing recipe, an unsupported brewer); say why and what is possible instead, with no card.' },
     text: { type: 'string' },
     coffeeRef: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-    slot: { anyOf: [{ type: 'string', enum: SLOT_KEYS }, { type: 'null' }] },
+    slot: { anyOf: [{ type: 'string', enum: slotKeys }, { type: 'null' }] },
   },
   required: ['intent', 'state', 'text', 'coffeeRef', 'slot'],
 });
+
+// The response slots match the tool slots of the same request
+// (agentSlotsForContext): an SD1 request adds sd1_hot, every other request
+// is unchanged.
+export const RUPHUS_RESPONSE_SCHEMA = responseSchema(agentSlotKeys());
+
+// An SD1 request appends the SD1 rules to whichever profile runs.
+function withSd1Notes(request, slotKeys) {
+  return {
+    ...request,
+    instructions: `${request.instructions}\n\n${RUPHUS_GPT6_LUNA_SD1_ADDENDUM}`,
+    tools: request.tools.map((tool) => (RUPHUS_GPT6_LUNA_SD1_TOOL_NOTES[tool?.name]
+      ? { ...tool, description: `${tool.description}${RUPHUS_GPT6_LUNA_SD1_TOOL_NOTES[tool.name]}` }
+      : tool)),
+    text: { format: { ...request.text.format, schema: responseSchema(slotKeys) } },
+  };
+}
 
 const RESPONSE_KEYS = new Set(['intent', 'state', 'text', 'coffeeRef', 'slot']);
 const providerError = (code, message, response = null) => Object.assign(new Error(message), {
@@ -158,11 +179,11 @@ function outputParts(response) {
   return { text, envelope, toolCalls, outputItems: response?.output || [], requestId: response?.id || null, usage: response?.usage || null, retryCount: 0, model: response?.model || RUPHUS_OPENAI_MODEL };
 }
 
-export function buildOpenAIRequest({ instructions, input, tools, model = RUPHUS_OPENAI_MODEL, maxOutputTokens }) {
+export function buildOpenAIRequest({ instructions, input, tools, model = RUPHUS_OPENAI_MODEL, maxOutputTokens, slotKeys = agentSlotKeys() }) {
   const profile = Object.hasOwn(RUPHUS_MODEL_PROFILES, model) ? RUPHUS_MODEL_PROFILES[model] : null;
   if (!profile) throw Object.assign(new Error('unsupported Ruphus model'), { code: 'provider_model' });
   if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 1) throw Object.assign(new Error('provider output cap must be configured'), { code: 'provider_config' });
-  return {
+  const request = {
     model,
     instructions: profile.instructions(instructions),
     input,
@@ -175,6 +196,7 @@ export function buildOpenAIRequest({ instructions, input, tools, model = RUPHUS_
     max_output_tokens: maxOutputTokens,
     text: { format: { type: 'json_schema', name: 'ruphus_turn', strict: true, schema: RUPHUS_RESPONSE_SCHEMA } },
   };
+  return slotKeys.includes('sd1_hot') ? withSd1Notes(request, slotKeys) : request;
 }
 
 export function createOpenAIProvider({ client, instructions = '', maxOutputTokens, model = RUPHUS_OPENAI_MODEL } = {}) {
@@ -221,7 +243,8 @@ export function createOpenAIProvider({ client, instructions = '', maxOutputToken
       inputSequences.set(turnId, input);
       let response;
       try {
-        response = await sdk.responses.create(buildOpenAIRequest({ instructions, input, tools, model, maxOutputTokens }));
+        const slotKeys = agentSlotsForContext(context);
+        response = await sdk.responses.create(buildOpenAIRequest({ instructions, input, tools, model, maxOutputTokens, slotKeys }));
       } catch (error) {
         // Keep provider failures typed and secret-free. The orchestrator and
         // client can give truthful recovery guidance without exposing SDK

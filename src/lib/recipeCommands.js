@@ -2,6 +2,7 @@ import { getAuth } from 'firebase/auth';
 import { ruphusApiUrl } from './apiBase.js';
 import { RUPHUS_CLIENT_COMMAND_CAPABILITIES, ruphusClientVersion } from './ruphus/census.js';
 import { recipePreviewErrorMessage } from './ruphus/recovery.js';
+import { HAND_BREW_SLOT_KEYS, slotStoragePath } from './brewSlots.js';
 
 const PROTECTED_KEYS = new Set(['aidenRecipe', 'aidenGrind', 'aidenLink', 'aidenIcedLink', 'aidenUsedRelay', 'aidenIcedUsedRelay', 'aidenLinkRevisionId', 'aidenLinkProfileHash', 'aidenIcedLinkProfileHash', 'activeRevisionIds', 'recipeProvenance', 'handBrewRecipes', 'handBrewIcedRecipes', 'handBrewRecipe', 'espressoRecipe']);
 
@@ -59,6 +60,8 @@ export async function prepareRecipePreview({ requestId = crypto.randomUUID(), ..
   return result;
 }
 
+const slotForStorageKey = (key) => HAND_BREW_SLOT_KEYS.find((slot) => slotStoragePath(slot).join('.') === key) || null;
+
 export function commandForBeanUpdate(bean, updates, { actionId = crypto.randomUUID() } = {}) {
   const protectedUpdates = protectedRecipeUpdates(updates);
   const keys = Object.keys(protectedUpdates);
@@ -78,9 +81,11 @@ export function commandForBeanUpdate(bean, updates, { actionId = crypto.randomUU
     const slotKey = doseKey.startsWith('handBrewIcedRecipes') ? `${device || 'v60'}_iced` : `${device || 'v60'}_hot`;
     return { actionId, mode: 'set_dose', coffeeId: bean.id, slotKey, dose: updates[doseKey], expectedRevisionId: bean.activeRevisionIds?.[slotKey] || undefined };
   }
-  const dottedRecipeEntry = Object.entries(updates || {}).find(([key, value]) => /^(handBrewRecipes|handBrewIcedRecipes)\.(v60|kalita)$/.test(key) && value && typeof value === 'object');
+  const dottedRecipeEntry = Object.entries(updates || {}).find(([key, value]) => slotForStorageKey(key) && value && typeof value === 'object');
   const recipe = updates.aidenRecipe || updates.handBrewRecipe || updates.handBrewRecipes?.v60 || updates.handBrewRecipes?.kalita || updates.handBrewIcedRecipes?.v60 || updates.handBrewIcedRecipes?.kalita || dottedRecipeEntry?.[1];
-  const slotKey = updates.aidenRecipe ? 'aiden' : dottedRecipeEntry?.[0].startsWith('handBrewIcedRecipes') ? `${dottedRecipeEntry[0].split('.')[1]}_iced` : recipe?.device === 'aiden' ? 'aiden' : recipe?.mode === 'iced' ? `${recipe.device || 'v60'}_iced` : `${recipe?.device || 'v60'}_hot`;
+  // A dotted slot path names its own slot. Older writes without one carry a
+  // flat or nested recipe, and a recipe from before the device field is V60.
+  const slotKey = updates.aidenRecipe ? 'aiden' : dottedRecipeEntry ? slotForStorageKey(dottedRecipeEntry[0]) : recipe?.device === 'aiden' ? 'aiden' : recipe?.mode === 'iced' ? `${recipe.device || 'v60'}_iced` : `${recipe?.device || 'v60'}_hot`;
   return { actionId, mode: 'replace_active_recipe', coffeeId: bean.id, slotKey, recipe, patch: updates, expectedRevisionId: bean.activeRevisionIds?.[slotKey] || undefined };
 }
 

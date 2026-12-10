@@ -8,7 +8,7 @@ import { db } from '../firebase';
 import { today } from '../lib/peakStatus';
 import { deleteBeanPhoto } from '../lib/storage';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
-import { buildTimingEvent, mergeTimingEvent } from '../lib/brewTimingMemory';
+import { attemptCompletionCommand, buildTimingEvent, mergeTimingEvent, timingMemoryLearns } from '../lib/brewTimingMemory';
 import { commandForBeanUpdate, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
 import { canonicalHash } from '../lib/ruphus/contracts';
 import { ruphusClientVersion } from '../lib/ruphus/census';
@@ -260,19 +260,11 @@ export const useAppData = (uid) => {
           updatedAt: serverTimestamp(),
         });
       });
-      if (event.attemptId && event.completionKind !== 'skipped') {
-        const slotKey = event.device === 'aiden' ? 'aiden' : `${event.device === 'kalita' ? 'kalita' : 'v60'}_${event.mode === 'iced' ? 'iced' : 'hot'}`;
-        await executeRecipeCommand({
-          actionId: `complete_${event.attemptId}`,
-          mode: 'complete_attempt',
-          coffeeId: beanId,
-          slotKey,
-          attemptId: event.attemptId,
-          expectedRevisionId: event.revisionId || undefined,
-        });
-      }
+      const completion = attemptCompletionCommand(beanId, event);
+      if (completion) await executeRecipeCommand(completion);
       await refetch();
-      return { status: 'saved' };
+      // Recorded either way; an SD1 brew is not learned from yet.
+      return { status: timingMemoryLearns(event.device) ? 'saved' : 'unlearned' };
     } catch (error) {
       console.warn('[timingMemory] save failed:', error?.message || error);
       return { status: 'failed', error: 'Could not save brew timing. Try again.' };

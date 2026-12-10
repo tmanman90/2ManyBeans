@@ -1,5 +1,6 @@
 import { appendLedger, MAX_LEDGER_BYTES } from './ruphusEvidence.js';
 import { resolveCoffeeReference } from '../../src/lib/ruphus/referenceResolver.js';
+import { TECHNIQUE_SLOT_KEYS } from '../../src/lib/brewSlots.js';
 
 const text = (value) => String(value ?? '').trim();
 // fold keeps punctuation (clause breaks matter below); normalize drops it.
@@ -226,7 +227,7 @@ function deliveredTechniqueProposal(proposal) {
   return proposal?.type === 'recipe_proposal'
     && typeof proposal?.id === 'string' && proposal.id.trim()
     && typeof proposal?.coffeeId === 'string' && proposal.coffeeId.trim()
-    && ['v60_hot', 'kalita_hot'].includes(proposal?.slotKey)
+    && TECHNIQUE_SLOT_KEYS.includes(proposal?.slotKey)
     && TECHNIQUE_EXPERIMENT_KINDS.has(experiment?.kind)
     && hasSelection
     && ((proposal.sourceState === 'absent' && proposal.before === null) || (proposal?.before && typeof proposal.before === 'object' && !Array.isArray(proposal.before)))

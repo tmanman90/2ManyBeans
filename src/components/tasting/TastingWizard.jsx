@@ -359,7 +359,7 @@ function IntroCard({ bean, expected, palate, brewContext, onMethod, onDrinkType,
       <div style={{ ...cardStyle, marginTop: 12 }}>
         <label style={{ ...type.eyebrow, color: C.textLight, display: 'block', marginBottom: 7 }} htmlFor="tasting-method">Tasting method</label>
         <select id="tasting-method" aria-label="Tasting method" value={brewContext.method === 'unknown' ? '' : brewContext.method} onChange={(event) => onMethod?.(event.target.value)} style={{ width: '100%', minHeight: 44, borderRadius: radius.md, border: `1px solid ${C.border}`, background: C.cream, color: C.text, padding: '0 10px', fontFamily: fonts.body, fontSize: 16, fontWeight: 700 }}>
-          <option value="" disabled>Choose a method</option><option value="espresso">Espresso</option><option value="v60_hot">Hot V60</option><option value="v60_iced">Iced V60</option><option value="kalita_hot">Hot Kalita</option><option value="kalita_iced">Iced Kalita</option><option value="aiden">Aiden</option>
+          <option value="" disabled>Choose a method</option><option value="espresso">Espresso</option><option value="v60_hot">Hot V60</option><option value="v60_iced">Iced V60</option><option value="kalita_hot">Hot Kalita</option><option value="kalita_iced">Iced Kalita</option><option value="sd1_hot">Suprima SD1</option><option value="aiden">Aiden</option>
         </select>
         <div style={{ ...type.caption, color: C.textLight, marginTop: 7 }}>Changing this corrects this tasting only; it does not change your saved preferences.</div>
       </div>

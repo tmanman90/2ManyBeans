@@ -1,5 +1,6 @@
 import { validateLaunchContext, LAUNCH_SURFACES, LAUNCH_ITEM_KINDS, RECIPE_SLOTS } from './conversationContract.js';
 import { MANUAL_SOURCE_PROJECTION_VERSION, validateManualSourceProjection } from '../manualSourceProjection.js';
+import { EXECUTABLE_SOURCE_BREWERS, SLOT_KEYS, SUPPORTED_METHODS, deviceForSourceBrewer, slotDefinition, variantForSourceBrewer } from '../brewSlots.js';
 
 // Browser/server-neutral contracts for the Agent v3 boundary.  This module is
 // intentionally free of Firebase, React, provider SDKs, and evaluator code.
@@ -21,11 +22,7 @@ export const ARTIFACT_TYPES = Object.freeze([
   'undo_receipt', 'recipe_provenance',
 ]);
 
-export const SLOT_KEYS = Object.freeze([
-  'aiden', 'v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced', 'espresso',
-]);
-
-export const SUPPORTED_METHODS = Object.freeze(['aiden', 'v60', 'kalita', 'espresso']);
+export { SLOT_KEYS, SUPPORTED_METHODS };
 
 export const ACTION_STATES = Object.freeze([
   'checking', 'proposed', 'applying', 'applied', 'succeeded', 'brewing', 'attempt_tasted',
@@ -106,10 +103,10 @@ export function recipeSourceHash(recipe, slotKey = null) {
   if (recipe == null) return canonicalHash({ slotKey: slotKey || null, absent: true });
   const identity = clone(recipe);
   if (slotKey) {
-    const method = slotKey === 'aiden' ? 'aiden' : slotKey === 'espresso' ? 'espresso' : slotKey.startsWith('kalita') ? 'kalita' : 'v60';
-    identity.method = method;
-    identity.device = method;
-    identity.mode = slotKey.endsWith('iced') ? 'iced' : 'hot';
+    const slot = slotDefinition(slotKey);
+    identity.method = slot.method;
+    identity.device = slot.device;
+    identity.mode = slot.mode;
   }
   delete identity.userCoffeeGrams;
   delete identity.aidenGrind;
@@ -142,7 +139,8 @@ function sourceWaterFromExecution(execution) {
 function sourceRecipeSize(value, projection) {
   const equipment = projection?.equipment || {};
   if (equipment.brewer === 'kalita') return value.kalitaSize ?? value.size ?? null;
-  return value.v60Size ?? value.size ?? null;
+  if (equipment.brewer === 'v60' || equipment.brewer === 'switch') return value.v60Size ?? value.size ?? null;
+  return value.size ?? null;
 }
 
 /**
@@ -158,11 +156,12 @@ export function validateManualSourceRecipeSnapshot(value) {
   if (!projectionResult.valid) errors.push(...projectionResult.errors.map((error) => `source-projection:${error}`));
   if (projection?.projectionVersion !== MANUAL_SOURCE_PROJECTION_VERSION) errors.push('source-projection-version-required');
   const equipment = projection?.equipment || {};
-  const expectedDevice = equipment.brewer === 'kalita' ? 'kalita' : 'v60';
-  if (value.method !== expectedDevice || value.device !== expectedDevice) errors.push('source-device-mismatch');
+  const knownBrewer = EXECUTABLE_SOURCE_BREWERS.includes(equipment.brewer);
+  const expectedDevice = knownBrewer ? deviceForSourceBrewer(equipment.brewer) : null;
+  if (!expectedDevice || value.method !== expectedDevice || value.device !== expectedDevice) errors.push('source-device-mismatch');
   if (value.mode !== projection?.mode) errors.push('source-mode-mismatch');
-  const expectedVariant = equipment.brewer === 'switch' ? 'switch' : equipment.brewer === 'v60' ? 'classic' : 'wave';
-  if (value.variant !== expectedVariant) errors.push('source-variant-mismatch');
+  const expectedVariant = knownBrewer ? variantForSourceBrewer(equipment.brewer) : null;
+  if (!expectedVariant || value.variant !== expectedVariant) errors.push('source-variant-mismatch');
   const expectedSize = projection?.sourceConfiguration?.size ?? equipment.size;
   const declaredSize = sourceRecipeSize(value, projection);
   if (expectedSize && expectedSize !== 'any' && String(declaredSize) !== String(expectedSize)) errors.push('source-size-mismatch');

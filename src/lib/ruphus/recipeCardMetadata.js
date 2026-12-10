@@ -9,7 +9,8 @@ export function recipeCardMetadata(recipe = {}, slot = '') {
   const size = configuration.size || equipment.size || recipe.kalitaSize;
   const brewer = isSwitch ? `Switch ${size || ''}`.trim()
     : slot.startsWith('kalita') ? `Kalita ${size || ''}`.trim()
-      : slot === 'aiden' ? 'Aiden' : slot.startsWith('v60') ? 'V60' : 'Recipe';
+      : slot === 'sd1_hot' ? 'Suprima SD1'
+        : slot === 'aiden' ? 'Aiden' : slot.startsWith('v60') ? 'V60' : 'Recipe';
   const brewerLabel = slot.endsWith('_iced') ? `Iced ${brewer}` : brewer;
   if (!projection) return { brewerLabel, sourceSummary: null, adaptationLabel: null };
 

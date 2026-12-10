@@ -24,6 +24,7 @@ const BREW_OPTIONS = [
   { key: 'aiden', label: 'Fellow Aiden' },
   { key: 'v60', label: 'Hario V60' },
   { key: 'kalita', label: 'Kalita Wave' },
+  { key: 'sd1', label: 'Suprima SD1' },
   { key: 'chemex', label: 'Chemex' },
   { key: 'aeropress', label: 'Aeropress' },
   { key: 'french-press', label: 'French Press' },

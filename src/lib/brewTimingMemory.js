@@ -5,10 +5,36 @@
 import { MANUAL_SOURCE_CLOCK_EVENTS, MANUAL_SOURCE_RECORD_VERSION } from './manualRecipeContract.js';
 import { MANUAL_SOURCE_PROJECTION_VERSION, manualSourceConfigurationKey } from './manualSourceProjection.js';
 import { normalizeScaleSummary } from './scale/scaleSession.js';
+import { HAND_BREW_SLOT_KEYS, slotDevice, slotForDevice } from './brewSlots.js';
 
 export const TIMING_MEMORY_LIMIT = 24;
 export const LEARNING_COMPLETION_KINDS = new Set(['natural', 'manualEarly', 'userFinished']);
 const COMPLETION_KINDS = new Set([...LEARNING_COMPLETION_KINDS, 'skipped']);
+// The SD1's brews are recorded (elapsed, scale summary, attempt) under the
+// SD1, but the app does not learn from them yet: selectTimingMemory, the
+// "last brew" and timing-range surface, stays empty for an SD1 recipe.
+const UNLEARNED_DEVICES = new Set(['sd1']);
+
+export const timingMemoryLearns = (device) => typeof device === 'string' && device.trim() !== '' && !UNLEARNED_DEVICES.has(device.trim());
+
+/**
+ * The complete_attempt command for a finished timed brew, or null when the
+ * brew has no attempt or was skipped. The slot comes from the brewer and mode,
+ * so an SD1 brew completes its SD1 attempt even though its timing is not kept.
+ */
+export function attemptCompletionCommand(beanId, snapshot) {
+  const attemptId = stringOrNull(snapshot?.attemptId);
+  if (!beanId || !attemptId || snapshot?.completionKind === 'skipped') return null;
+  const revisionId = stringOrNull(snapshot?.revisionId);
+  return {
+    actionId: `complete_${attemptId}`,
+    mode: 'complete_attempt',
+    coffeeId: beanId,
+    slotKey: slotForDevice(snapshot.device, snapshot.mode === 'iced' ? 'iced' : 'hot'),
+    attemptId,
+    expectedRevisionId: revisionId || undefined,
+  };
+}
 
 const finiteNonNegative = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const finitePositive = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -112,7 +138,7 @@ function normalizeSourceConfiguration(value, device, mode) {
   const configMode = value.mode === 'iced' ? 'iced' : value.mode === 'hot' ? 'hot' : null;
   if (!configDevice || !configMode || configMode !== mode) return null;
   const normalizedDevice = configDevice === 'switch' ? 'v60' : configDevice;
-  if (!['v60', 'kalita'].includes(normalizedDevice) || normalizedDevice !== device) return null;
+  if (!HAND_BREW_SLOT_KEYS.some((key) => slotDevice(key) === normalizedDevice) || normalizedDevice !== device) return null;
   if (normalizedDevice === 'kalita' && value.size != null && !['155', '185'].includes(String(value.size))) return null;
   if (normalizedDevice === 'v60' && value.variant != null && !['classic', 'switch'].includes(String(value.variant))) return null;
   return clone(value);
@@ -412,18 +438,26 @@ function sameBaseConfiguration(event, context) {
           && stableStringify(event.sourceConfiguration) === stableStringify(context.sourceConfiguration))));
 }
 
-export function selectTimingMemory(history, context) {
-  if (!context?.beanId || !context?.doseGrams || !context?.lineage?.profile) return null;
+/**
+ * Finished brews recorded for exactly this recipe configuration and dose,
+ * newest first. Brew evidence reads these for every brewer, learned or not.
+ */
+export function matchingTimingEvents(history, context) {
+  if (!context?.beanId || !context?.doseGrams || !context?.lineage?.profile) return [];
   // A skip is retained in storage for auditability, but it is not evidence of
   // a finished brew and must neither train nor become the reassuring "last
   // brew" context shown in the recipe.
-  const candidates = normalizeTimingHistory(history).filter((event) =>
-    sameBaseConfiguration(event, context) && LEARNING_COMPLETION_KINDS.has(event.completionKind)
-  );
-  if (!candidates.length) return null;
-  const exact = candidates.filter((event) => event.doseGrams === context.doseGrams);
   // Cross-dose timing remains stored for auditability, but v1 never shows it
   // as a comparable "last brew" or uses it to train a different dose.
+  return normalizeTimingHistory(history).filter((event) =>
+    sameBaseConfiguration(event, context) && LEARNING_COMPLETION_KINDS.has(event.completionKind)
+    && event.doseGrams === context.doseGrams
+  );
+}
+
+export function selectTimingMemory(history, context) {
+  if (!timingMemoryLearns(context?.device)) return null;
+  const exact = matchingTimingEvents(history, context);
   if (!exact.length) return null;
   const mostRecent = exact[0];
   const values = exact.map((event) => event.actualElapsedMs).sort((a, b) => a - b);

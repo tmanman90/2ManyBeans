@@ -50,7 +50,7 @@ test('rendered recipe cards route proposed to preview, saved to inspection, and 
 });
 
 test('manual preview cards are compact, ratio-first, and keep legacy actions out', () => {
-  assert.match(card, /new Set\(\['v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced'\]\)/);
+  assert.match(card, /const PREVIEW_SLOTS = new Set\(HAND_BREW_SLOT_KEYS\)/);
   assert.match(preview, /data-preview-card="true"/);
   assert.match(preview, /View recipe/);
   assert.match(preview, /ratioChanged/);

@@ -25,7 +25,7 @@ import { formatBrewContext, isMilkDrink } from './brewContext.js';
 // Preference enum whitelists. Firestore does not enforce types, so a tampered
 // doc could put any string in preferences.brewMethod / preferences.grinder.
 // These hard-validate before interpolation.
-const VALID_BREW_METHODS = new Set(['aiden', 'espresso', 'v60', 'kalita', 'chemex', 'aeropress', 'french-press', 'handbrew']);
+const VALID_BREW_METHODS = new Set(['aiden', 'espresso', 'v60', 'kalita', 'sd1', 'chemex', 'aeropress', 'french-press', 'handbrew']);
 const VALID_GRINDER_KEYS = new Set([
   'fellow-ode-gen2',
   'fellow-opus',
@@ -217,14 +217,15 @@ function formatAidenRecipeLine(bean) {
 // Build the full hand-brew recipe line for an active bean. Returns a string
 // or null (when no recipe exists). R14 mismatch marker intentionally cut
 // from v2 per the deepen-plan simplicity review.
-function formatHandBrewRecipeLine(bean) {
-  const r = bean?.handBrewRecipe;
+function formatHandBrewRecipeLine(bean, brewMethod) {
+  // The SD1 recipe is never mirrored into the flat handBrewRecipe field.
+  const r = brewMethod === 'sd1' ? bean?.handBrewRecipes?.sd1 : bean?.handBrewRecipe;
   if (!r) return null;
 
   const title = sanitize(r.title, 60);
   const technique = sanitize(r.technique, 30);
   const ratio = sanitize(r.ratio, 20); // hand-brew ratio is a string like "1:15.5"
-  const celsius = numOrNull(r.waterTemp?.celsius);
+  const celsius = numOrNull(r.waterTemp?.celsius ?? (r.temperature?.unit === 'C' ? r.temperature.value : null));
   const grindSetting = sanitize(r.grindSize?.setting, 30);
   const grindDesc = sanitize(r.grindSize?.description, 50);
   const microns = numOrNull(r.grindSize?.microns);
@@ -275,7 +276,7 @@ export function buildChatContext(beans, tastings, preferences, firstName) {
     grinderKey === 'other'
       ? sanitize(prefs.grinderCustomName, 50) || 'Custom grinder'
       : GRINDER_LABELS[grinderKey] || 'Fellow Ode Gen 2';
-  const DEVICE_LABELS = { v60: 'V60 pour-over', kalita: 'Kalita Wave pour-over', chemex: 'Chemex pour-over', aeropress: 'Aeropress', 'french-press': 'French Press', handbrew: 'Hand-brew (manual pour-over)' };
+  const DEVICE_LABELS = { v60: 'V60 pour-over', kalita: 'Kalita Wave pour-over', sd1: 'Suprima SD1 pour-over', chemex: 'Chemex pour-over', aeropress: 'Aeropress', 'french-press': 'French Press', handbrew: 'Hand-brew (manual pour-over)' };
   const brewerLabel = brewMethod === 'aiden' ? 'Fellow Aiden' : brewMethod === 'espresso' ? 'Espresso' : (DEVICE_LABELS[brewMethod] || 'Manual brew');
   const brewerRef = brewMethod === 'aiden' ? 'FELLOW AIDEN' : brewMethod === 'espresso' ? 'ESPRESSO' : 'HAND-BREW';
 
@@ -287,7 +288,7 @@ export function buildChatContext(beans, tastings, preferences, firstName) {
       const summary = `  Jar #${b.jarSlot}: ${sanitize(b.roaster)} -- ${sanitize(b.name)} (${sanitize(b.origin)}) | ${sanitize(b.variety)} ${sanitize(b.process)} | ${ps.days}d post-roast (${ps.label}) | Opened: ${sanitize(b.openDate, 20)} (${daysOpen(b.openDate)}d ago) | Notes: ${sanitize(b.bagNotes, 200)}${sourceSummary ? ` | Source: ${sanitize(sourceSummary, 160)}` : ''}`;
       const recipeLine = brewMethod === 'espresso'
         ? formatEspressoRecipeLine(b)
-        : brewMethod !== 'aiden' ? formatHandBrewRecipeLine(b) : formatAidenRecipeLine(b);
+        : brewMethod !== 'aiden' ? formatHandBrewRecipeLine(b, brewMethod) : formatAidenRecipeLine(b);
       return recipeLine ? `${summary}\n${recipeLine}` : summary;
     })
     .join('\n');

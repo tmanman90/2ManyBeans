@@ -62,6 +62,8 @@ src/
 - All dates are ISO strings (`"2026-02-21"`)
 - Bean statuses: `ACTIVE` | `SEALED` | `FINISHED`
 - Jar slots are 1, 2, or 3 (numbered storage jars for active beans)
+- Recipe slots (`aiden`, `v60_hot`, `v60_iced`, `kalita_hot`, `kalita_iced`, `espresso`, `sd1_hot`) live in one registry, `src/lib/brewSlots.js`, shared by src and api. Its helpers throw on an unknown slot or brewer; never fall back to V60 (`scripts/ruphus-v60-fallback-guard.test.mjs`)
+- Suprima SD1 (`sd1`, hot only) runs only from its source records (`src/data/manualSources/sd1.js`, default Koffee Mameya) via `src/lib/sd1Generation.js`: no adapter, no LLM, never mirrored into the flat `handBrewRecipe` field, timing not learned yet
 - Roaster profiles auto-detected by fuzzy name match, fallback to default specialty light profile
 - Add Bean flow: multi-photo gallery (1-3) → Gemini vision scan → search grounding enrichment → review. Alt path: manual entry → AI Fill triggers same research.
 - Bean data model includes enriched fields: altitude, region, farm, roastLevel, cupScore, brewingRec, sourcedBy (all optional, filled by scan + research)

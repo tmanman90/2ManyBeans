@@ -232,6 +232,13 @@ const handBrewGrindLabel = (bean, preferences) => {
   return formatAidenGrind(bean, preferences);
 };
 
+// The SD1 recipe lives only in handBrewRecipes.sd1 and always carries its
+// grind; with no SD1 recipe yet there is no grind to show.
+const sd1GrindLabel = (bean, preferences) => {
+  const grindSize = bean.handBrewRecipes?.sd1?.grindSize;
+  return grindSize ? formatHandBrewGrind(grindSize, preferences) : null;
+};
+
 export const BREW_METHODS = {
   aiden: {
     label: 'Brew with Aiden',
@@ -247,6 +254,11 @@ export const BREW_METHODS = {
     label: 'Kalita Wave Recipe',
     category: 'pourover',
     grindLabel: handBrewGrindLabel,
+  },
+  sd1: {
+    label: 'Suprima SD1 Recipe',
+    category: 'pourover',
+    grindLabel: sd1GrindLabel,
   },
   chemex: {
     label: 'Chemex Recipe',
@@ -297,6 +309,7 @@ const RECIPE_CARD_BREWERS = [
   [/aiden/i, 'aiden'],
   [/espresso/i, 'espresso'],
   [/kalita|wave\s*(?:155|185)/i, 'kalita'],
+  [/suprima|\bsd-?1\b/i, 'sd1'],
   [/v60|hario/i, 'v60'],
   [/chemex/i, 'chemex'],
   [/aero\s*press/i, 'aeropress'],
@@ -312,6 +325,17 @@ export const isSupportedEspressoSetup = isSupportedEspressoRecipeSetup;
 export const changesEspressoEquipmentIdentity = (key) => (
   ['espressoMachine', 'espressoMachineName', 'espressoBasketDoseGrams', 'espressoBasket', 'espressoGrinder', 'espressoGrinderModel', 'espressoGrinderCustomName'].includes(key)
 );
+
+// The most recent hand-brew recipe on a bean. The SD1 recipe is never in the
+// flat handBrewRecipe field, so a newer SD1 recipe must win over an older
+// flat V60 or Kalita recipe.
+export function latestHandBrewRecipe(bean = {}) {
+  const flat = bean?.handBrewRecipe || null;
+  const sd1 = bean?.handBrewRecipes?.sd1 || null;
+  if (!sd1) return flat;
+  if (!flat) return sd1;
+  return Date.parse(sd1.generatedAt || '') > Date.parse(flat.generatedAt || '') || !flat.generatedAt ? sd1 : flat;
+}
 
 // Archived bean cards show the recipe that was actually saved with the bean.
 // This is independent of the user's current brew preference, which may have

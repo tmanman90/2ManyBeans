@@ -4,6 +4,7 @@ import { appendLedger, boundLedger, buildRotationSnapshot, MAX_LEDGER_BYTES, sho
 import { bindRuphusTurn } from './ruphusTurnBinder.js';
 import { equipmentClarificationAnswer, explicitMethodFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
+import { SLOT_DISPLAY } from '../../src/lib/brewSlots.js';
 
 function safeDynamic({ userText, launchContext, conversation, ledger }, maxBytes) {
   // The transcript is durable; only its provider projection is windowed. A
@@ -70,7 +71,7 @@ function priorExplicitMethod(conversation = []) {
   return null;
 }
 
-const displayMethod = (value) => ({ aiden: 'Aiden', v60_hot: 'hot V60', v60_iced: 'iced V60', kalita_hot: 'hot Kalita', kalita_iced: 'iced Kalita', espresso: 'espresso' }[value] || value || null);
+const displayMethod = (value) => SLOT_DISPLAY[value] || value || null;
 const EDITABLE_REVIEW_STATUSES = new Set(['proposed', 'ready', 'prepared']);
 function reviewIdentity(recipe, slot) {
   const mode = recipe?.mode || (slot?.endsWith('_iced') ? 'iced' : 'hot');
@@ -90,6 +91,7 @@ function reviewDisplayName(item) {
   if (slot?.startsWith('kalita') && ['155', '185'].includes(identity.size)) {
     return `${slot.endsWith('_iced') ? 'iced' : 'hot'} Kalita ${identity.size}`;
   }
+  if (slot === 'sd1_hot' && item?.after?.device === 'sd1') return displayMethod(slot);
   return null;
 }
 function methodBindingMatchesReview(displayName, expectedDisplay, slot) {
@@ -268,6 +270,9 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   };
   installServerField(result, '__ruphusRefs', clone(snapshot.refs));
   installServerField(result, '__ruphusServerSnapshot', snapshot);
+  // An SD1 recipe on any coffee is a sign the owner brews the SD1, whatever the
+  // Settings brewer is (see ruphusAgentSlots.js).
+  installServerField(result, '__ruphusSd1Recipes', coffees.some((coffee) => Boolean(coffee?.handBrewRecipes?.sd1)));
   installServerField(result, '__ruphusLaunchContext', launchForTurn);
   installServerField(result, '__ruphusLaunchHintConsumed', launchHintConsumed);
   installServerField(result, '__ruphusHistoryWidened', widened);

@@ -1,8 +1,11 @@
 // Original-source facts live outside generation rules. Validation establishes
 // structural coherence, never authenticity, cup quality, or tested transfers.
+import { EXECUTABLE_SOURCE_BREWERS } from './brewSlots.js';
+
 export const MANUAL_SOURCE_RECORD_VERSION = 1;
 
-const BREWERS = new Set(['kalita', 'v60', 'switch', 'chemex', 'aeropress', 'french-press']);
+// Executable brewers come from the slot registry; the rest are reference-only.
+const BREWERS = new Set([...EXECUTABLE_SOURCE_BREWERS, 'chemex', 'aeropress', 'french-press']);
 const STAGE_KINDS = new Set(['pour', 'agitate', 'valve', 'press', 'dilute', 'finish']);
 const CLOCK_ORIGINS = new Set(['first-water', 'after-bloom-pour', 'after-main-pour']);
 export const MANUAL_SOURCE_CLOCK_EVENTS = Object.freeze({

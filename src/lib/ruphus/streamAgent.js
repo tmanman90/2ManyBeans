@@ -1,5 +1,6 @@
 import { streamWithAuth } from '../streamChat.js';
 import { LIFECYCLE_TYPES, validateLifecycleFrame } from './contracts.js';
+import { AGENT_SLOT_CAPABILITIES } from '../brewSlots.js';
 
 const TERMINAL = new Set(['turn_completed', 'turn_interrupted', 'turn_cancelled', 'turn_failed']);
 const TRANSITIONS = {
@@ -71,15 +72,19 @@ export function parseAgentFrames(text) { const frames = []; const parser = creat
 /** Stream Agent v3 frames. Retries happen only before the first accepted frame. */
 export const RUPHUS_SOURCE_FORMAT_CAPABILITY = 'technique_experiment_v1';
 
-export function addRuphusSourceFormatCapability(body = {}) {
+// What this app bundle can open: source-backed schedules and the SD1 slot.
+// The server never offers a slot to a bundle that did not declare it.
+export const RUPHUS_AGENT_CAPABILITIES = Object.freeze([RUPHUS_SOURCE_FORMAT_CAPABILITY, ...AGENT_SLOT_CAPABILITIES]);
+
+export function addRuphusAgentCapabilities(body = {}) {
   const existing = Array.isArray(body?.commandCapabilities) ? body.commandCapabilities : [];
-  return { ...body, commandCapabilities: [...new Set([...existing, RUPHUS_SOURCE_FORMAT_CAPABILITY])] };
+  return { ...body, commandCapabilities: [...new Set([...existing, ...RUPHUS_AGENT_CAPABILITIES])] };
 }
 
 export async function streamAgentWithAuth({ url, body, onFrame, onError, signal } = {}) {
   const parser = createAgentFrameParser({ onFrame });
   let result;
-  await streamWithAuth({ url, body: addRuphusSourceFormatCapability(body), signal, maxRetries: 2, onFrame: (frame) => { if (LIFECYCLE_TYPES.includes(frame.type)) parser.accept(frame); }, onError: (error) => { const resolved = resolveAgentStreamResult({ terminalType: parser.terminalType, terminalCode: parser.terminalCode, usageSeen: false, transportError: error }); result = resolved.ok ? { ...resolved, turnId: parser.turnId, sawFrame: parser.sawFrame } : resolved; if (!result.ok) onError?.(result.error); }, onDone: ({ usage } = {}) => { if (!result) { const resolved = resolveAgentStreamResult({ terminalType: parser.terminalType, terminalCode: parser.terminalCode, usageSeen: usage != null }); result = resolved.ok ? { ...resolved, turnId: parser.turnId, sawFrame: parser.sawFrame, usage } : resolved; } } });
+  await streamWithAuth({ url, body: addRuphusAgentCapabilities(body), signal, maxRetries: 2, onFrame: (frame) => { if (LIFECYCLE_TYPES.includes(frame.type)) parser.accept(frame); }, onError: (error) => { const resolved = resolveAgentStreamResult({ terminalType: parser.terminalType, terminalCode: parser.terminalCode, usageSeen: false, transportError: error }); result = resolved.ok ? { ...resolved, turnId: parser.turnId, sawFrame: parser.sawFrame } : resolved; if (!result.ok) onError?.(result.error); }, onDone: ({ usage } = {}) => { if (!result) { const resolved = resolveAgentStreamResult({ terminalType: parser.terminalType, terminalCode: parser.terminalCode, usageSeen: usage != null }); result = resolved.ok ? { ...resolved, turnId: parser.turnId, sawFrame: parser.sawFrame, usage } : resolved; } } });
   return result || { ok: false, error: frameError('stream_incomplete', 'The Agent stream ended before completion.') };
 }
 

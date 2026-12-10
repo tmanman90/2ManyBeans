@@ -1,11 +1,12 @@
 import { espressoSetupIdentity, espressoSetupSummary } from './espressoRecipes.js';
+import { SLOT_DISPLAY, SLOT_KEYS, slotTitle } from './brewSlots.js';
 
 // Shared, compact context for a brewed cup. This is deliberately a snapshot
 // seam, not a second brew log: callers may preserve it on a draft/tasting and
 // the chat evidence formatter may describe it without guessing from today's
 // preferences.
 
-const METHODS = new Set(['espresso', 'aiden', 'v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced']);
+const METHODS = new Set(SLOT_KEYS);
 const DRINKS = new Set(['straight', 'with_milk']);
 // eslint-disable-next-line no-control-regex -- control characters are intentionally stripped from recorded cup context.
 const text = (value, max = 120) => typeof value === 'string' ? value.trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, max) : '';
@@ -13,7 +14,7 @@ const scalar = (value) => (typeof value === 'number' && Number.isFinite(value)) 
 
 export function normalizeTastingMethod(value) {
   const raw = text(value, 32).toLowerCase();
-  const method = ({ handbrew: 'v60_hot', v60: 'v60_hot', kalita: 'kalita_hot' }[raw] || raw);
+  const method = ({ handbrew: 'v60_hot', v60: 'v60_hot', kalita: 'kalita_hot', sd1: 'sd1_hot', suprima: 'sd1_hot' }[raw] || raw);
   return METHODS.has(method) ? method : null;
 }
 
@@ -103,7 +104,7 @@ export function isEspressoContext(context = {}) { return normalizeTastingMethod(
 export function formatBrewContext(context = {}) {
   const method = normalizeTastingMethod(context.method);
   if (!method) return 'Cup context: unknown (no recorded brew method).';
-  const label = method === 'espresso' ? 'espresso' : ({ aiden: 'Aiden', v60_hot: 'hot V60', v60_iced: 'iced V60', kalita_hot: 'hot Kalita', kalita_iced: 'iced Kalita' }[method] || method);
+  const label = SLOT_DISPLAY[method];
   const drink = method === 'espresso' && context.drinkType ? `, ${isMilkDrink(context) ? 'with milk' : 'straight'}` : '';
   const equipment = context.equipment || {};
   const equipmentParts = [equipment.machineName || equipment.machine, equipment.grinderModel || equipment.grinderCustomName || equipment.grinder, equipment.basket].filter(Boolean).map(item => text(item, 80));
@@ -117,13 +118,12 @@ export function formatBrewContext(context = {}) {
   return [`Cup context: ${label}${drink}`, equipmentParts.length ? `equipment ${equipmentParts.join(' · ')}` : '', targets ? `recipe snapshot ${targets}` : '', grinder, temperature, source, revision].filter(Boolean).join('; ');
 }
 
-const METHOD_NAMES = Object.freeze({ aiden: 'Aiden', v60_hot: 'Hot V60', v60_iced: 'Iced V60', kalita_hot: 'Hot Kalita', kalita_iced: 'Iced Kalita' });
 
 /** Cup context as lines a person reads. formatBrewContext stays the AI evidence format. */
 export function describeCupContext(context = {}) {
   const method = normalizeTastingMethod(context.method);
   if (!method) return ['Brew method not recorded'];
-  if (method !== 'espresso') return [METHOD_NAMES[method]];
+  if (method !== 'espresso') return [slotTitle(method)];
   const recipe = context.recipeSnapshot || {};
   const targets = [recipe.doseGrams != null ? `${recipe.doseGrams} g in` : null, recipe.yieldGrams != null ? `${recipe.yieldGrams} g out` : null].filter(Boolean).join(', ');
   // Canonical keys so a grinder-only snapshot is read as equipment, not preferences.

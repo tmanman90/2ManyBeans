@@ -1,6 +1,10 @@
 import { hasUnsupportedSensoryInference, SENSORY_UNCERTAINTY_CORRECTION } from './ruphusSensoryConsistency.js';
 import { canonicalHash, clone, hasManualSourceProjection, RECIPE_TECHNIQUE_EXPERIMENT_PROTOCOL_VERSION, SLOT_KEYS } from '../../src/lib/ruphus/contracts.js';
 import { makeArtifact } from '../../src/lib/ruphus/artifactRegistry.js';
+import { HAND_BREW_SLOT_KEYS, SLOT_DISPLAY, TECHNIQUE_SLOT_KEYS, slotDevice, slotForDevice } from '../../src/lib/brewSlots.js';
+import { agentSlotsForContext } from './ruphusAgentSlots.js';
+import { SD1_CONFIGURATION } from '../../src/data/sd1Configuration.js';
+import { generateSd1Recipe } from '../../src/lib/sd1Generation.js';
 import { canonicalRecipeSnapshot, validateExecutableRecipe } from '../../src/lib/ruphus/legacyRecipeResolver.js';
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
 import { resolveCoffeeReference } from '../../src/lib/ruphus/referenceResolver.js';
@@ -150,7 +154,7 @@ const cleanInventory = (coffee) => ({
   ...(coffeePlacement(coffee).inRotation ? {} : { inRotation: false }),
 });
 const isCurrentCoffeeReference = (value) => /^(?:this|current)(?:\s+(?:coffee|bean|one))?$/i.test(String(value || '').trim());
-const displaySlot = (slot) => ({ aiden: 'Aiden', v60_hot: 'hot V60', v60_iced: 'iced V60', kalita_hot: 'hot Kalita', kalita_iced: 'iced Kalita', espresso: 'espresso' }[slot] || slot);
+const displaySlot = (slot) => SLOT_DISPLAY[slot] || slot;
 const detailedMethodDisplay = (value) => /^(?:hot|iced) Switch (?:02|03)$/.test(String(value || '').trim())
   || /^(?:hot|iced) Kalita (?:155|185)$/.test(String(value || '').trim());
 const methodBindingCarriesIdentity = (value) => detailedMethodDisplay(value)
@@ -214,7 +218,15 @@ const firstRecipeCreation = (slotKey, coffee = null) => {
       },
     };
   }
-  if (!['v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced'].includes(slotKey)) return null;
+  if (!HAND_BREW_SLOT_KEYS.includes(slotKey)) return null;
+  // The first SD1 recipe is Koffee Mameya's source recipe; only its dose moves.
+  if (slotKey === 'sd1_hot') {
+    return {
+      available: true,
+      allowedControls: ['dose'],
+      configurations: [{ model: SD1_CONFIGURATION.model, filter: SD1_CONFIGURATION.filter, bounds: { doseGrams: [SD1_CONFIGURATION.minDose, SD1_CONFIGURATION.maxDose] } }],
+    };
+  }
   const allowedControls = slotKey === 'kalita_iced' ? ['dose'] : [...FIRST_RECIPE_CONTROLS];
   const configurations = slotKey === 'v60_hot'
     ? [{ variant: 'classic', size: '02' }, { variant: 'switch', size: '03' }]
@@ -238,7 +250,8 @@ const sourceControlAvailability = (recipe) => {
   const allowedControls = [];
   if (Number.isFinite(projection.coffeeGrams) && Number.isFinite(projection.water?.value)) allowedControls.push('ratio');
   if (Number.isFinite(projection.temperature?.value)) allowedControls.push('temperature');
-  if (Number.isFinite(projection.grind?.microns)) allowedControls.push('grind');
+  // The SD1 sources give no microns; its grind moves from the app's estimate.
+  if (Number.isFinite(projection.grind?.microns) || projection.equipment?.brewer === 'sd1') allowedControls.push('grind');
   const doseBounds = adaptedDoseBounds(projection.sourceSnapshot);
   if (Number.isFinite(projection.coffeeGrams) && doseBounds) allowedControls.push('servingDoseGrams');
   if (!allowedControls.length) return null;
@@ -468,7 +481,8 @@ function generatedDoseRecipe(before, slotKey, dose) {
 function generatedFirstRecipe(context, slotKey, change, servingDose, extraction = null) {
   const text = String(context.userText || '');
   const explicitDose = text.match(/\b(\d+(?:\.\d+)?)\s*(?:g|grams)\s+(?:of\s+)?coffee\b/i)?.[1];
-  const dose = servingDose ?? (change?.control === 'dose' ? Number(change.value) : explicitDose ? Number(explicitDose) : 15);
+  const defaultDose = slotKey === 'sd1_hot' ? SD1_CONFIGURATION.defaultDose : 15;
+  const dose = servingDose ?? (change?.control === 'dose' ? Number(change.value) : explicitDose ? Number(explicitDose) : defaultDose);
   // A verified absent slot has no executable source schedule to scale. Keep
   // first-recipe creation on the reviewed legacy envelope; the broader
   // app-authored ratio experiment is reserved for an existing source-backed
@@ -501,6 +515,13 @@ function generatedFirstRecipe(context, slotKey, change, servingDose, extraction 
   if (slotKey === 'kalita_iced' && change?.control !== 'dose' && change?.control != null) {
     throw Object.assign(new Error('The iced Kalita starter uses its validated size recipe; choose a serving dose or review the recipe before changing another control.'), { code: 'unsupported_first_recipe_control' });
   }
+  if (slotKey === 'sd1_hot') {
+    if (change?.control !== 'dose' && change?.control != null) {
+      throw Object.assign(new Error('The first SD1 recipe is Koffee Mameya\'s source recipe; choose a serving dose, or review it before changing another control.'), { code: 'unsupported_first_recipe_control' });
+    }
+    const grinder = context.rotationSnapshot?.setup?.grinder || context.__ruphusServerSnapshot?.setup?.grinder;
+    return generateSd1Recipe({ dose, ...(grinder ? { grinder } : {}) });
+  }
   const intent = {};
   if (change?.control === 'ratio') intent.targetRatio = ratioNumber(change.value);
   if (change?.control === 'temperature') intent.targetTemperatureC = Number(change.value);
@@ -515,7 +536,7 @@ function generatedFirstRecipe(context, slotKey, change, servingDose, extraction 
   if (slotKey === 'v60_iced') recipe = generateV60IcedRecipe(intent, configuration);
   else if (slotKey === 'kalita_iced') recipe = generateKalitaIcedRecipe(intent, configuration);
   else if (slotKey === 'kalita_hot') recipe = generateKalitaRecipe(intent, configuration);
-  else {
+  else if (slotKey === 'v60_hot') {
     const switchRequested = boundVariant === 'switch';
     // Same evidence as the Brew button (useHandBrew): the full bean with its
     // research (roaster, "sourced by", roast, cup family, a scanned roaster
@@ -524,6 +545,8 @@ function generatedFirstRecipe(context, slotKey, change, servingDose, extraction 
     const evidence = extraction?.evidence || null;
     recipe = switchRequested ? generateV60SwitchRecipe(intent, configuration)
       : generateV60Recipe(evidence ? { ...extraction.intent, ...intent } : intent, configuration, evidence);
+  } else {
+    throw Object.assign(new Error(`No first recipe is available for ${displaySlot(slotKey)}.`), { code: 'unsupported_first_recipe_slot' });
   }
   // Iced adapters own their separate hot-water/ice accounting; use the
   // existing preview reconciler for an explicit ratio without changing that
@@ -565,6 +588,7 @@ function validRecipeConfiguration(recipe, slotKey) {
   if (slotKey?.startsWith('v60')) return (identity.variant === 'classic' && identity.size === '02')
     || (slotKey === 'v60_hot' && identity.variant === 'switch' && identity.size === '03');
   if (slotKey?.startsWith('kalita')) return ['155', '185'].includes(identity.size);
+  if (slotKey === 'sd1_hot') return recipe?.device === 'sd1';
   return slotKey === 'aiden';
 }
 function needsConfigurationDraft(context, recipe, slotKey) {
@@ -738,9 +762,9 @@ function methodFocusForCoffee(ledger, snapshot, coffeeRef, verifiedCoffeeName = 
 function recipeSlotKey(recipe) {
   const raw = recipe?.slotKey || recipe?.slot || recipe?.method;
   if (SLOT_KEYS.includes(raw)) return raw;
-  const method = [raw, recipe?.method, recipe?.device].find((value) => value === 'v60' || value === 'kalita');
-  if (method === 'v60' || method === 'kalita') return `${method}_${recipe?.mode === 'iced' ? 'iced' : 'hot'}`;
-  return null;
+  const device = [raw, recipe?.method, recipe?.device].find((value) => HAND_BREW_SLOT_KEYS.some((key) => slotDevice(key) === value));
+  if (!device) return null;
+  try { return slotForDevice(device, recipe?.mode === 'iced' ? 'iced' : 'hot'); } catch { return null; }
 }
 
 function recipeRatio(recipe) {
@@ -792,7 +816,7 @@ function techniqueKey(coffeeRef, slotKey) { return `${coffeeRef}:${slotKey}`; }
 // This keeps the contextual "another one" gate target-bound without treating
 // arbitrary prose as technique history.
 function hydrateTechniqueSelection(context, { coffeeRef, coffeeId, slotKey } = {}) {
-  if (!context || !coffeeRef || !coffeeId || !['v60_hot', 'kalita_hot'].includes(slotKey)) return null;
+  if (!context || !coffeeRef || !coffeeId || !TECHNIQUE_SLOT_KEYS.includes(slotKey)) return null;
   if (!(context.__ruphusTechniqueSelections instanceof Map)) {
     Object.defineProperty(context, '__ruphusTechniqueSelections', { value: new Map(), enumerable: false, writable: true, configurable: true });
   }
@@ -882,7 +906,7 @@ export function isContextualTechniqueFollowupRequest(value = '', context = {}, t
   if (!CONTEXTUAL_TECHNIQUE_FOLLOWUP.test(text)) return false;
   const coffeeRef = target?.coffeeRef || target?.coffeeRefKey || context?.proposalState?.target?.coffeeRef || null;
   const slot = target?.slot || target?.slotKey || context?.proposalState?.target?.slot || context?.proposalState?.target?.slotKey || null;
-  if (!coffeeRef || !['v60_hot', 'kalita_hot'].includes(slot)) return false;
+  if (!coffeeRef || !TECHNIQUE_SLOT_KEYS.includes(slot)) return false;
   const selection = context?.__ruphusTechniqueSelections instanceof Map
     ? context.__ruphusTechniqueSelections.get(`${coffeeRef}:${slot}`)
     : null;
@@ -891,7 +915,7 @@ export function isContextualTechniqueFollowupRequest(value = '', context = {}, t
 }
 
 function sourceRouteForRecipe(recipe = {}, slotKey) {
-  if (!['v60_hot', 'kalita_hot'].includes(slotKey) || !recipe || typeof recipe !== 'object') return null;
+  if (!TECHNIQUE_SLOT_KEYS.includes(slotKey) || !recipe || typeof recipe !== 'object') return null;
   const configuration = sourceConfigurationForRecipe(recipe);
   const device = String(configuration.device || recipe.device || '').toLowerCase();
   const mode = String(configuration.mode || recipe.mode || (recipe.isIced ? 'iced' : 'hot')).toLowerCase();
@@ -917,6 +941,11 @@ function sourceRouteForRecipe(recipe = {}, slotKey) {
       ? true
       : !configurationKey || configurationKey === expectedKey;
     return { kind: 'manual_source_technique', supported: supportedSize && exactFilter && exactModel && keyMatches, configuration, reason: supportedSize ? 'This saved Switch recipe is not an exact ribbed Switch 03 configuration.' : 'Source alternatives are available only for the exact ribbed Switch 03 configuration.' };
+  }
+  if (slotKey === 'sd1_hot' && device === 'sd1' && mode === 'hot' && recipe.isIced !== true) {
+    const exactModel = configuration.model == null || configuration.model === SD1_CONFIGURATION.model;
+    const exactFilter = configuration.filter == null || configuration.filter === SD1_CONFIGURATION.filter;
+    return { kind: 'manual_source_technique', supported: exactModel && exactFilter, configuration, reason: 'Source alternatives are available only for the Suprima SD1 with conical 02 paper.' };
   }
   return null;
 }
@@ -1006,7 +1035,7 @@ function explicitSourceReference(context, slotKey, coffeeRef = null) {
 
 function historicalInspectionArtifact(context, { coffeeRef, coffeeId, slotKey } = {}) {
   if (!isHistoricalTechniqueInspectionRequest(context?.userText)
-    || !coffeeRef || !coffeeId || !['v60_hot', 'kalita_hot'].includes(slotKey)) return null;
+    || !coffeeRef || !coffeeId || !TECHNIQUE_SLOT_KEYS.includes(slotKey)) return null;
   const reviews = (Array.isArray(context?.proposalReviews) ? context.proposalReviews : [])
     .filter((review) => review?.coffeeRef === coffeeRef
       && review?.slot === slotKey
@@ -1060,7 +1089,7 @@ export function diagnosticRecommendationReady(text = '', conversation = []) {
 }
 
 function setPreviewReadiness(context, { coffeeRef, slotKey, recipe } = {}) {
-  if (!context?.proposalState || !recipe || !coffeeRef || !['v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced', 'aiden'].includes(slotKey)) return;
+  if (!context?.proposalState || !recipe || !coffeeRef || !(slotKey === 'aiden' || HAND_BREW_SLOT_KEYS.includes(slotKey))) return;
   // Technique exploration is a separate typed experiment. Listing source
   // options must not masquerade as an ordinary diagnostic preview, because a
   // catalog with no selected option is not a card-ready proposal.
@@ -1082,7 +1111,7 @@ function setTechniqueReadiness(context, { coffeeRef, slotKey, recipe, sourceReci
     || isExplicitTechniqueReuseRequest(context?.userText)
     || isContextualTechniqueFollowupRequest(context?.userText, context, { coffeeRef, slot: slotKey })
     || (configurationRequested && /\b(?:try|show|give|make|prepare|brew|use|instead|actually|mean|meant|want)\b|^\s*(?:155|185|0?[23])[.!]?\s*$/i.test(context?.userText || ''));
-  if (!context?.proposalState || !recipe || !coffeeRef || !['v60_hot', 'kalita_hot'].includes(slotKey)
+  if (!context?.proposalState || !recipe || !coffeeRef || !TECHNIQUE_SLOT_KEYS.includes(slotKey)
     || !techniqueIntent
     || !options.length) return;
   const sourceHash = recipeSourceHash(sourceRecipe, slotKey);
@@ -1127,6 +1156,11 @@ function techniqueDraftRecipe(context, saved, slotKey, coffeeId) {
     if (current && String(current.kalitaSize || current.size) === String(size)) return { recipe: current, configurationRequested: Boolean(requestedSize) };
     return { recipe: { device: 'kalita', method: 'kalita', mode: 'hot', isIced: false, kalitaSize: String(size), configurationKey: `kalita:${size}:wave-paper:hot`, ...(explicitDose ? { coffeeGrams: Number(explicitDose) } : {}) }, configurationRequested: Boolean(requestedSize) };
   }
+  if (slotKey === 'sd1_hot') {
+    if (current?.device === 'sd1') return { recipe: current, configurationRequested: false };
+    return { recipe: { device: 'sd1', method: 'sd1', mode: 'hot', isIced: false, variant: 'standard', model: SD1_CONFIGURATION.model, filter: SD1_CONFIGURATION.filter, ...(explicitDose ? { coffeeGrams: Number(explicitDose) } : {}) }, configurationRequested: false };
+  }
+  if (slotKey !== 'v60_hot') return { message: offersSd1(context) ? 'Technique options are available for a hot V60, Kalita Wave, ribbed Switch or Suprima SD1.' : 'Technique options are available for a hot V60, Kalita Wave or ribbed Switch.' };
   // This is methodResolver's fixed protocol label, not localized UI copy.
   // Context and source-discovery regressions pin the explicit classic binding.
   const explicitClassic = context.methodBinding?.source === 'M1'
@@ -1141,6 +1175,10 @@ function techniqueDraftRecipe(context, saved, slotKey, coffeeId) {
   if (current && currentVariant === variant && String(current.v60Size || '02') === size) return { recipe: current, configurationRequested: Boolean(requestedVariant || namedSize) };
   return { recipe: { device: 'v60', method: 'v60', mode: 'hot', isIced: false, variant, v60Size: size, configurationKey: variant === 'switch' ? `v60:${size}:standard-paper:switch:hot` : `v60:${size}:standard-paper`, ...(explicitDose ? { coffeeGrams: Number(explicitDose) } : {}) }, configurationRequested: Boolean(requestedVariant || namedSize) };
 }
+
+// The SD1 is named only to a request that can see the SD1 slot; every other
+// request keeps the pre-SD1 wording.
+const offersSd1 = (context) => agentSlotsForContext(context).includes('sd1_hot');
 
 function techniqueReadinessMatches(context, { coffeeRef, slotKey, target = null, kind = null } = {}) {
   const ready = context?.proposalState?.techniqueReady;
@@ -1183,6 +1221,10 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     return result;
   };
   const snapshot = context.__ruphusServerSnapshot || context.rotationSnapshot || { coffees: [], refs: {} };
+  // Built per request: the SD1 slot only for a capable app bundle and an SD1
+  // conversation, so older bundles never receive an SD1 recipe.
+  const ownerSlots = agentSlotsForContext(context);
+  const ownerTechniqueSlots = TECHNIQUE_SLOT_KEYS.filter((key) => ownerSlots.includes(key));
   const refs = context.__ruphusRefs ? { ...context.__ruphusRefs } : { ...(snapshot.refs || {}) };
   const resolveId = (coffeeRef) => refs[coffeeRef] || null;
   const rememberTarget = (target) => {
@@ -1407,6 +1449,10 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
   const call = async (name, args = {}) => {
     if (!RUPHUS_READ_TOOL_NAMES.includes(name) && !RUPHUS_ESPRESSO_TOOL_NAMES.includes(name)) throw Object.assign(new Error(`tool unavailable: ${name}`), { code: 'tool_unavailable' });
     forbidOwner(args);
+    const requestedSlot = args.slot ?? args.slotKey;
+    if (SLOT_KEYS.includes(requestedSlot) && !ownerSlots.includes(requestedSlot)) {
+      return { ok: false, actionable: false, code: 'unsupported_brewer', message: `${displaySlot(requestedSlot)} recipes need the latest app version.` };
+    }
     if (name === 'resolve_coffee') {
       if (typeof args.reference !== 'string' || !args.reference.trim()) throw Object.assign(new Error('reference is required'), { code: 'invalid_tool_input' });
       const binding = context.__ruphusTurnBinding;
@@ -1891,7 +1937,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
         && !isTechniqueExplorationRequest(context.userText)) {
         return { ok: false, actionable: false, code: 'active_review_target_required', options: [], message: 'An unsaved recipe review is active; read that exact brewer before proposing an ordinary adjustment.' };
       }
-      if (!['v60_hot', 'kalita_hot'].includes(slotKey)) return { ok: false, actionable: false, code: 'unsupported_technique_brewer', message: 'Technique exploration is available for a saved hot V60, Kalita, or Switch recipe.' };
+      if (!TECHNIQUE_SLOT_KEYS.includes(slotKey)) return { ok: false, actionable: false, code: 'unsupported_technique_brewer', message: offersSd1(context) ? 'Technique exploration is available for a saved hot V60, Kalita, Switch or Suprima SD1 recipe.' : 'Technique exploration is available for a saved hot V60, Kalita, or Switch recipe.' };
       const historical = historicalInspectionArtifact(context, { coffeeRef: args.coffeeRef, coffeeId, slotKey });
       if (historical?.status === 'matched') {
         return {
@@ -1945,13 +1991,17 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
         && recipe.mode === 'hot'
         && recipe.isIced !== true
         && ((slotKey === 'kalita_hot' && sourceProjectionBrewer === 'kalita')
-          || (slotKey === 'v60_hot' && sourceProjectionBrewer !== 'kalita' && recipe.device === 'v60'));
+          || (slotKey === 'sd1_hot' && sourceProjectionBrewer === 'sd1')
+          || (slotKey === 'v60_hot' && ['v60', 'switch'].includes(sourceProjectionBrewer) && recipe.device === 'v60'));
       const manualRoute = sourceRoute?.supported || projectedForSlot;
       if (sourceRoute && !sourceRoute.supported) {
         return { ok: true, actionable: false, sourceOptions: true, current: { ...techniqueIdentity(recipe), configuration: clone(sourceRoute.configuration) }, options: [], message: sourceRoute.reason };
       }
       if (slotKey === 'kalita_hot' && !manualRoute) {
         return { ok: true, actionable: false, sourceOptions: true, current: { ...techniqueIdentity(recipe), configuration: clone(sourceConfigurationForRecipe(recipe)) }, options: [], message: 'I can discuss source-backed hot Kalita techniques only for the saved recipe’s exact Wave 155 or 185 configuration.' };
+      }
+      if (slotKey === 'sd1_hot' && !manualRoute) {
+        return { ok: true, actionable: false, sourceOptions: true, current: { ...techniqueIdentity(recipe), configuration: clone(sourceConfigurationForRecipe(recipe)) }, options: [], message: 'I can show SD1 source recipes only for the Suprima SD1 with conical 02 paper.' };
       }
       // A selected versioned source owns its hardware, native units and
       // timing. Keep this path separate from the legacy V60 catalog so a
@@ -2064,7 +2114,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
         const coffeeName = snapshot.coffees?.find(coffee => coffee.refKey === args.coffeeRef)?.name;
         if (coffeeName) context.ledger = appendLedger(withoutMethodFocus(context.ledger), { kind: 'method_focus', status: 'available', namedCoffees: [coffeeName], methodFocus: { displayName: methodDisplayForContext(context, slotKey) } }, { maxBytes: Math.min(context.__ruphusEvidenceByteCap || MAX_LEDGER_BYTES, MAX_LEDGER_BYTES) });
         const ordinaryFirstRecipe = recipe?.code === 'recipe_missing'
-          && ['aiden', 'v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced'].includes(slotKey);
+          && (slotKey === 'aiden' || HAND_BREW_SLOT_KEYS.includes(slotKey));
         if (ordinaryFirstRecipe) {
           rememberTarget({ coffeeRef: args.coffeeRef, coffeeId, slotKey, before: null, sourceHash: absentRecipeSourceHash(slotKey), sourceState: 'absent' });
           if (context.proposalState) context.proposalState.target = { coffeeRef: args.coffeeRef, slot: slotKey };
@@ -2136,7 +2186,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     if (experimentHasSelection && !techniqueExperiment) return { ok: false, code: 'invalid_proposal_intent', message: 'Technique experiments must use a supported source-backed technique intent.' };
     if (techniqueExperiment && args.change) return { ok: false, code: 'invalid_proposal_intent', message: 'Choose either one recipe adjustment or one technique experiment, not both.' };
     if (!SLOT_KEYS.includes(slotKey)) throw Object.assign(new Error('resolved recipe slot is required'), { code: 'slot_required' });
-    if (techniqueExperiment && (manualSourceExperiment ? !['v60_hot', 'kalita_hot'].includes(slotKey) : slotKey !== 'v60_hot')) return { ok: false, code: 'unsupported_technique_brewer', message: manualSourceExperiment ? 'Source-backed technique experiments support hot V60, Switch 03, and Kalita Wave.' : 'V60 technique experiments support hot V60.' };
+    if (techniqueExperiment && (manualSourceExperiment ? !TECHNIQUE_SLOT_KEYS.includes(slotKey) : slotKey !== 'v60_hot')) return { ok: false, code: 'unsupported_technique_brewer', message: manualSourceExperiment ? (offersSd1(context) ? 'Source-backed technique experiments support hot V60, Switch 03, Kalita Wave and Suprima SD1.' : 'Source-backed technique experiments support hot V60, Switch 03, and Kalita Wave.') : 'V60 technique experiments support hot V60.' };
     if (manualSourceExperiment && !sourceFormatSupported(context)) return { ok: false, code: 'source_format_unsupported', message: 'Update the app before starting a source-backed schedule; this version can still read the source details.' };
     const resolvedTarget = context.__ruphusResolvedTargets instanceof Map ? context.__ruphusResolvedTargets.get(`${args.coffeeRef}:${slotKey}`) : null;
     const activeReview = resolvedTarget
@@ -2442,12 +2492,12 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
   };
   const definitions = RUPHUS_READ_TOOL_NAMES.filter((name) => (name !== 'resolve_coffee' || context.turnBinding?.status !== 'locked')
     && (context.methodBinding?.slot !== 'espresso' || !['propose_recipe_change', 'read_technique_options'].includes(name))).map((name) => {
-    if (name === 'review_trial_recipe') return { type: 'function', name, description: 'Recover an existing Brew once trial when the user asks to keep it, make it permanent, or save that trial. This reads the actual trial and displays its save control; it never saves or requires tasting. Use instead of generating a new recipe from conversation prose. Use null trialRef initially; if several trials are returned, clarify using their dates or adjustments, then pass the chosen trialRef.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: SLOT_KEYS }, trialRef: nullable({ type: 'string' }) }, required: ['coffeeRef', 'slot', 'trialRef'], additionalProperties: false } };
+    if (name === 'review_trial_recipe') return { type: 'function', name, description: 'Recover an existing Brew once trial when the user asks to keep it, make it permanent, or save that trial. This reads the actual trial and displays its save control; it never saves or requires tasting. Use instead of generating a new recipe from conversation prose. Use null trialRef initially; if several trials are returned, clarify using their dates or adjustments, then pass the chosen trialRef.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: ownerSlots }, trialRef: nullable({ type: 'string' }) }, required: ['coffeeRef', 'slot', 'trialRef'], additionalProperties: false } };
     if (name === 'resolve_coffee') return { type: 'function', name, description: 'Resolve a coffee reference such as a jar, name, roaster, origin, or pronoun. Call once for a reference, then keep the returned coffeeRef for later tools in this turn.', strict: true, parameters: { type: 'object', properties: { reference: { type: 'string' } }, required: ['reference'], additionalProperties: false } };
-    if (name === 'read_coffee_evidence') return { type: 'function', name, description: 'Read recipe, recent brews, and tastings for one resolved coffee in parallel. Set slot to the brewer the user means in this conversation, interpreting ordinary spelling and follow-ups. Null means genuinely unspecified. A selected recipe for another brewer does not establish whether the requested one exists.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, windowDays: nullable({ type: 'number' }), slot: nullable({ type: 'string', enum: SLOT_KEYS }) }, required: ['coffeeRef', 'windowDays', 'slot'], additionalProperties: false } };
-    if (name === 'read_recipe') return { type: 'function', name, description: 'Read one exact recipe slot when its source data is needed. Reuse read_coffee_evidence.selectedRecipe only when it matches the requested brewer. If it is absent or for another brewer, read the requested slot before concluding its recipe is unavailable. A verified absent manual slot returns the available first-recipe configurations and controls; invalid or unavailable slots never authorize creation.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: SLOT_KEYS } }, required: ['coffeeRef', 'slot'], additionalProperties: false } };
-    if (name === 'read_technique_options') return { type: 'function', name, description: 'Read source-backed hot V60, Kalita Wave, or ribbed Switch recipes for this coffee. Interpret the user’s conversational intent, not keywords: recipe_preview means they want something to brew, a recipe suggestion, an alternative, or a corrected-equipment recipe; information means explanation or comparison only. A preview does not save or start anything and needs no extra yes. For recipe_preview, select an exact executable option and call propose_recipe_change in this turn. Use the requested equipment; no matching saved recipe is required. Reference-only sources remain discussion-only.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: ['v60_hot', 'kalita_hot'] }, intent: { type: 'string', enum: ['recipe_preview', 'information'] } }, required: ['coffeeRef', 'slot', 'intent'], additionalProperties: false } };
-    return { type: 'function', name, description: 'Prepare one review card: either one bounded recipe-control change, one servingDoseGrams-only resize (or one serving size paired with one control/technique), one explicitly selected source-backed technique experiment, or a complete Aiden profile for a verified absent Aiden slot. The optional aidenProfile must be a complete profile when creating that first Aiden draft; never send a partial profile or manual pour-over fields. Allowed recipe controls are dose, water, grind, temperature, and ratio, except an Aiden profile: it accepts only ratio (1:14 to 1:20 in 0.5 steps) or temperature (the curve stays within 50 to 99 C), with servingDoseGrams null, because dose and water are chosen on the machine; a verified absent manual slot separately reports which first-recipe controls/configurations are available. For an exact grounded diagnosis, set intent to recipe_preview after reading the exact recipe; this prepares a review card only and never saves or brews. If the user names a serving size together with a ratio or technique, put that positive numeric dose in servingDoseGrams rather than inventing a second change; the server validates the brewer bounds. Include a brief explanation only when it helps answer why a corrected method or technique fits; do not repeat card values. For an explanation or comparison, answer in text and do not call this tool. These are proposals only; never claim a save or brew.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: SLOT_KEYS }, intent: { type: 'string', enum: ['recipe_preview'] }, baseline: nullable({ type: 'string', description: 'A verified recentBrews brewRef for an experiment on a completed cup; current_review for editing an untried draft; saved_recipe for the saved recipe. Required when completed brews exist. Never treat an untried proposal as tasted.' }), change: nullable({ type: 'object', properties: { control: { type: 'string', enum: PROPOSAL_CONTROLS }, value: { anyOf: [{ type: 'number' }, { type: 'string' }] } }, required: ['control', 'value'], additionalProperties: false }), servingDoseGrams: nullable({ type: 'number' }), aidenProfile: nullable(AIDEN_DRAFT_SCHEMA), experiment: nullable(strictObject({ kind: { type: 'string', enum: ['v60_technique', 'manual_source_technique'] }, techniqueId: { type: 'string' }, familyId: { type: 'string' }, sourceId: { type: 'string' } })), explanation: nullable({ type: 'string', maxLength: 280, description: 'Brief reason for this test, within 280 characters so it can be shown with the card. Distinguish measured time from planned time and acknowledge uncertainty.' }) }, required: ['coffeeRef', 'slot', 'intent', 'baseline', 'change', 'servingDoseGrams', 'aidenProfile', 'experiment', 'explanation'], additionalProperties: false } };
+    if (name === 'read_coffee_evidence') return { type: 'function', name, description: 'Read recipe, recent brews, and tastings for one resolved coffee in parallel. Set slot to the brewer the user means in this conversation, interpreting ordinary spelling and follow-ups. Null means genuinely unspecified. A selected recipe for another brewer does not establish whether the requested one exists.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, windowDays: nullable({ type: 'number' }), slot: nullable({ type: 'string', enum: ownerSlots }) }, required: ['coffeeRef', 'windowDays', 'slot'], additionalProperties: false } };
+    if (name === 'read_recipe') return { type: 'function', name, description: 'Read one exact recipe slot when its source data is needed. Reuse read_coffee_evidence.selectedRecipe only when it matches the requested brewer. If it is absent or for another brewer, read the requested slot before concluding its recipe is unavailable. A verified absent manual slot returns the available first-recipe configurations and controls; invalid or unavailable slots never authorize creation.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: ownerSlots } }, required: ['coffeeRef', 'slot'], additionalProperties: false } };
+    if (name === 'read_technique_options') return { type: 'function', name, description: 'Read source-backed hot V60, Kalita Wave, or ribbed Switch recipes for this coffee. Interpret the user’s conversational intent, not keywords: recipe_preview means they want something to brew, a recipe suggestion, an alternative, or a corrected-equipment recipe; information means explanation or comparison only. A preview does not save or start anything and needs no extra yes. For recipe_preview, select an exact executable option and call propose_recipe_change in this turn. Use the requested equipment; no matching saved recipe is required. Reference-only sources remain discussion-only.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: ownerTechniqueSlots }, intent: { type: 'string', enum: ['recipe_preview', 'information'] } }, required: ['coffeeRef', 'slot', 'intent'], additionalProperties: false } };
+    return { type: 'function', name, description: 'Prepare one review card: either one bounded recipe-control change, one servingDoseGrams-only resize (or one serving size paired with one control/technique), one explicitly selected source-backed technique experiment, or a complete Aiden profile for a verified absent Aiden slot. The optional aidenProfile must be a complete profile when creating that first Aiden draft; never send a partial profile or manual pour-over fields. Allowed recipe controls are dose, water, grind, temperature, and ratio, except an Aiden profile: it accepts only ratio (1:14 to 1:20 in 0.5 steps) or temperature (the curve stays within 50 to 99 C), with servingDoseGrams null, because dose and water are chosen on the machine; a verified absent manual slot separately reports which first-recipe controls/configurations are available. For an exact grounded diagnosis, set intent to recipe_preview after reading the exact recipe; this prepares a review card only and never saves or brews. If the user names a serving size together with a ratio or technique, put that positive numeric dose in servingDoseGrams rather than inventing a second change; the server validates the brewer bounds. Include a brief explanation only when it helps answer why a corrected method or technique fits; do not repeat card values. For an explanation or comparison, answer in text and do not call this tool. These are proposals only; never claim a save or brew.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: ownerSlots }, intent: { type: 'string', enum: ['recipe_preview'] }, baseline: nullable({ type: 'string', description: 'A verified recentBrews brewRef for an experiment on a completed cup; current_review for editing an untried draft; saved_recipe for the saved recipe. Required when completed brews exist. Never treat an untried proposal as tasted.' }), change: nullable({ type: 'object', properties: { control: { type: 'string', enum: PROPOSAL_CONTROLS }, value: { anyOf: [{ type: 'number' }, { type: 'string' }] } }, required: ['control', 'value'], additionalProperties: false }), servingDoseGrams: nullable({ type: 'number' }), aidenProfile: nullable(AIDEN_DRAFT_SCHEMA), experiment: nullable(strictObject({ kind: { type: 'string', enum: ['v60_technique', 'manual_source_technique'] }, techniqueId: { type: 'string' }, familyId: { type: 'string' }, sourceId: { type: 'string' } })), explanation: nullable({ type: 'string', maxLength: 280, description: 'Brief reason for this test, within 280 characters so it can be shown with the card. Distinguish measured time from planned time and acknowledge uncertainty.' }) }, required: ['coffeeRef', 'slot', 'intent', 'baseline', 'change', 'servingDoseGrams', 'aidenProfile', 'experiment', 'explanation'], additionalProperties: false } };
   });
   definitions.push(
     { type: 'function', name: 'save_espresso_recipe', description: 'Save one explicit espresso recipe adjustment after reading the exact current espresso recipe or general framework. Missing equipment is valid; a concrete positive basket-appropriate dose is required. A dose on an incomplete general framework derives output from its ratio. Generic recipes do not use Breville temperature offsets, and unknown/preground grinders never receive invented settings. This is the only conversational save tool: use it only when the user explicitly asks to save, apply, or make the change. Preserve every field not requested. Provide exact saved fields in the response; do not save observations or a shot log. Use null for untouched fields.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: ['espresso'] }, doseGrams: nullable({ type: 'number' }), yieldGrams: nullable({ type: 'number' }), grinderValue: nullable({ anyOf: [{ type: 'number' }, { type: 'string' }] }), temperatureOffsetF: nullable({ type: 'integer', enum: [-4, -2, 0, 2, 4] }) }, required: ['coffeeRef', 'slot', 'doseGrams', 'yieldGrams', 'grinderValue', 'temperatureOffsetF'], additionalProperties: false } },

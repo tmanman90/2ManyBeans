@@ -15,7 +15,10 @@ import { descriptorForMicrons } from '../brewMethods.js';
 import { KALITA_SOURCES } from '../../data/manualSources/kalita.js';
 import { SWITCH_SOURCES } from '../../data/manualSources/switch.js';
 import { V60_SOURCES as MANUAL_V60_SOURCES } from '../../data/manualSources/v60.js';
+import { SD1_SOURCES } from '../../data/manualSources/sd1.js';
 import { KALITA_CONFIGURATION } from '../../data/kalitaConfiguration.js';
+import { SD1_CONFIGURATION } from '../../data/sd1Configuration.js';
+import { deviceForSourceBrewer, variantForSourceBrewer } from '../brewSlots.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../../data/v60SwitchConfiguration.js';
 import {
   V60_SWITCH_SOURCE_REGISTRY_VERSION,
@@ -37,6 +40,7 @@ const MANUAL_SOURCE_RECORDS = Object.freeze([
   ...KALITA_SOURCES,
   ...SWITCH_SOURCES,
   ...MANUAL_V60_SOURCES,
+  ...SD1_SOURCES,
 ]);
 const MANUAL_SOURCE_BY_ID = new Map(MANUAL_SOURCE_RECORDS.map((record) => [record.id, record]));
 const MANUAL_SOURCE_FAMILY_BY_ID = Object.freeze({
@@ -362,7 +366,7 @@ function sourceDoseNumber(recordOrProjection) {
 function manualSourceConfiguration(record, configuration = {}) {
   const equipment = record?.equipment || {};
   const brewer = equipment.brewer;
-  const device = configuration.device ?? configuration.brewer ?? (brewer === 'switch' ? 'v60' : brewer);
+  const device = configuration.device ?? configuration.brewer ?? deviceForSourceBrewer(brewer);
   const variant = configuration.variant ?? configuration.v60Variant
     ?? (brewer === 'switch' ? 'switch' : brewer === 'v60' ? 'classic' : null);
   const result = {
@@ -413,6 +417,10 @@ function manualSourceGrindBaseline(record) {
   if (Number.isFinite(record?.grind?.microns)) {
     return { baselineMicrons: record.grind.microns, baselineKind: 'source-microns', baselineLabel: record.title };
   }
+  // No SD1 source gives microns. The app's own estimate, never a V60 baseline.
+  if (record?.equipment?.brewer === 'sd1') {
+    return { baselineMicrons: SD1_CONFIGURATION.grindBaselineMicrons, baselineKind: 'app-estimate', baselineLabel: SD1_CONFIGURATION.grindBaselineLabel };
+  }
   const techniqueId = MANUAL_V60_GRIND_TECHNIQUE_BY_ID[record?.id];
   if (techniqueId) {
     return {
@@ -425,8 +433,19 @@ function manualSourceGrindBaseline(record) {
 }
 
 function manualSourceGrindAdjustment(record, intent) {
-  if (record?.equipment?.brewer === 'kalita') return kalitaGrindAdjustmentMicrons(intent);
-  return v60GrindAdjustmentMicrons(intent);
+  const brewer = record?.equipment?.brewer;
+  if (brewer === 'kalita') return kalitaGrindAdjustmentMicrons(intent);
+  if (brewer === 'v60' || brewer === 'switch') return v60GrindAdjustmentMicrons(intent);
+  // The SD1 has no bean-specific grind rules yet: it starts at its estimate.
+  if (brewer === 'sd1') return 0;
+  throw new RangeError(`No grind adjustment for source brewer: ${String(brewer)}`);
+}
+
+// The SD1 sources call their grind medium-fine; the app's micron bands would
+// name the same 750 microns differently. Keep the sources' words, the microns
+// and the grinder setting.
+export function withSourceGrindWords(grindSize, equipment) {
+  return grindSize && equipment?.brewer === 'sd1' ? { ...grindSize, description: SD1_CONFIGURATION.grindDescription } : grindSize;
 }
 
 function personalizedManualSourceGrind(record, intent, configuration) {
@@ -454,6 +473,7 @@ export function adaptedDoseBounds(record) {
     // or total throughput, is the conservative upper bound for this policy.
     return [V60_SWITCH_DOSE_BOUNDS.minDose, Math.min(sourceDose, V60_SWITCH_DOSE_BOUNDS.maxDose)];
   }
+  if (equipment.brewer === 'sd1') return [SD1_CONFIGURATION.minDose, SD1_CONFIGURATION.maxDose];
   return null;
 }
 
@@ -584,8 +604,8 @@ export function recipeFromManualSourceProjection(projection, { techniqueId = nul
   if (!checked.valid) throw sourceProjectionError('invalid-source-projection', `Cannot create a recipe from this source projection: ${checked.errors.join(', ')}.`, checked);
   const equipment = projection.equipment || {};
   const brewer = equipment.brewer;
-  const method = brewer === 'kalita' ? 'kalita' : 'v60';
-  const device = brewer === 'kalita' ? 'kalita' : 'v60';
+  const device = deviceForSourceBrewer(brewer);
+  const method = device;
   const size = equipment.size && equipment.size !== 'any' ? String(equipment.size) : null;
   const familyId = manualSourceFamilyId(projection.sourceSnapshot);
   const sourceDose = sourceDoseNumber(projection);
@@ -611,7 +631,7 @@ export function recipeFromManualSourceProjection(projection, { techniqueId = nul
   const recipe = {
     method,
     device,
-    variant: brewer === 'switch' ? 'switch' : brewer === 'v60' ? 'classic' : 'wave',
+    variant: variantForSourceBrewer(brewer),
     mode: projection.mode,
     isIced: projection.mode === 'iced',
     ...(method === 'v60' && size ? { v60Size: size } : {}),
@@ -681,6 +701,11 @@ function sourceStructuralDifference(record, projection) {
     }
   }
 
+  if (record?.equipment?.brewer === 'sd1') {
+    const stirred = stages.some(stage => stage?.kind === 'agitate');
+    return `${pours.length} equal pours on the clock${stirred ? '' : ', no stir or swirl'}, in a slow, semi-immersion cone.`;
+  }
+
   if (record?.equipment?.brewer === 'kalita') {
     const postBloom = pours.slice(1);
     const hasPulse = postBloom.some(stage => /\bpulse\b/.test(stageText(stage)));
@@ -702,6 +727,12 @@ function sourceStructuralDifference(record, projection) {
   }
 
   return null;
+}
+
+function sourceEquipmentName(equipment = {}) {
+  if (equipment.brewer === 'sd1') return 'Suprima SD1';
+  const name = equipment.brewer === 'switch' ? 'Switch' : equipment.brewer || 'manual';
+  return `${name} ${equipment.size || ''}`.trim();
 }
 
 function sourceOption(record, projection) {
@@ -726,7 +757,7 @@ function sourceOption(record, projection) {
     label: record.title,
     differences: [
       ...(structuralDifference ? [structuralDifference] : []),
-      `${record.author} source schedule for ${record.equipment?.brewer === 'switch' ? `Switch ${record.equipment?.size || ''}`.trim() : `${record.equipment?.brewer || 'manual'} ${record.equipment?.size || ''}`.trim()}.`,
+      `${record.author} source schedule for ${sourceEquipmentName(record.equipment)}.`,
       ...(water?.value != null ? [`${doseDescription} · ${water.value}${water.unit} native water.`] : []),
       ...(projection.clock?.origin ? [`Clock starts at ${projection.clock.origin}; source valve/event actions remain explicit.`] : ['Source clock is retained as published; no timing is invented.']),
     ],
@@ -855,7 +886,7 @@ export function generateManualSourceTechniqueOption(idOrRequest, intent = {}, co
   const grindEnvelope = personalizedManualSourceGrind(record, intent, mergedConfiguration);
   const recipe = recipeFromManualSourceProjection(projection, { techniqueId: option.familyId, techniqueLabel: option.name });
   if (grindEnvelope) {
-    recipe.grindSize = grindEnvelope.grindSize;
+    recipe.grindSize = withSourceGrindWords(grindEnvelope.grindSize, record.equipment);
     recipe.sourceLineage = { ...recipe.sourceLineage, grindAdaptation: grindEnvelope.grindAdaptation };
   }
   return {

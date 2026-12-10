@@ -1,0 +1,2275 @@
+{
+  "inputs": {
+    "aiden": {
+      "aiden": {
+        "title": "Aiden",
+        "profileType": 0,
+        "ratio": 16,
+        "bloomEnabled": true,
+        "bloomRatio": 2,
+        "bloomDuration": 30,
+        "bloomTemperature": 96,
+        "ssPulsesEnabled": true,
+        "ssPulsesNumber": 1,
+        "ssPulsesInterval": 20,
+        "ssPulseTemperatures": [
+          96
+        ],
+        "batchPulsesEnabled": true,
+        "batchPulsesNumber": 1,
+        "batchPulsesInterval": 30,
+        "batchPulseTemperatures": [
+          96
+        ],
+        "device": "aiden",
+        "method": "aiden"
+      }
+    },
+    "v60_hot": {
+      "classic": {
+        "method": "pour-over",
+        "device": "v60",
+        "mode": "hot",
+        "isIced": false,
+        "configurationKey": "v60:02:standard-paper",
+        "v60Size": "02",
+        "doseProfile": "small-12-18",
+        "coffeeGrams": 15,
+        "waterGrams": 250,
+        "ratio": "1:16.67",
+        "waterTemp": {
+          "celsius": 100,
+          "fahrenheit": 212
+        },
+        "grindSize": {
+          "setting": "5.2",
+          "microns": 659,
+          "description": "Medium",
+          "grinderSpecific": true
+        },
+        "technique": "hoffmann-small-pulses",
+        "techniqueLabel": "balanced small-dose pulses",
+        "techniqueInstruction": "balanced small-dose pulses: center start, low stream, keep water off the paper walls.",
+        "prepSteps": [
+          {
+            "action": "Rinse and preheat the V60 02 filter and server; discard rinse water.",
+            "phase": "prep"
+          },
+          {
+            "action": "Add 15g coffee, settle, and level the bed.",
+            "phase": "prep"
+          }
+        ],
+        "steps": [
+          {
+            "timeSeconds": 0,
+            "time": "0:00",
+            "waterTotal": 50,
+            "action": "Bloom with 50g from the center. Wet the entire bed, then gently swirl at 0:10 and rest until 0:45.",
+            "name": "Bloom & swirl",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 45,
+            "time": "0:45",
+            "waterTotal": 100,
+            "action": "Pour in a controlled spiral to 100g by 1:00, keeping the stream low and off the paper.",
+            "name": "Pour 1",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 60,
+            "time": "1:00",
+            "waterTotal": 100,
+            "action": "Pause until 1:10.",
+            "name": "Rest",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 70,
+            "time": "1:10",
+            "waterTotal": 150,
+            "action": "Pour in the same controlled spiral to 150g by 1:20.",
+            "name": "Pour 2",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 80,
+            "time": "1:20",
+            "waterTotal": 150,
+            "action": "Pause until 1:30.",
+            "name": "Rest",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 90,
+            "time": "1:30",
+            "waterTotal": 200,
+            "action": "Pour in the same controlled spiral to 200g by 1:40.",
+            "name": "Pour 3",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 100,
+            "time": "1:40",
+            "waterTotal": 200,
+            "action": "Pause until 1:50.",
+            "name": "Rest",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 110,
+            "time": "1:50",
+            "waterTotal": 250,
+            "action": "Pour in the same controlled spiral to 250g by 2:00.",
+            "name": "Final pour",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 120,
+            "time": "2:00",
+            "waterTotal": 250,
+            "action": "Give the brewer one gentle swirl to level the bed, then let it draw down.",
+            "name": "Swirl & draw down",
+            "phase": "brew"
+          }
+        ],
+        "postBrewSteps": [],
+        "totalBrewTimeSeconds": 180,
+        "totalBrewTime": "3:00",
+        "guideTargetSeconds": 180,
+        "guideRangeSeconds": [
+          165,
+          210
+        ],
+        "timerReady": true,
+        "phaseContractVersion": 1,
+        "candidate": true,
+        "doseTimingPolicy": "generated-dose-v60-v3",
+        "engineVersion": "v60-hot-engine-v3",
+        "rulesVersion": "v60-hot-rules-v10-shop-cards",
+        "sourceRegistryVersion": "v60-hot-sources-v7",
+        "sourceLineage": {
+          "method": "v60",
+          "mode": "hot",
+          "configurationKey": "v60:02:standard-paper",
+          "technique": "hoffmann-small-pulses",
+          "structuredSource": false,
+          "sourceIds": [
+            "hoffmann-one-cup-v1"
+          ],
+          "sourceRegistryVersion": "v60-hot-sources-v7",
+          "status": "original",
+          "adaptation": "Published method: James Hoffmann — one-cup V60.",
+          "changedFields": [],
+          "parameterSources": {
+            "ratio": "hoffmann-one-cup-v1",
+            "dose": "hoffmann-one-cup-v1",
+            "temperature": "hoffmann-one-cup-v1",
+            "grind": "hoffmann-one-cup-v1",
+            "geometry": "hoffmann-one-cup-v1",
+            "agitation": "hoffmann-one-cup-v1",
+            "water": "hoffmann-one-cup-v1",
+            "bloom": "hoffmann-one-cup-v1",
+            "cadence": "hoffmann-one-cup-v1",
+            "guide": "hoffmann-one-cup-v1"
+          }
+        },
+        "timingProfile": "v60:hot:hoffmann-small-pulses",
+        "reasonCodes": [
+          "BALANCED_SMALL_DOSE_PROFILE"
+        ],
+        "fallback": false,
+        "generationStatus": "candidate",
+        "reasoning": "This coffee suits a balanced small-dose pulse pattern for clarity, sweetness, and repeatability.",
+        "tips": "Finish when the steady stream slows to occasional drips. Save the actual drawdown; taste decides what to change next time.",
+        "title": "V60 02 recipe for this bean"
+      },
+      "switch": {
+        "method": "pour-over",
+        "device": "v60",
+        "variant": "switch",
+        "mode": "hot",
+        "isIced": false,
+        "v60Size": "03",
+        "configurationKey": "v60:03:standard-paper:switch:hot",
+        "roastPreset": "medium",
+        "process": "unspecified",
+        "engineVersion": "v60-switch-engine-v1",
+        "rulesVersion": "v60-switch-rules-v4-spiral-copy",
+        "candidate": true,
+        "doseTimingPolicy": "generated-dose-v60-switch-v1",
+        "coffeeGrams": 15,
+        "waterGrams": 225,
+        "ratio": "1:15",
+        "waterTemp": {
+          "celsius": 92,
+          "fahrenheit": 198
+        },
+        "grindSize": {
+          "setting": "7.2",
+          "microns": 836,
+          "description": "Medium-Coarse"
+        },
+        "prepSteps": [
+          {
+            "action": "Rinse and preheat the V60 03 Switch filter and server; discard rinse water. Confirm the valve lever is OPEN before you start. Heat water to 92°C — one kettle temperature runs the whole brew.",
+            "phase": "prep"
+          },
+          {
+            "action": "Add 15g coffee and level the bed.",
+            "phase": "prep"
+          }
+        ],
+        "steps": [
+          {
+            "time": "0:00",
+            "timeSeconds": 0,
+            "name": "Open pour",
+            "action": "Pour to 97g with the valve open.",
+            "waterTotal": 97,
+            "phase": "percolation"
+          },
+          {
+            "time": "0:40",
+            "timeSeconds": 40,
+            "name": "Close and pour",
+            "action": "Close the valve. Pour to 225g.",
+            "waterTotal": 225,
+            "phase": "immersion"
+          },
+          {
+            "time": "1:10",
+            "timeSeconds": 70,
+            "name": "Steep",
+            "action": "Keep the valve closed and let it steep.",
+            "waterTotal": 225,
+            "phase": "immersion",
+            "waitForPour": true
+          },
+          {
+            "time": "1:55",
+            "timeSeconds": 115,
+            "name": "Drain",
+            "action": "Open the valve and let it fully drain.",
+            "waterTotal": 225,
+            "phase": "drawdown"
+          }
+        ],
+        "postBrewSteps": [],
+        "phaseContractVersion": 1,
+        "totalBrewTime": "2:50",
+        "totalBrewTimeSeconds": 170,
+        "guideTargetSeconds": 170,
+        "timerReady": true,
+        "reasonCodes": [
+          "SWITCH_HYBRID_DEFAULT",
+          "SWITCH_SINGLE_TEMP_MEDIUM",
+          "SWITCH_VALVE_TIMING_BASELINE_LOW_CONFIDENCE",
+          "SWITCH_IMMERSION_COARSENED",
+          "DEFAULTED_V60_VARIANT"
+        ],
+        "confidence": "low",
+        "evidenceHash": null,
+        "sourceRegistryVersion": "v60-switch-hot-sources-v1",
+        "sourceIds": [
+          "kasuya-hybrid-resolved",
+          "chronicler-primary",
+          "quan-secondary",
+          "kasuya-super-hybrid-v2"
+        ],
+        "reasoning": "One steady kettle temperature runs the whole brew. The valve-close timing does the work Kasuya's temperature drop used to do — it's the real dial for strength and clarity here.",
+        "tips": "The valve-close timestamp and closed-valve steep length are the strength/clarity dial here, not the pour or the temperature. If it tastes thin, extend the steep in small (10-15s) steps before touching grind; if it tastes harsh or muddled, close the valve a little earlier before shortening the steep.",
+        "title": "V60 Switch 03 recipe"
+      },
+      "source": {
+        "method": "v60",
+        "device": "v60",
+        "variant": "classic",
+        "mode": "hot",
+        "isIced": false,
+        "v60Size": "02",
+        "configurationKey": "v60:02:V60:v60-02-paper:hot",
+        "sourceId": "kurasu-v60-classic-02-20-2018",
+        "sourceRevision": 2,
+        "coffeeGrams": 20,
+        "waterGrams": 300,
+        "ratio": "1:15",
+        "grind": {
+          "description": "Coarse (EK #11)",
+          "microns": null,
+          "native": {
+            "grinder": "EK",
+            "setting": "#11"
+          }
+        },
+        "guideRangeSeconds": [
+          210,
+          210
+        ],
+        "guideTargetSeconds": 210,
+        "totalBrewTimeSeconds": 210,
+        "prepSteps": [
+          {
+            "action": "Set the V60 02 paper filter, rinse it, and add 20g of coffee.",
+            "phase": "prep"
+          }
+        ],
+        "postBrewSteps": [],
+        "stages": [
+          {
+            "id": "first",
+            "kind": "pour",
+            "label": "Pour 50g for the first pour",
+            "trigger": {
+              "type": "elapsed",
+              "seconds": 0
+            },
+            "durationSeconds": null,
+            "water": {
+              "value": 50,
+              "unit": "g"
+            },
+            "geometry": null,
+            "agitation": null,
+            "valve": null
+          },
+          {
+            "id": "second",
+            "kind": "pour",
+            "label": "After a 45-second bloom, pour 70g; total 120g",
+            "trigger": {
+              "type": "after",
+              "event": "first:complete",
+              "seconds": 45
+            },
+            "durationSeconds": null,
+            "water": {
+              "value": 120,
+              "unit": "g"
+            },
+            "geometry": null,
+            "agitation": null,
+            "valve": null
+          },
+          {
+            "id": "third",
+            "kind": "pour",
+            "label": "After a 30-second wait, pour 60g; total 180g",
+            "trigger": {
+              "type": "after",
+              "event": "second:complete",
+              "seconds": 30
+            },
+            "durationSeconds": null,
+            "water": {
+              "value": 180,
+              "unit": "g"
+            },
+            "geometry": null,
+            "agitation": null,
+            "valve": null
+          },
+          {
+            "id": "fourth",
+            "kind": "pour",
+            "label": "After a 30-second wait, pour 60g; total 240g",
+            "trigger": {
+              "type": "after",
+              "event": "third:complete",
+              "seconds": 30
+            },
+            "durationSeconds": null,
+            "water": {
+              "value": 240,
+              "unit": "g"
+            },
+            "geometry": null,
+            "agitation": null,
+            "valve": null
+          },
+          {
+            "id": "fifth",
+            "kind": "pour",
+            "label": "After a 30-second wait, pour 60g; total 300g",
+            "trigger": {
+              "type": "after",
+              "event": "fourth:complete",
+              "seconds": 30
+            },
+            "durationSeconds": null,
+            "water": {
+              "value": 300,
+              "unit": "g"
+            },
+            "geometry": null,
+            "agitation": null,
+            "valve": null
+          },
+          {
+            "id": "remove",
+            "kind": "finish",
+            "label": "Remove the dripper at 3:30",
+            "trigger": {
+              "type": "elapsed",
+              "seconds": 210
+            },
+            "durationSeconds": null,
+            "water": null,
+            "geometry": null,
+            "agitation": null,
+            "valve": null
+          }
+        ],
+        "finish": {
+          "minSeconds": 210,
+          "maxSeconds": 210
+        },
+        "aftercare": [],
+        "applicability": {
+          "roasts": [
+            "light"
+          ],
+          "beans": [],
+          "notes": "The comparison names a light-roast coffee; no broader roast rule is claimed."
+        },
+        "sourceProjection": {
+          "projectionVersion": "ruphus-manual-source-projection-v1",
+          "sourceRecordVersion": 1,
+          "sourceId": "kurasu-v60-classic-02-20-2018",
+          "sourceRevision": 2,
+          "sourceSnapshot": {
+            "id": "kurasu-v60-classic-02-20-2018",
+            "revision": 2,
+            "title": "Kurasu classic V60 02 comparison recipe",
+            "author": "Kurasu / Misako",
+            "source": {
+              "url": "https://jp.kurasu.kyoto/blogs/kurasu-journal/hario-v60-po-gu-moderu-jian-zheng-purodakutorebiyu",
+              "publishedAt": "2018-08-28",
+              "accessedAt": "2026-09-07",
+              "verification": "primary-text",
+              "locator": "HARIO V60 粕谷モデル 検証; equipment and steps 1–6; final 3:30 removal",
+              "relatedUrls": [
+                "https://kurasu.kyoto/blogs/kurasu-journal/hario-v60-tetsu-kasuya-model-product-review-back-to-back-comparison-with-the-classic-v60"
+              ]
+            },
+            "equipment": {
+              "brewer": "v60",
+              "size": "02",
+              "model": "V60",
+              "filter": "v60-02-paper",
+              "material": null
+            },
+            "mode": "hot",
+            "coffeeGrams": 20,
+            "water": {
+              "brewGrams": 300,
+              "bypassGrams": 0,
+              "iceGrams": 0,
+              "servingIceGrams": null,
+              "yieldGrams": null,
+              "icePlacement": null
+            },
+            "temperature": null,
+            "grind": {
+              "description": "Coarse (EK #11)",
+              "microns": null,
+              "native": {
+                "grinder": "EK",
+                "setting": "#11"
+              }
+            },
+            "applicability": {
+              "roasts": [
+                "light"
+              ],
+              "beans": [],
+              "notes": "The comparison names a light-roast coffee; no broader roast rule is claimed."
+            },
+            "preparation": [
+              "Set the V60 02 paper filter, rinse it, and add 20g of coffee."
+            ],
+            "editorialChoices": [
+              {
+                "path": "clock.origin",
+                "original": null,
+                "value": "first-water",
+                "reason": "The article gives a 3:30 removal without explicitly stating when its timer starts. This guide interprets it from first water."
+              },
+              {
+                "path": "stages.1-4.trigger",
+                "original": "Sequential bloom and wait instructions without explicit clock anchors",
+                "value": "Wait from the preceding pour completion",
+                "reason": "Interpret the written pour-then-wait sequence literally; these relative anchors are editorial, not explicitly printed timestamps."
+              }
+            ],
+            "clock": {
+              "origin": "first-water"
+            },
+            "stages": [
+              {
+                "id": "first",
+                "kind": "pour",
+                "label": "Pour 50g for the first pour",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 0
+                },
+                "waterToGrams": 50,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "second",
+                "kind": "pour",
+                "label": "After a 45-second bloom, pour 70g; total 120g",
+                "trigger": {
+                  "type": "after",
+                  "event": "first:complete",
+                  "seconds": 45
+                },
+                "waterToGrams": 120,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "third",
+                "kind": "pour",
+                "label": "After a 30-second wait, pour 60g; total 180g",
+                "trigger": {
+                  "type": "after",
+                  "event": "second:complete",
+                  "seconds": 30
+                },
+                "waterToGrams": 180,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "fourth",
+                "kind": "pour",
+                "label": "After a 30-second wait, pour 60g; total 240g",
+                "trigger": {
+                  "type": "after",
+                  "event": "third:complete",
+                  "seconds": 30
+                },
+                "waterToGrams": 240,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "fifth",
+                "kind": "pour",
+                "label": "After a 30-second wait, pour 60g; total 300g",
+                "trigger": {
+                  "type": "after",
+                  "event": "fourth:complete",
+                  "seconds": 30
+                },
+                "waterToGrams": 300,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "remove",
+                "kind": "finish",
+                "label": "Remove the dripper at 3:30",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 210
+                },
+                "waterToGrams": null,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              }
+            ],
+            "finish": {
+              "minSeconds": 210,
+              "maxSeconds": 210
+            },
+            "unknowns": [
+              "The source does not prescribe kettle temperature, pour geometry, or agitation.",
+              "The source compares the classic V60 with the Kasuya model; this record retains only the exact classic V60 02 side of that comparison.",
+              "The source reports approximately 270g beverage from the classic dripper; it does not establish a separate yield target.",
+              "The source does not explicitly define its timer start or whether the bloom interval includes pouring. The guide interprets the written sequence as post-pour rests and removal at 3:30 from first water; these clock choices are editorial adaptations."
+            ],
+            "admission": {
+              "status": "ready",
+              "blockers": []
+            }
+          },
+          "sourceExecution": {
+            "id": "kurasu-v60-classic-02-20-2018",
+            "revision": 2,
+            "title": "Kurasu classic V60 02 comparison recipe",
+            "author": "Kurasu / Misako",
+            "source": {
+              "url": "https://jp.kurasu.kyoto/blogs/kurasu-journal/hario-v60-po-gu-moderu-jian-zheng-purodakutorebiyu",
+              "publishedAt": "2018-08-28",
+              "accessedAt": "2026-09-07",
+              "verification": "primary-text",
+              "locator": "HARIO V60 粕谷モデル 検証; equipment and steps 1–6; final 3:30 removal",
+              "relatedUrls": [
+                "https://kurasu.kyoto/blogs/kurasu-journal/hario-v60-tetsu-kasuya-model-product-review-back-to-back-comparison-with-the-classic-v60"
+              ]
+            },
+            "equipment": {
+              "brewer": "v60",
+              "size": "02",
+              "model": "V60",
+              "filter": "v60-02-paper",
+              "material": null
+            },
+            "mode": "hot",
+            "coffeeGrams": 20,
+            "water": {
+              "brewGrams": 300,
+              "bypassGrams": 0,
+              "iceGrams": 0,
+              "servingIceGrams": null,
+              "yieldGrams": null,
+              "icePlacement": null
+            },
+            "temperature": null,
+            "grind": {
+              "description": "Coarse (EK #11)",
+              "microns": null,
+              "native": {
+                "grinder": "EK",
+                "setting": "#11"
+              }
+            },
+            "applicability": {
+              "roasts": [
+                "light"
+              ],
+              "beans": [],
+              "notes": "The comparison names a light-roast coffee; no broader roast rule is claimed."
+            },
+            "preparation": [
+              "Set the V60 02 paper filter, rinse it, and add 20g of coffee."
+            ],
+            "editorialChoices": [
+              {
+                "path": "clock.origin",
+                "original": null,
+                "value": "first-water",
+                "reason": "The article gives a 3:30 removal without explicitly stating when its timer starts. This guide interprets it from first water."
+              },
+              {
+                "path": "stages.1-4.trigger",
+                "original": "Sequential bloom and wait instructions without explicit clock anchors",
+                "value": "Wait from the preceding pour completion",
+                "reason": "Interpret the written pour-then-wait sequence literally; these relative anchors are editorial, not explicitly printed timestamps."
+              }
+            ],
+            "clock": {
+              "origin": "first-water"
+            },
+            "stages": [
+              {
+                "id": "first",
+                "kind": "pour",
+                "label": "Pour 50g for the first pour",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 0
+                },
+                "waterToGrams": 50,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "second",
+                "kind": "pour",
+                "label": "After a 45-second bloom, pour 70g; total 120g",
+                "trigger": {
+                  "type": "after",
+                  "event": "first:complete",
+                  "seconds": 45
+                },
+                "waterToGrams": 120,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "third",
+                "kind": "pour",
+                "label": "After a 30-second wait, pour 60g; total 180g",
+                "trigger": {
+                  "type": "after",
+                  "event": "second:complete",
+                  "seconds": 30
+                },
+                "waterToGrams": 180,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "fourth",
+                "kind": "pour",
+                "label": "After a 30-second wait, pour 60g; total 240g",
+                "trigger": {
+                  "type": "after",
+                  "event": "third:complete",
+                  "seconds": 30
+                },
+                "waterToGrams": 240,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "fifth",
+                "kind": "pour",
+                "label": "After a 30-second wait, pour 60g; total 300g",
+                "trigger": {
+                  "type": "after",
+                  "event": "fourth:complete",
+                  "seconds": 30
+                },
+                "waterToGrams": 300,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "remove",
+                "kind": "finish",
+                "label": "Remove the dripper at 3:30",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 210
+                },
+                "waterToGrams": null,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              }
+            ],
+            "finish": {
+              "minSeconds": 210,
+              "maxSeconds": 210
+            },
+            "unknowns": [
+              "The source does not prescribe kettle temperature, pour geometry, or agitation.",
+              "The source compares the classic V60 with the Kasuya model; this record retains only the exact classic V60 02 side of that comparison.",
+              "The source reports approximately 270g beverage from the classic dripper; it does not establish a separate yield target.",
+              "The source does not explicitly define its timer start or whether the bloom interval includes pouring. The guide interprets the written sequence as post-pour rests and removal at 3:30 from first water; these clock choices are editorial adaptations."
+            ],
+            "admission": {
+              "status": "ready",
+              "blockers": []
+            }
+          },
+          "sourceConfiguration": {
+            "device": "v60",
+            "variant": "classic",
+            "size": "02",
+            "model": "V60",
+            "filter": "v60-02-paper",
+            "material": null,
+            "mode": "hot"
+          },
+          "configurationKey": "v60:02:V60:v60-02-paper:hot",
+          "equipment": {
+            "brewer": "v60",
+            "size": "02",
+            "model": "V60",
+            "filter": "v60-02-paper",
+            "material": null
+          },
+          "mode": "hot",
+          "coffeeGrams": 20,
+          "water": {
+            "value": 300,
+            "unit": "g"
+          },
+          "temperature": null,
+          "grind": {
+            "description": "Coarse (EK #11)",
+            "microns": null,
+            "native": {
+              "grinder": "EK",
+              "setting": "#11"
+            }
+          },
+          "clock": {
+            "origin": "first-water"
+          },
+          "stages": [
+            {
+              "id": "first",
+              "kind": "pour",
+              "label": "Pour 50g for the first pour",
+              "trigger": {
+                "type": "elapsed",
+                "seconds": 0
+              },
+              "durationSeconds": null,
+              "water": {
+                "value": 50,
+                "unit": "g"
+              },
+              "geometry": null,
+              "agitation": null,
+              "valve": null
+            },
+            {
+              "id": "second",
+              "kind": "pour",
+              "label": "After a 45-second bloom, pour 70g; total 120g",
+              "trigger": {
+                "type": "after",
+                "event": "first:complete",
+                "seconds": 45
+              },
+              "durationSeconds": null,
+              "water": {
+                "value": 120,
+                "unit": "g"
+              },
+              "geometry": null,
+              "agitation": null,
+              "valve": null
+            },
+            {
+              "id": "third",
+              "kind": "pour",
+              "label": "After a 30-second wait, pour 60g; total 180g",
+              "trigger": {
+                "type": "after",
+                "event": "second:complete",
+                "seconds": 30
+              },
+              "durationSeconds": null,
+              "water": {
+                "value": 180,
+                "unit": "g"
+              },
+              "geometry": null,
+              "agitation": null,
+              "valve": null
+            },
+            {
+              "id": "fourth",
+              "kind": "pour",
+              "label": "After a 30-second wait, pour 60g; total 240g",
+              "trigger": {
+                "type": "after",
+                "event": "third:complete",
+                "seconds": 30
+              },
+              "durationSeconds": null,
+              "water": {
+                "value": 240,
+                "unit": "g"
+              },
+              "geometry": null,
+              "agitation": null,
+              "valve": null
+            },
+            {
+              "id": "fifth",
+              "kind": "pour",
+              "label": "After a 30-second wait, pour 60g; total 300g",
+              "trigger": {
+                "type": "after",
+                "event": "fourth:complete",
+                "seconds": 30
+              },
+              "durationSeconds": null,
+              "water": {
+                "value": 300,
+                "unit": "g"
+              },
+              "geometry": null,
+              "agitation": null,
+              "valve": null
+            },
+            {
+              "id": "remove",
+              "kind": "finish",
+              "label": "Remove the dripper at 3:30",
+              "trigger": {
+                "type": "elapsed",
+                "seconds": 210
+              },
+              "durationSeconds": null,
+              "water": null,
+              "geometry": null,
+              "agitation": null,
+              "valve": null
+            }
+          ],
+          "preparation": [
+            "Set the V60 02 paper filter, rinse it, and add 20g of coffee."
+          ],
+          "aftercare": [],
+          "finish": {
+            "minSeconds": 210,
+            "maxSeconds": 210
+          },
+          "applicability": {
+            "roasts": [
+              "light"
+            ],
+            "beans": [],
+            "notes": "The comparison names a light-roast coffee; no broader roast rule is claimed."
+          },
+          "readiness": {
+            "sourceValid": true,
+            "admitted": true,
+            "guided": true,
+            "timerReady": true,
+            "blockers": [],
+            "structuralErrors": [],
+            "admissionBlockers": [],
+            "timingBlockers": [],
+            "compatible": true
+          },
+          "timerReady": true,
+          "adaptation": {
+            "version": 1,
+            "status": "adapted",
+            "sourceDose": 20,
+            "sourceDoseSelection": null,
+            "requestedDose": 20,
+            "factor": 1,
+            "changes": [
+              {
+                "path": "clock.origin",
+                "original": null,
+                "value": "first-water",
+                "reason": "The article gives a 3:30 removal without explicitly stating when its timer starts. This guide interprets it from first water."
+              },
+              {
+                "path": "stages.1-4.trigger",
+                "original": "Sequential bloom and wait instructions without explicit clock anchors",
+                "value": "Wait from the preceding pour completion",
+                "reason": "Interpret the written pour-then-wait sequence literally; these relative anchors are editorial, not explicitly printed timestamps."
+              }
+            ],
+            "notes": [],
+            "disclosure": null,
+            "timing": "source"
+          },
+          "sourceLineage": {
+            "sourceId": "kurasu-v60-classic-02-20-2018",
+            "sourceRevision": 2,
+            "title": "Kurasu classic V60 02 comparison recipe",
+            "author": "Kurasu / Misako",
+            "url": "https://jp.kurasu.kyoto/blogs/kurasu-journal/hario-v60-po-gu-moderu-jian-zheng-purodakutorebiyu"
+          }
+        },
+        "sourceNativeWaterUnit": "g",
+        "sourceFormatVersion": "ruphus-manual-source-projection-v1",
+        "sourceLineage": {
+          "sourceIds": [
+            "kurasu-v60-classic-02-20-2018"
+          ],
+          "sourceId": "kurasu-v60-classic-02-20-2018",
+          "sourceRevision": 2,
+          "sourceRegistryVersion": "ruphus-manual-source-options-v1",
+          "familyId": "kurasu-v60-classic-02-20-2018",
+          "technique": "kurasu-v60-classic-02-20-2018",
+          "status": "adapted",
+          "adaptation": null,
+          "changedFields": [
+            "clock.origin",
+            "stages.1-4.trigger"
+          ],
+          "title": "Kurasu classic V60 02 comparison recipe",
+          "author": "Kurasu / Misako",
+          "canonicalUrls": [
+            "https://jp.kurasu.kyoto/blogs/kurasu-journal/hario-v60-po-gu-moderu-jian-zheng-purodakutorebiyu"
+          ]
+        },
+        "technique": "kurasu-v60-classic-02-20-2018",
+        "techniqueLabel": "Kurasu classic V60 02 comparison recipe",
+        "timerReady": true,
+        "candidate": true,
+        "title": "Kurasu classic V60 02 comparison recipe"
+      }
+    },
+    "v60_iced": {
+      "classic": {
+        "method": "pour-over",
+        "device": "v60",
+        "mode": "iced",
+        "isIced": true,
+        "configurationKey": "v60:02:standard-paper:direct-server",
+        "v60Size": "02",
+        "doseProfile": "single-cup-12-20",
+        "coffeeGrams": 15,
+        "waterGrams": 150,
+        "hotWaterGrams": 150,
+        "initialBrewIceGrams": 75,
+        "iceGrams": 75,
+        "icePlacement": "server",
+        "finalBeverageWaterTargetGrams": 225,
+        "hotExtractionRatio": "1:10",
+        "finalBeverageRatio": "1:15",
+        "servingIceExcluded": true,
+        "measuredMeltedIceGrams": null,
+        "actualFinalBeverageMassGrams": null,
+        "actualFinalTemperatureC": null,
+        "ratio": "1:15",
+        "waterTemp": {
+          "celsius": 96,
+          "fahrenheit": 205
+        },
+        "grindSize": {
+          "setting": "5.6",
+          "microns": 688,
+          "description": "Medium",
+          "grinderSpecific": true
+        },
+        "technique": "pulse-67-33-flash",
+        "techniqueLabel": "pulse-driven 67/33 flash brew",
+        "techniqueInstruction": "pulse-driven 67/33 flash brew: brew hot directly over ice for rapid cooling; serving ice is separate.",
+        "prepSteps": [
+          {
+            "action": "Rinse and preheat the V60 02 filter and server; discard rinse water.",
+            "phase": "prep"
+          },
+          {
+            "action": "Add 75g brew ice to the server. This is recipe water, not a measured melt guarantee.",
+            "phase": "prep"
+          },
+          {
+            "action": "Add 15g coffee and level the bed.",
+            "phase": "prep"
+          }
+        ],
+        "steps": [
+          {
+            "timeSeconds": 0,
+            "time": "0:00",
+            "waterTotal": 45,
+            "action": "Bloom with 45g from the center; wet the bed evenly and do not swirl.",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 40,
+            "time": "0:40",
+            "waterTotal": 75,
+            "action": "Pulse in a restrained center-to-small-spiral pattern to 75g; keep off paper.",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 100,
+            "time": "1:40",
+            "waterTotal": 150,
+            "action": "Finish with a low pulse in small circles from the center to 150g; keep the stream on the bed and away from paper. After drawdown give the gentle carafe swirl from the source.",
+            "phase": "brew"
+          }
+        ],
+        "postBrewSteps": [
+          {
+            "action": "After drawdown, give the gentle carafe swirl from the source.",
+            "phase": "post-brew",
+            "untimed": true
+          }
+        ],
+        "totalBrewTimeSeconds": 170,
+        "totalBrewTime": "2:50",
+        "guideTargetSeconds": 170,
+        "guideRangeSeconds": [
+          150,
+          190
+        ],
+        "timerReady": true,
+        "phaseContractVersion": 1,
+        "candidate": true,
+        "doseTimingPolicy": "generated-dose-v60-iced-v2",
+        "engineVersion": "v60-iced-engine-v2",
+        "rulesVersion": "v60-iced-rules-v3-spiral-copy",
+        "sourceRegistryVersion": "v60-iced-sources-v1",
+        "sourceLineage": {
+          "method": "v60",
+          "mode": "iced",
+          "configurationKey": "v60:02:standard-paper:direct-server",
+          "technique": "pulse-67-33-flash",
+          "structuredSource": false,
+          "sourceIds": [
+            "partners-flash-6733-v1"
+          ],
+          "sourceRegistryVersion": "v60-iced-sources-v1",
+          "status": "scaled",
+          "adaptation": "Independent iced profile based on Partners Coffee; hot candidate is not used.",
+          "changedFields": [
+            "doseGrams",
+            "hotWaterGrams",
+            "initialBrewIceGrams",
+            "cadence",
+            "guideSeconds"
+          ],
+          "parameterSources": {
+            "family": "partners-flash-6733-v1",
+            "configuration": "partners-flash-6733-v1",
+            "dose": "user-configuration",
+            "hotWater": "v60-iced-dose-scaling-v1",
+            "brewIce": "v60-iced-dose-scaling-v1",
+            "ratio": "partners-flash-6733-v1",
+            "temperature": "partners-flash-6733-v1",
+            "grind": "v60-iced-grind-baseline-v1",
+            "geometry": "partners-flash-6733-v1",
+            "agitation": "partners-flash-6733-v1",
+            "guide": "v60-iced-dose-scaling-v1"
+          }
+        },
+        "timingProfile": "v60:iced:pulse-67-33-flash",
+        "reasonCodes": [
+          "SINGLE_CUP_PULSE_6733_BUDGET"
+        ],
+        "fallback": false,
+        "generationStatus": "candidate",
+        "reasoning": "This iced profile uses the pulse-67-33 extraction budget for a single cup 12 20 dose.",
+        "tips": "Guide finish 2:50 ends at drawdown. Chilling happens after Finish Brew and is not timing memory.",
+        "title": "Iced V60 02 bean-specific recipe"
+      }
+    },
+    "kalita_hot": {
+      "wave": {
+        "method": "pour-over",
+        "device": "kalita",
+        "mode": "hot",
+        "kalitaSize": "155",
+        "configurationKey": "kalita:155:wave-paper:hot",
+        "doseProfile": "155-small",
+        "engineVersion": "kalita-engine-v2",
+        "rulesVersion": "kalita-rules-v5-pour-geometry",
+        "candidate": true,
+        "doseTimingPolicy": "generated-dose-v1",
+        "coffeeGrams": 15,
+        "waterGrams": 240,
+        "ratio": "1:16",
+        "waterTemp": {
+          "celsius": 96,
+          "fahrenheit": 205
+        },
+        "grindSize": {
+          "setting": "5.6",
+          "microns": 688,
+          "description": "Medium"
+        },
+        "technique": "low-agitation-no-swirl",
+        "drawdownTarget": "2:20-3:05",
+        "prepSteps": [
+          {
+            "action": "Rinse and preheat the Wave 155/185 filter and server; discard rinse water.",
+            "phase": "prep"
+          },
+          {
+            "action": "Add 15g coffee and level the bed.",
+            "phase": "prep"
+          }
+        ],
+        "steps": [
+          {
+            "time": "0:00",
+            "timeSeconds": 0,
+            "action": "Bloom with 45g in the first 10-15 seconds, pouring in a spiral from the center out to the edge of the bed so every ground is wet; keep the stream off the paper. No swirl needed; let it rest.",
+            "waterTotal": 45,
+            "phase": "brew"
+          },
+          {
+            "time": "0:40",
+            "timeSeconds": 40,
+            "action": "Pour in slow, small circles from the center outward to 108g total; keep the stream low and about 1 cm off the paper walls.",
+            "waterTotal": 108
+          },
+          {
+            "time": "1:15",
+            "timeSeconds": 75,
+            "action": "Finish at 240g total with the same slow, small circles; no swirl needed, let it draw down.",
+            "waterTotal": 240
+          }
+        ],
+        "postBrewSteps": [],
+        "phaseContractVersion": 1,
+        "techniqueInstruction": "Wet the whole bed for the bloom, then pour in slow, small circles from the center outward, staying about 1 cm off the paper walls. Keep the stream low. No finishing swirl.",
+        "totalBrewTime": "2:45",
+        "totalBrewTimeSeconds": 165,
+        "guideTargetSeconds": 165,
+        "timerReady": true,
+        "reasonCodes": [
+          "CONSERVATIVE_UNKNOWN_TECHNIQUE",
+          "WAVE_155_SMALL_BED_PROFILE"
+        ],
+        "confidence": "low",
+        "evidenceHash": null,
+        "reasoning": "For this bean, the Wave 155 recipe uses a low agitation no swirl profile based on the coffee's extraction characteristics. Adjust one lever at a time from drawdown and taste.",
+        "tips": "Aim for 2:20 to 3:05. If it stalls, go coarser before reducing agitation; if it races and tastes thin, make one bounded finer or hotter adjustment.",
+        "title": "Kalita Wave 155 recipe"
+      },
+      "source": {
+        "method": "kalita",
+        "device": "kalita",
+        "variant": "wave",
+        "mode": "hot",
+        "isIced": false,
+        "kalitaSize": "155",
+        "configurationKey": "kalita:155:Wave:wave-155:hot",
+        "sourceId": "kurasu-wave-155-2023",
+        "sourceRevision": 1,
+        "coffeeGrams": 15,
+        "waterGrams": 214.29,
+        "ratio": "1:14.29",
+        "temperature": {
+          "value": 92,
+          "unit": "C"
+        },
+        "grind": {
+          "description": "Coarse",
+          "microns": null,
+          "native": null
+        },
+        "guideRangeSeconds": [
+          125,
+          135
+        ],
+        "prepSteps": [
+          {
+            "action": "Support filter pleats while rinsing, first centrally and then around the waves.",
+            "phase": "prep"
+          }
+        ],
+        "postBrewSteps": [],
+        "stages": [
+          {
+            "id": "bloom",
+            "kind": "pour",
+            "label": "Pour to 32.14g",
+            "trigger": {
+              "type": "elapsed",
+              "seconds": 0
+            },
+            "durationSeconds": null,
+            "water": {
+              "value": 32.14,
+              "unit": "g"
+            },
+            "geometry": null,
+            "agitation": null,
+            "valve": null
+          },
+          {
+            "id": "second",
+            "kind": "pour",
+            "label": "Pour aggressively across the bed to 64.29g",
+            "trigger": {
+              "type": "elapsed",
+              "seconds": 40
+            },
+            "durationSeconds": null,
+            "water": {
+              "value": 64.29,
+              "unit": "g"
+            },
+            "geometry": "Across the coffee bed",
+            "agitation": "Aggressive pouring",
+            "valve": null
+          },
+          {
+            "id": "last",
+            "kind": "pour",
+            "label": "Pour to 214.29g in a thin stationary center stream; match drainage and remain below the second-pour coffee line",
+            "trigger": {
+              "type": "elapsed",
+              "seconds": 70
+            },
+            "durationSeconds": null,
+            "water": {
+              "value": 214.29,
+              "unit": "g"
+            },
+            "geometry": "Stationary center stream",
+            "agitation": null,
+            "valve": null
+          }
+        ],
+        "finish": {
+          "minSeconds": 125,
+          "maxSeconds": 135
+        },
+        "aftercare": [],
+        "applicability": {
+          "roasts": [
+            "light"
+          ],
+          "beans": [
+            "Guatemala Mauricio Rosales"
+          ],
+          "notes": "Featured coffee; no process-wide recommendation."
+        },
+        "sourceProjection": {
+          "projectionVersion": "ruphus-manual-source-projection-v1",
+          "sourceRecordVersion": 1,
+          "sourceId": "kurasu-wave-155-2023",
+          "sourceRevision": 1,
+          "sourceSnapshot": {
+            "id": "kurasu-wave-155-2023",
+            "revision": 1,
+            "title": "Kurasu Wave 155",
+            "author": "Kurasu",
+            "source": {
+              "url": "https://kurasu.kyoto/blogs/kurasu-journal/how-to-brew-with-kalita-wave-2023",
+              "publishedAt": "2023-03-13",
+              "accessedAt": "2026-09-07",
+              "verification": "primary-text",
+              "locator": "What you need; Recipe; Step by step; Tips 1–5"
+            },
+            "equipment": {
+              "brewer": "kalita",
+              "size": "155",
+              "model": "Wave",
+              "filter": "wave-155",
+              "material": null
+            },
+            "mode": "hot",
+            "coffeeGrams": 14,
+            "water": {
+              "brewGrams": 200,
+              "bypassGrams": 0,
+              "iceGrams": 0,
+              "servingIceGrams": null,
+              "yieldGrams": null,
+              "icePlacement": null
+            },
+            "temperature": {
+              "value": 92,
+              "unit": "C"
+            },
+            "grind": {
+              "description": "Coarse",
+              "microns": null,
+              "native": null
+            },
+            "applicability": {
+              "roasts": [
+                "light"
+              ],
+              "beans": [
+                "Guatemala Mauricio Rosales"
+              ],
+              "notes": "Featured coffee; no process-wide recommendation."
+            },
+            "clock": {
+              "origin": "first-water"
+            },
+            "preparation": [
+              "Support filter pleats while rinsing, first centrally and then around the waves."
+            ],
+            "stages": [
+              {
+                "id": "bloom",
+                "kind": "pour",
+                "label": "Pour to 30g",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 0
+                },
+                "waterToGrams": 30,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "second",
+                "kind": "pour",
+                "label": "Pour aggressively across the bed to 60g",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 40
+                },
+                "waterToGrams": 60,
+                "geometry": "Across the coffee bed",
+                "agitation": "Aggressive pouring",
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "last",
+                "kind": "pour",
+                "label": "Pour to 200g in a thin stationary center stream; match drainage and remain below the second-pour coffee line",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 70
+                },
+                "waterToGrams": 200,
+                "geometry": "Stationary center stream",
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              }
+            ],
+            "finish": {
+              "minSeconds": 125,
+              "maxSeconds": 135
+            },
+            "unknowns": [
+              "Written bloom geometry and pour durations are unspecified; video geometry has not been verified.",
+              "Doubling is mentioned, but resulting brewer size and timing are unspecified."
+            ],
+            "admission": {
+              "status": "ready",
+              "blockers": []
+            }
+          },
+          "sourceExecution": {
+            "id": "kurasu-wave-155-2023",
+            "revision": 1,
+            "title": "Kurasu Wave 155",
+            "author": "Kurasu",
+            "source": {
+              "url": "https://kurasu.kyoto/blogs/kurasu-journal/how-to-brew-with-kalita-wave-2023",
+              "publishedAt": "2023-03-13",
+              "accessedAt": "2026-09-07",
+              "verification": "primary-text",
+              "locator": "What you need; Recipe; Step by step; Tips 1–5"
+            },
+            "equipment": {
+              "brewer": "kalita",
+              "size": "155",
+              "model": "Wave",
+              "filter": "wave-155",
+              "material": null
+            },
+            "mode": "hot",
+            "coffeeGrams": 15,
+            "water": {
+              "brewGrams": 214.29,
+              "bypassGrams": 0,
+              "iceGrams": 0,
+              "servingIceGrams": null,
+              "yieldGrams": null,
+              "icePlacement": null
+            },
+            "temperature": {
+              "value": 92,
+              "unit": "C"
+            },
+            "grind": {
+              "description": "Coarse",
+              "microns": null,
+              "native": null
+            },
+            "applicability": {
+              "roasts": [
+                "light"
+              ],
+              "beans": [
+                "Guatemala Mauricio Rosales"
+              ],
+              "notes": "Featured coffee; no process-wide recommendation."
+            },
+            "clock": {
+              "origin": "first-water"
+            },
+            "preparation": [
+              "Support filter pleats while rinsing, first centrally and then around the waves."
+            ],
+            "stages": [
+              {
+                "id": "bloom",
+                "kind": "pour",
+                "label": "Pour to 32.14g",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 0
+                },
+                "waterToGrams": 32.14,
+                "geometry": null,
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "second",
+                "kind": "pour",
+                "label": "Pour aggressively across the bed to 64.29g",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 40
+                },
+                "waterToGrams": 64.29,
+                "geometry": "Across the coffee bed",
+                "agitation": "Aggressive pouring",
+                "valve": null,
+                "durationSeconds": null
+              },
+              {
+                "id": "last",
+                "kind": "pour",
+                "label": "Pour to 214.29g in a thin stationary center stream; match drainage and remain below the second-pour coffee line",
+                "trigger": {
+                  "type": "elapsed",
+                  "seconds": 70
+                },
+                "waterToGrams": 214.29,
+                "geometry": "Stationary center stream",
+                "agitation": null,
+                "valve": null,
+                "durationSeconds": null
+              }
+            ],
+            "finish": {
+              "minSeconds": 125,
+              "maxSeconds": 135
+            },
+            "unknowns": [
+              "Written bloom geometry and pour durations are unspecified; video geometry has not been verified.",
+              "Doubling is mentioned, but resulting brewer size and timing are unspecified."
+            ],
+            "admission": {
+              "status": "ready",
+              "blockers": []
+            }
+          },
+          "sourceConfiguration": {
+            "device": "kalita",
+            "variant": null,
+            "size": "155",
+            "model": "Wave",
+            "filter": "wave-155",
+            "material": null,
+            "mode": "hot"
+          },
+          "configurationKey": "kalita:155:Wave:wave-155:hot",
+          "equipment": {
+            "brewer": "kalita",
+            "size": "155",
+            "model": "Wave",
+            "filter": "wave-155",
+            "material": null
+          },
+          "mode": "hot",
+          "coffeeGrams": 15,
+          "water": {
+            "value": 214.29,
+            "unit": "g"
+          },
+          "temperature": {
+            "value": 92,
+            "unit": "C"
+          },
+          "grind": {
+            "description": "Coarse",
+            "microns": null,
+            "native": null
+          },
+          "clock": {
+            "origin": "first-water"
+          },
+          "stages": [
+            {
+              "id": "bloom",
+              "kind": "pour",
+              "label": "Pour to 32.14g",
+              "trigger": {
+                "type": "elapsed",
+                "seconds": 0
+              },
+              "durationSeconds": null,
+              "water": {
+                "value": 32.14,
+                "unit": "g"
+              },
+              "geometry": null,
+              "agitation": null,
+              "valve": null
+            },
+            {
+              "id": "second",
+              "kind": "pour",
+              "label": "Pour aggressively across the bed to 64.29g",
+              "trigger": {
+                "type": "elapsed",
+                "seconds": 40
+              },
+              "durationSeconds": null,
+              "water": {
+                "value": 64.29,
+                "unit": "g"
+              },
+              "geometry": "Across the coffee bed",
+              "agitation": "Aggressive pouring",
+              "valve": null
+            },
+            {
+              "id": "last",
+              "kind": "pour",
+              "label": "Pour to 214.29g in a thin stationary center stream; match drainage and remain below the second-pour coffee line",
+              "trigger": {
+                "type": "elapsed",
+                "seconds": 70
+              },
+              "durationSeconds": null,
+              "water": {
+                "value": 214.29,
+                "unit": "g"
+              },
+              "geometry": "Stationary center stream",
+              "agitation": null,
+              "valve": null
+            }
+          ],
+          "preparation": [
+            "Support filter pleats while rinsing, first centrally and then around the waves."
+          ],
+          "aftercare": [],
+          "finish": {
+            "minSeconds": 125,
+            "maxSeconds": 135
+          },
+          "applicability": {
+            "roasts": [
+              "light"
+            ],
+            "beans": [
+              "Guatemala Mauricio Rosales"
+            ],
+            "notes": "Featured coffee; no process-wide recommendation."
+          },
+          "readiness": {
+            "sourceValid": true,
+            "admitted": true,
+            "guided": true,
+            "timerReady": true,
+            "blockers": [],
+            "structuralErrors": [],
+            "admissionBlockers": [],
+            "timingBlockers": [],
+            "compatible": true
+          },
+          "timerReady": true,
+          "adaptation": {
+            "version": 1,
+            "status": "scaled",
+            "sourceDose": 14,
+            "sourceDoseSelection": null,
+            "requestedDose": 15,
+            "factor": 1.0714285714285714,
+            "changes": [
+              {
+                "path": "coffeeGrams",
+                "original": 14,
+                "value": 15,
+                "reason": "Explicit caller-selected dose adaptation."
+              },
+              {
+                "path": "water.brewGrams",
+                "original": 200,
+                "value": 214.29,
+                "reason": "Scale the source quantity with the explicit dose adaptation; preserve native units."
+              },
+              {
+                "path": "stages.0.waterToGrams",
+                "original": 30,
+                "value": 32.14,
+                "reason": "Scale the source stage quantity; do not convert its unit."
+              },
+              {
+                "path": "stages.0.label",
+                "original": "Pour to 30g",
+                "value": "Pour to 32.14g",
+                "reason": "Keep executable source-stage copy aligned with the explicitly scaled typed quantity; preserve original wording in sourceSnapshot."
+              },
+              {
+                "path": "stages.1.waterToGrams",
+                "original": 60,
+                "value": 64.29,
+                "reason": "Scale the source stage quantity; do not convert its unit."
+              },
+              {
+                "path": "stages.1.label",
+                "original": "Pour aggressively across the bed to 60g",
+                "value": "Pour aggressively across the bed to 64.29g",
+                "reason": "Keep executable source-stage copy aligned with the explicitly scaled typed quantity; preserve original wording in sourceSnapshot."
+              },
+              {
+                "path": "stages.2.waterToGrams",
+                "original": 200,
+                "value": 214.29,
+                "reason": "Scale the source stage quantity; do not convert its unit."
+              },
+              {
+                "path": "stages.2.label",
+                "original": "Pour to 200g in a thin stationary center stream; match drainage and remain below the second-pour coffee line",
+                "value": "Pour to 214.29g in a thin stationary center stream; match drainage and remain below the second-pour coffee line",
+                "reason": "Keep executable source-stage copy aligned with the explicitly scaled typed quantity; preserve original wording in sourceSnapshot."
+              }
+            ],
+            "notes": [
+              "Scaled from 14g to 15g. Source timing requires explicit validation at this dose.",
+              "The app keeps the source checkpoint/event anchors unchanged at 15g; this is an app guide, not an author-timed validation."
+            ],
+            "disclosure": "Water amounts and step wording are adjusted for this coffee dose while preserving the source units and checkpoint/event anchors. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.",
+            "timing": "app-source-checkpoints",
+            "timingPolicy": "ruphus-manual-source-checkpoint-v2"
+          },
+          "sourceLineage": {
+            "sourceId": "kurasu-wave-155-2023",
+            "sourceRevision": 1,
+            "title": "Kurasu Wave 155",
+            "author": "Kurasu",
+            "url": "https://kurasu.kyoto/blogs/kurasu-journal/how-to-brew-with-kalita-wave-2023"
+          }
+        },
+        "sourceNativeWaterUnit": "g",
+        "sourceFormatVersion": "ruphus-manual-source-projection-v1",
+        "sourceLineage": {
+          "sourceIds": [
+            "kurasu-wave-155-2023"
+          ],
+          "sourceId": "kurasu-wave-155-2023",
+          "sourceRevision": 1,
+          "sourceRegistryVersion": "ruphus-manual-source-options-v1",
+          "familyId": "kalita-155-wetting-center-v1",
+          "technique": "kalita-155-wetting-center-v1",
+          "status": "scaled",
+          "adaptation": "Water amounts and step wording are adjusted for this coffee dose while preserving the source units and checkpoint/event anchors. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.",
+          "changedFields": [
+            "coffeeGrams",
+            "water.brewGrams",
+            "stages.0.waterToGrams",
+            "stages.0.label",
+            "stages.1.waterToGrams",
+            "stages.1.label",
+            "stages.2.waterToGrams",
+            "stages.2.label"
+          ],
+          "title": "Kurasu Wave 155",
+          "author": "Kurasu",
+          "canonicalUrls": [
+            "https://kurasu.kyoto/blogs/kurasu-journal/how-to-brew-with-kalita-wave-2023"
+          ]
+        },
+        "technique": "kalita-155-wetting-center-v1",
+        "techniqueLabel": "Kurasu Wave 155",
+        "timerReady": true,
+        "candidate": true,
+        "title": "Kurasu Wave 155"
+      }
+    },
+    "kalita_iced": {
+      "wave": {
+        "method": "pour-over",
+        "device": "kalita",
+        "mode": "iced",
+        "isIced": true,
+        "kalitaSize": "185",
+        "configurationKey": "kalita:185:wave-paper:iced",
+        "doseProfile": "wave-185-15-30",
+        "coffeeGrams": 20,
+        "waterGrams": 160,
+        "hotWaterGrams": 160,
+        "recipeIceGrams": 160,
+        "iceGrams": 160,
+        "initialBrewIceGrams": 160,
+        "postBrewIceGrams": null,
+        "finalBeverageWaterTargetGrams": null,
+        "hotExtractionRatio": "1:8",
+        "finalBeverageRatio": null,
+        "ratio": null,
+        "requiresCompleteMelt": false,
+        "servingIceExcluded": true,
+        "measuredMeltedIceGrams": null,
+        "icePlacement": "server before brewing",
+        "iceTiming": "prep",
+        "waterTemp": {
+          "celsius": 94,
+          "fahrenheit": 201
+        },
+        "grindSize": {
+          "setting": "5.6",
+          "microns": 688,
+          "description": "Medium",
+          "micronDescription": "Medium",
+          "grinderSpecific": true
+        },
+        "technique": "wave-185-controlled-circles-direct",
+        "techniqueLabel": "controlled circles over ice",
+        "chillingMethod": "brew-over-ice",
+        "recommendedChillingMethod": "brew-over-ice",
+        "chillingMethodOverrideApplied": false,
+        "techniqueInstruction": "controlled circles over ice: brew directly over recipe ice, gently swirl to chill, then serve over fresh ice.",
+        "prepSteps": [
+          {
+            "action": "Rinse and preheat the Wave 185 filter and server; discard rinse water.",
+            "phase": "prep"
+          },
+          {
+            "action": "Add 160g recipe ice to the server before brewing. Serving ice is separate.",
+            "phase": "prep"
+          },
+          {
+            "action": "Add 20g coffee and level the bed.",
+            "phase": "prep"
+          }
+        ],
+        "steps": [
+          {
+            "timeSeconds": 0,
+            "waterTotal": 60,
+            "action": "Bloom from the center to 60g, wetting the bed evenly; do not add a separate swirl.",
+            "time": "0:00",
+            "phase": "brew"
+          },
+          {
+            "timeSeconds": 30,
+            "waterTotal": 160,
+            "action": "Pour continuously in small controlled circles to 160g total; keep the stream on the coffee bed and do not stir or swirl.",
+            "time": "0:30",
+            "phase": "brew"
+          }
+        ],
+        "postBrewSteps": [
+          {
+            "action": "After Finish Brew, gently swirl the server to chill the coffee, then pour over fresh serving ice. Complete melt is not assumed.",
+            "phase": "post-brew",
+            "untimed": true
+          }
+        ],
+        "totalBrewTimeSeconds": 105,
+        "totalBrewTime": "1:45",
+        "guideTargetSeconds": 105,
+        "guideRangeSeconds": [
+          90,
+          120
+        ],
+        "timerReady": true,
+        "phaseContractVersion": 1,
+        "engineVersion": "kalita-iced-engine-v2",
+        "rulesVersion": "kalita-iced-rules-v2",
+        "sourceRegistryVersion": "kalita-iced-sources-v2",
+        "candidate": true,
+        "doseTimingPolicy": "generated-dose-kalita-iced-v1",
+        "timingProfile": "kalita:iced:185:wave-185-controlled-circles-direct",
+        "sourceLineage": {
+          "method": "kalita",
+          "mode": "iced",
+          "configurationKey": "kalita:185:wave-paper:iced",
+          "technique": "wave-185-controlled-circles-direct",
+          "sourceIds": [
+            "espresso-parts-wave-185-direct-v1"
+          ],
+          "canonicalUrls": [
+            "https://www.espressoparts.com/blogs/news/kalita-wave-iced-coffee-tutorial"
+          ],
+          "sourceRegistryVersion": "kalita-iced-sources-v2",
+          "status": "adapted",
+          "changedFields": [
+            "temperature",
+            "grind"
+          ],
+          "parameterSources": {
+            "size": "user-configuration",
+            "dose": "espresso-parts-wave-185-direct-v1",
+            "hotWater": "espresso-parts-wave-185-direct-v1",
+            "recipeIce": "espresso-parts-wave-185-direct-v1",
+            "cadence": "espresso-parts-wave-185-direct-v1",
+            "guide": "espresso-parts-wave-185-direct-v1",
+            "temperature": "kalita-iced-temperature-range-v1",
+            "grind": "kalita-iced-grind-translation-v1",
+            "geometry": "espresso-parts-wave-185-direct-v1",
+            "agitation": "espresso-parts-wave-185-direct-v1",
+            "technique": "kalita-iced-chilling-selection-v1"
+          },
+          "adaptation": "Source-backed Espresso Parts profile with only versioned configuration changes."
+        },
+        "personalizationApplied": false,
+        "reasonCodes": [
+          "WAVE_185_STANDARD_SOURCE_ENVELOPE"
+        ],
+        "fallback": false,
+        "generationStatus": "candidate",
+        "reasoning": "Source-backed starting point for Wave 185 at 20g. Size and dose select the published recipe family.",
+        "tips": "Guide finish 1:45 is a drawdown reference. Finish when dripping ends; the timer stays in overtime until you press Finish Brew.",
+        "title": "Iced Kalita Wave 185 recipe",
+        "icedModeLabel": "Iced Flash Brew",
+        "icedEntryLabel": "Flash brew this coffee"
+      }
+    },
+    "espresso": {
+      "espresso": {
+        "schemaVersion": 1,
+        "engine": "espresso-baseline-2026-10-12",
+        "method": "espresso",
+        "device": "espresso",
+        "mode": "hot",
+        "slotKey": "espresso",
+        "coffeeId": "golden-bean",
+        "setup": {
+          "machine": "breville-barista-express",
+          "basket": "stock-double-single-wall",
+          "grinder": "integrated",
+          "grinderModel": null,
+          "grinderCustomName": null
+        },
+        "setupKey": "f89c3ede4e2f6745",
+        "setupDescription": "Breville Barista Express · Stock double · single-wall · Barista Express built-in grinder",
+        "recipeKind": "machine_preset",
+        "doseBasis": "app_baseline",
+        "doseGrams": 18,
+        "yieldGrams": 36,
+        "ratio": 2,
+        "timeRangeSeconds": [
+          25,
+          30
+        ],
+        "timeBasis": "machine_start_to_stop",
+        "grindGuidance": "Start near the Barista Express grinder default and adjust by taste after a measured shot.",
+        "grinderSetting": {
+          "grinder": "integrated",
+          "model": null,
+          "value": null,
+          "unit": "machine_setting",
+          "source": "unreported"
+        },
+        "temperature": {
+          "mode": "machine_default",
+          "offsetF": 0,
+          "supportedOffsetsF": [
+            -4,
+            -2,
+            0,
+            2,
+            4
+          ],
+          "unit": "F",
+          "source": "breville-manual"
+        },
+        "preparation": [
+          "Warm the machine and prepare your basket.",
+          "Distribute the grounds evenly and tamp level.",
+          "Weigh the espresso as it brews; stop near your target and taste."
+        ],
+        "roastLevel": "medium",
+        "source": "app_baseline",
+        "provenance": {
+          "kind": "app_baseline",
+          "label": "App baseline"
+        },
+        "userAdjustedFields": [],
+        "generatedAt": "2026-12-10T11:48:14.076Z",
+        "fingerprint": "0bf24067bde34424"
+      }
+    }
+  },
+  "expected": {
+    "aiden": {
+      "aiden": {
+        "recipeSourceHash": "8a27cbf70dd3be85",
+        "unslottedHash": "67320ce3fe27cac9",
+        "absentHash": "8b26a268b52da65c",
+        "canonicalRecipeSnapshot": "9e151263b512e02601ee9338be6f95b43ed4ef7c0c7a305f5663a2c3c697f654",
+        "emptyBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "8a27cbf70dd3be85",
+            "bean": "f2a2609e5e82b77616e2c8f969c4f98880d64cda0b4e41555c1c91cf2880d753"
+          },
+          "undo": {
+            "bean": "57c10b75a59c1eaf3db528bc9ce1fa809b6f9e7eea3c7286d8acf02e80c5131a"
+          }
+        },
+        "populatedBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "8a27cbf70dd3be85",
+            "bean": "a5fe917a95926baa7f7c3736e23c254b2cdf2f32faf5c791895a00163cc3b206"
+          },
+          "undo": {
+            "bean": "f4629a2b3f8538346d61ddc20bfdfef9e3213c74427b4eaa1af33bfbf8821902"
+          }
+        }
+      }
+    },
+    "v60_hot": {
+      "classic": {
+        "recipeSourceHash": "c4dee2abca5de689",
+        "unslottedHash": "a2c7401c659e559f",
+        "absentHash": "5a7114a1c54da606",
+        "canonicalRecipeSnapshot": "c7fd60b0c1cd7e83daccc506770635021f46a979448386666d9a48e3c7c78aa6",
+        "emptyBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "c4dee2abca5de689",
+            "bean": "cd9662fad562536c234d6a95545eb1375fca475868972b1976381f3fdb872fd2"
+          },
+          "setDose": {
+            "bean": "c1171c0f8f53124d2d62e3fdbfed53476cfdc5de8af051d549a4928273b6232b"
+          },
+          "undo": {
+            "bean": "57c10b75a59c1eaf3db528bc9ce1fa809b6f9e7eea3c7286d8acf02e80c5131a"
+          }
+        },
+        "populatedBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "c4dee2abca5de689",
+            "bean": "5310fb3b8a6981f06fe424c5cd1712a35124661718e6dffa681f6aa913aaf801"
+          },
+          "setDose": {
+            "bean": "b6a0225c269df0ce40a2dfbb3e228a67a84f5e1512af9ade6baa0a50e314f658"
+          },
+          "undo": {
+            "bean": "6942300e70c24a1109eb667ce57c14746d71c47c7192424edb7aa279d40dc12d"
+          }
+        }
+      },
+      "switch": {
+        "recipeSourceHash": "81f18a7f2b4bbf8f",
+        "unslottedHash": "86102168ff982c0d",
+        "absentHash": "5a7114a1c54da606",
+        "canonicalRecipeSnapshot": "5f7bbe78ecfcadd9e02523d72ff43f3ecaa5c72ca5ac21d4a954c5c7a1530bfd",
+        "emptyBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "81f18a7f2b4bbf8f",
+            "bean": "015290dc60d57559122d66fc47093cbf699154f3f7c920ad5e1a91316ca3133c"
+          },
+          "setDose": {
+            "bean": "048a996717a725a11c2584117c1ae527393eba73095f456bf0e4bd67ef5d8a86"
+          },
+          "undo": {
+            "bean": "57c10b75a59c1eaf3db528bc9ce1fa809b6f9e7eea3c7286d8acf02e80c5131a"
+          }
+        },
+        "populatedBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "81f18a7f2b4bbf8f",
+            "bean": "725f3437448df67dae47fd697024eacded85181726887551f7b29fb338b7f17c"
+          },
+          "setDose": {
+            "bean": "c0adfca7d4c82a47ad37a399f5d1b974e9feeb6d43a96b0fe45b6b6846f5f251"
+          },
+          "undo": {
+            "bean": "6942300e70c24a1109eb667ce57c14746d71c47c7192424edb7aa279d40dc12d"
+          }
+        }
+      },
+      "source": {
+        "recipeSourceHash": "8536bb50bcddba0b",
+        "unslottedHash": "8536bb50bcddba0b",
+        "absentHash": "5a7114a1c54da606",
+        "canonicalRecipeSnapshot": "7a16fdc9fd8ec5d302091f97348e7b0d40b6b6e90aa53f558ba59ffc97b88371",
+        "emptyBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "8536bb50bcddba0b",
+            "bean": "96f5a5725ffc6038223f07fb7e1c550f70df14eb2233c232042a59089a7f3d36"
+          },
+          "setDose": {
+            "bean": "a7246f2650432cebdaa487b45e8aaf13ec62f0bd71fbefde4d624c7fec319759"
+          },
+          "undo": {
+            "bean": "57c10b75a59c1eaf3db528bc9ce1fa809b6f9e7eea3c7286d8acf02e80c5131a"
+          }
+        },
+        "populatedBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "8536bb50bcddba0b",
+            "bean": "ffc5660eef9e880d4b105b0f29e0112c94bf4746f999fc8f6c33df80a6e0308c"
+          },
+          "setDose": {
+            "bean": "4fbc76381f9d08063020846f637e622ca10d50f89d0e5382df108edbabde86da"
+          },
+          "undo": {
+            "bean": "6942300e70c24a1109eb667ce57c14746d71c47c7192424edb7aa279d40dc12d"
+          }
+        }
+      }
+    },
+    "v60_iced": {
+      "classic": {
+        "recipeSourceHash": "fded79d77a420090",
+        "unslottedHash": "064ebfa2782ece3c",
+        "absentHash": "ba16d1f1d15b2a3f",
+        "canonicalRecipeSnapshot": "0c37d21db6bacb4f31e834640c96c705bd7b5ba70b9f9e28cc4612e46a81c46f",
+        "emptyBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "fded79d77a420090",
+            "bean": "3ed75e6e864477dbc50fd9bad9e67fa02b26e155c8c306d06d665392f1a6fd5a"
+          },
+          "setDose": {
+            "bean": "081d2ba818f2f1c3cc7814c759dc86dba45dacabe97a120175a5ae52967a97a2"
+          },
+          "undo": {
+            "bean": "57c10b75a59c1eaf3db528bc9ce1fa809b6f9e7eea3c7286d8acf02e80c5131a"
+          }
+        },
+        "populatedBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "fded79d77a420090",
+            "bean": "a06a4bf4cf111c2d7e83a03cd0f83b3c4fa89a13bd1891c733a09e3cabc6e40c"
+          },
+          "setDose": {
+            "bean": "681b0c3fbb50e2d6b531e438a1eb4cadb89b925c84229f107cdcbd84076b0cae"
+          },
+          "undo": {
+            "bean": "ad21be7d52c45426f71c2b2769ed427c8bc2ba21e98d192774e615087a98d456"
+          }
+        }
+      }
+    },
+    "kalita_hot": {
+      "wave": {
+        "recipeSourceHash": "658a73b5894c6080",
+        "unslottedHash": "0804d8dc4a7d1126",
+        "absentHash": "b323d6d529251cde",
+        "canonicalRecipeSnapshot": "6a93ad3b6c7a3128287ac91ae1f33183f6923d0e67bd2a789257ff05e12bfaf6",
+        "emptyBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "658a73b5894c6080",
+            "bean": "4da98f24575554a0f952935ab49e76090df8ced92de0c52773b9a1936efa3b7d"
+          },
+          "setDose": {
+            "bean": "09de234b0266104381bea87c3ecac162801ed4b99ed9f04fc4911d263df76c3c"
+          },
+          "undo": {
+            "bean": "57c10b75a59c1eaf3db528bc9ce1fa809b6f9e7eea3c7286d8acf02e80c5131a"
+          }
+        },
+        "populatedBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "658a73b5894c6080",
+            "bean": "01efe2f93d5d65f5d9926d33adecef262591ed9d3179dcd72df1193a6295d2aa"
+          },
+          "setDose": {
+            "bean": "263d7ba6d96518ad7cf759d6400f746c31e9ec327be9fdc5a7e324fc218817b1"
+          },
+          "undo": {
+            "bean": "0c13fd4df5a20c5bdfd2ec95b37c88677858c9def5f49cd34603fbdbd0dab5b1"
+          }
+        }
+      },
+      "source": {
+        "recipeSourceHash": "1a520c6b236ca7e5",
+        "unslottedHash": "1a520c6b236ca7e5",
+        "absentHash": "b323d6d529251cde",
+        "canonicalRecipeSnapshot": "3698c9475b0e1d738390ac49e2afca420108ce3879e69f62fa52b3fbff256d3a",
+        "emptyBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "1a520c6b236ca7e5",
+            "bean": "0fef066520d4a1f764bd65358c6504fb7e3f0461829f3d085835a9865c704e5b"
+          },
+          "setDose": {
+            "bean": "a39c00d23e1cd4cb39b95d9ed0503200f76881417416215c8f7e388d98b45ebc"
+          },
+          "undo": {
+            "bean": "57c10b75a59c1eaf3db528bc9ce1fa809b6f9e7eea3c7286d8acf02e80c5131a"
+          }
+        },
+        "populatedBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "1a520c6b236ca7e5",
+            "bean": "56b7d6b2ebb6c4fe020eac966b0253014783b12074d45d53dad34ec9410e0e01"
+          },
+          "setDose": {
+            "bean": "4b42a99d8f710efa646bf2350e0e5aecb2f43d78ea16a503e28c8c84b14ee54b"
+          },
+          "undo": {
+            "bean": "0c13fd4df5a20c5bdfd2ec95b37c88677858c9def5f49cd34603fbdbd0dab5b1"
+          }
+        }
+      }
+    },
+    "kalita_iced": {
+      "wave": {
+        "recipeSourceHash": "71673b9734055b58",
+        "unslottedHash": "bcbc14a6845e613a",
+        "absentHash": "b98abafd04f47f28",
+        "canonicalRecipeSnapshot": "da079687b6fafb45a4d99ddb09542e07b44c52f49d70848024b05a0ff4d50a13",
+        "emptyBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "71673b9734055b58",
+            "bean": "f20b24d5256f1756b5c194278a7f8ab5ce567d624629e355de59fe2b46f436c8"
+          },
+          "setDose": {
+            "bean": "8e6f1d52d525123fe328a423495899a2c1d05d34601984be907d70e678f13522"
+          },
+          "undo": {
+            "bean": "57c10b75a59c1eaf3db528bc9ce1fa809b6f9e7eea3c7286d8acf02e80c5131a"
+          }
+        },
+        "populatedBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "71673b9734055b58",
+            "bean": "13884ecbca21ec5d379fec14ed4f60dcd9925b1312e2f7ad19b52c79c79e968e"
+          },
+          "setDose": {
+            "bean": "8b105b27532598b3dac578b472e3a63653e3670c982b9541780cf55518aad6a8"
+          },
+          "undo": {
+            "bean": "c82285297cba8f74085389edf2f868a1432c4d9c2b575931713efbf7f44e4a97"
+          }
+        }
+      }
+    },
+    "espresso": {
+      "espresso": {
+        "recipeSourceHash": "eed21fd840af34d0",
+        "unslottedHash": "eed21fd840af34d0",
+        "absentHash": "4921259d9e3de9e9",
+        "canonicalRecipeSnapshot": "fb1a257392faa9c553952636c2e4d050432284c351680e5d203a8b08110a1179",
+        "emptyBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "eed21fd840af34d0",
+            "bean": "67315ba8642700bb84e429504f1eb7f8c492dcfa8c1b586cd411d0255a73e2a5"
+          },
+          "undo": {
+            "bean": "57c10b75a59c1eaf3db528bc9ce1fa809b6f9e7eea3c7286d8acf02e80c5131a"
+          }
+        },
+        "populatedBean": {
+          "replace": {
+            "revisionId": "revision_golden-replace",
+            "snapshotHash": "eed21fd840af34d0",
+            "bean": "819b432a424ffebd3994934fb5204ddb70bbc39d993bff6d51d434196b2c0288"
+          },
+          "undo": {
+            "bean": "21834a097b6bfdc570bdeb61b54e3f997518e9f7a2e8fd621efcf265456dd27c"
+          }
+        }
+      }
+    }
+  }
+}

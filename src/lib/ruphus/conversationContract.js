@@ -1,5 +1,6 @@
 // Browser/server-neutral contract graders.  These functions are deliberately
 // pure: the runner, tests, and (later) the runtime post-check share them.
+import { HAND_BREW_SLOT_KEYS, SLOT_KEYS } from '../brewSlots.js';
 
 const textOf = (value) => typeof value === 'string' ? value : String(value ?? '');
 const words = (value) => textOf(value).trim().split(/\s+/).filter(Boolean);
@@ -45,7 +46,7 @@ export const C6A_MACHINE_TOKENS = Object.freeze([
   'read_attempts', 'propose_recipe_change', 'coffeeId', 'coffeeGrams',
   'waterGrams', 'waterTemp', 'grindSize', 'slotKey', 'revisionId',
   'sourceHash', 'recipeHash', 'as an AI', 'language model',
-  'v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced',
+  ...HAND_BREW_SLOT_KEYS,
 ]);
 export const HARD_MACHINE_TOKENS = C6A_MACHINE_TOKENS;
 
@@ -375,7 +376,7 @@ export function classifyFailures(value = []) {
 // importing product/runtime modules.
 export const LAUNCH_SURFACES = Object.freeze(['direct', 'bean_card', 'recipe_kalita_v60', 'recipe_aiden', 'recipe_espresso', 'tasting_card', 'tasting_wizard']);
 export const LAUNCH_ITEM_KINDS = Object.freeze(['recipe', 'brew', 'tasting']);
-export const RECIPE_SLOTS = Object.freeze(['aiden', 'v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced', 'espresso']);
+export const RECIPE_SLOTS = SLOT_KEYS;
 
 export function validateLaunchContext(value) {
   const errors = [];

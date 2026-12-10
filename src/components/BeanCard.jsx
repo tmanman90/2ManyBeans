@@ -5,7 +5,7 @@ import { C, fonts, type, shadows, radius, cardBase, motion as motionTokens } fro
 import { m, cardPress } from '../lib/motion';
 import { getPeakStatus, daysOpen, today, daysBetween, formatDate, lifePct } from '../lib/peakStatus';
 import { EditBeanModal } from './EditBeanModal';
-import { getBrewMethod, isManualBrewMethod } from '../lib/brewMethods';
+import { getBrewMethod, isManualBrewMethod, latestHandBrewRecipe } from '../lib/brewMethods';
 import { usePreferences } from '../hooks/useUserProfile';
 import { summarizeSourceInsights } from '../lib/sourceInsights';
 
@@ -40,6 +40,7 @@ export const BeanCard = ({ bean, actions, compact = false, updateBean, deleteBea
   const [imgLoaded, setImgLoaded] = useState(false);
   const [freezing, setFreezing] = useState(false);
   const ps = getPeakStatus(bean);
+  const lastHandBrew = latestHandBrewRecipe(bean);
   const life = lifePct(bean);
   const dOpen = daysOpen(bean.openDate);
 
@@ -378,8 +379,8 @@ export const BeanCard = ({ bean, actions, compact = false, updateBean, deleteBea
                 {sourceSummary && <span><strong style={{ color: C.text }}>Source Insight:</strong> {sourceSummary}</span>}
                 {bean.bagNotes && bean.bagNotes !== '(not logged)' && <span><strong style={{ color: C.text }}>Full Notes:</strong> {bean.bagNotes}</span>}
                 {grindText && <span><strong style={{ color: C.text }}>Grind:</strong> {grindText}</span>}
-                {bean.handBrewRecipe && isManualBrewMethod(preferences.brewMethod) && (
-                  <span><strong style={{ color: C.text }}>Last Brew:</strong> {bean.handBrewRecipe.method || 'Pour-over'}, {bean.handBrewRecipe.coffeeGrams}g / {bean.handBrewRecipe.waterGrams}g</span>
+                {lastHandBrew && isManualBrewMethod(preferences.brewMethod) && (
+                  <span><strong style={{ color: C.text }}>Last Brew:</strong> {lastHandBrew.device === 'sd1' ? 'Suprima SD1' : lastHandBrew.method || 'Pour-over'}, {lastHandBrew.coffeeGrams}g / {lastHandBrew.waterGrams}g</span>
                 )}
               </div>
             </div>

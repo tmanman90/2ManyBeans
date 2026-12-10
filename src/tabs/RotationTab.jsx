@@ -41,6 +41,7 @@ import { espressoHasUnsavedEdits } from '../lib/espressoUi';
 import { espressoRecipeFingerprint } from '../lib/espressoRecipes';
 import { executeRecipeCommand } from '../lib/recipeCommands';
 import { espressoTastingContext } from '../lib/brewContext';
+import { slotForRecipe } from '../lib/brewSlots';
 
 // Secondary Liquid-Glass pill (iOS 26 material): bright rim + specular top sheen +
 // a floating drop shadow that lifts it off the card, with a faint semantic tint.
@@ -665,7 +666,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
         revisionId={handBrew.attemptContext?.revisionId || null}
         provenanceSource={handBrew.attemptContext?.source || null}
         autoStartAttempt={handBrew.autoStartAttempt}
-        recipeProvenance={handBrew.handBrewBean?.recipeProvenance?.[`${handBrew.handBrewRecipe?.device === 'kalita' ? 'kalita' : 'v60'}_${handBrew.handBrewRecipe?.mode === 'iced' ? 'iced' : 'hot'}`] || null}
+        recipeProvenance={handBrew.handBrewBean?.recipeProvenance?.[slotForRecipe(handBrew.handBrewRecipe)] || null}
         onOpenRuphus={agentV3Enabled ? onOpenRuphus : undefined}
         onStartTasting={onStartTastingSession}
         userCoffeeGrams={handBrew.userCoffeeGrams}

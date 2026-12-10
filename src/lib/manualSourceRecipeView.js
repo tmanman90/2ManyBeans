@@ -161,4 +161,13 @@ export function manualSourceRecipeView(recipe, { dose = null } = {}) {
   };
 }
 
+// The brewer a source recipe runs on, in words ("V60 Switch 03", "Suprima SD1").
+export function sourceBrewerLabel(projection) {
+  const configuration = projection?.sourceConfiguration || projection?.equipment || {};
+  const brewer = configuration.device === 'v60' && configuration.variant === 'switch' ? 'V60 Switch'
+    : configuration.device === 'sd1' ? 'Suprima SD1'
+      : configuration.device || configuration.brewer || 'Source brewer';
+  return `${brewer}${configuration.size ? ` ${configuration.size}` : ''}`;
+}
+
 export default manualSourceRecipeView;

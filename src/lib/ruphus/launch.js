@@ -1,4 +1,6 @@
-const RECORDED_SLOTS = new Set(['aiden', 'v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced', 'espresso']);
+import { HAND_BREW_SLOT_KEYS, SLOT_KEYS, slotDevice, slotForDevice } from '../brewSlots.js';
+
+const RECORDED_SLOTS = new Set(SLOT_KEYS);
 
 export function resolveTastingLaunchMethod(tasting = {}) {
   const recordedSlot = [tasting.cupContext?.method, tasting.agentProvenance?.slotKey, tasting.provenance?.slotKey, tasting.brewAttempt?.slotKey, tasting.slotKey]
@@ -8,8 +10,8 @@ export function resolveTastingLaunchMethod(tasting = {}) {
   const method = String(tasting.method || tasting.brewMethod || tasting.attemptMethod || '').trim().toLowerCase();
   const mode = String(tasting.mode || tasting.brewMode || tasting.attemptMode || '').trim().toLowerCase();
   if (method === 'aiden') return 'aiden';
-  if ((method === 'v60' || method === 'kalita') && (mode === 'hot' || mode === 'iced')) return `${method}_${mode}`;
-  return null;
+  if (!HAND_BREW_SLOT_KEYS.some((key) => slotDevice(key) === method) || (mode !== 'hot' && mode !== 'iced')) return null;
+  try { return slotForDevice(method, mode); } catch { return null; }
 }
 
 export function buildRecipeLaunchContext({ coffeeRef, surface, slot, ref } = {}) {
