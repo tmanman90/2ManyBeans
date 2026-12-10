@@ -36,10 +36,17 @@ for (const recipe of [oneCup, large, rao, heart, heartScaled, adapted, kasuya]) 
 }
 // Pour path is its own lever: every hot V60 pour names circles or a spiral,
 // except Heart's published slow center pour (2026-11-27, after Tal saw
-// Mameya spiral every pour and found the app's pours center-only; 2026-11-29,
-// Leaves too, after the app called its circling pours center-only).
+// Mameya spiral every pour and found the app's pours center-only) and the
+// last pour of Leaves' card, which its card puts "in a centralised position".
 const pathRecipes = [rao, adapted];
-for (const technique of ['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'mameya-three-pour', 'leaves-two-kettle']) {
+for (const dose of [12, 15, 20, 30]) {
+  const leaves = generateV60RecipeForTechnique('leaves-v60-card', {}, { dose });
+  const pours = leaves.steps.filter((step) => /^Pour\b/.test(step.action));
+  assert.equal(pours.length, 3);
+  pours.slice(0, 2).forEach((step) => assert.match(step.action, /spiral/, step.action));
+  assert.match(pours[2].action, /holding the stream in the center/);
+}
+for (const technique of ['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'mameya-three-pour']) {
   for (const dose of [12, 15, 20, 30]) pathRecipes.push(generateV60RecipeForTechnique(technique, {}, { dose }));
 }
 for (const recipe of pathRecipes) {

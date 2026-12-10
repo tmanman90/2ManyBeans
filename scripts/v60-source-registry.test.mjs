@@ -3,32 +3,38 @@ import { readFileSync } from 'node:fs';
 import { V60_SOURCES, V60_TECHNIQUES, validateV60Registry, V60_SOURCE_REGISTRY_VERSION } from '../src/data/v60SourceRegistry.js';
 const result = validateV60Registry();
 assert.equal(result.valid, true, result.errors.join(', '));
-assert.equal(V60_SOURCE_REGISTRY_VERSION, 'v60-hot-sources-v4');
+assert.equal(V60_SOURCE_REGISTRY_VERSION, 'v60-hot-sources-v5');
 assert.ok(Object.keys(V60_TECHNIQUES).length >= 6);
 assert.ok(V60_SOURCES.every((source) => source.evidenceType === 'primary' || (source.evidenceType === 'observed' && source.observedAt)));
 const mameya = V60_SOURCES.find((source) => source.id === 'mameya-three-pour-observed-v1');
 assert.equal(mameya.evidenceType, 'observed');
-// Staff timing (pours on a 30 s clock) wins over the ~35 s gaps seen on video,
-// where the barista was pouring other guests' brewers in between.
-assert.deepEqual(mameya.pourTargets, [{ seconds: 0, grams: 60 }, { seconds: 30, grams: 120 }, { seconds: 60, grams: 180 }]);
+// Both Mameya recipe cards say "60ml x3 / 35sec" and both videos show pours
+// 35 s apart; the staff's spoken "every 30 seconds" was rounded.
+assert.deepEqual(mameya.pourTargets, [{ seconds: 0, grams: 60 }, { seconds: 35, grams: 120 }, { seconds: 70, grams: 180 }]);
+assert.equal(mameya.intervalSeconds, 35);
+assert.match(mameya.grind, /medium to medium-fine/);
 assert.deepEqual(mameya.staffTotals.map((point) => [point.doseGrams, point.waterGrams, point.totalSeconds]), [[12, 180, 90], [20, 300, 95]]);
 assert.equal(mameya.doseGrams * mameya.ratio, 180);
 assert.equal(mameya.temperatureC, 90);
 assert.equal(mameya.fixedTemperature, true);
 assert.equal(mameya.assumedFields, undefined, 'no Mameya value is an app guess any more');
 assert.match(readFileSync(new URL('../docs/data/mameya-v60-observation-2026-11-27.md', import.meta.url), 'utf8'), /lifts the dripper off/);
-const leaves = V60_SOURCES.find((source) => source.id === 'leaves-two-kettle-v1');
+const leaves = V60_SOURCES.find((source) => source.id === 'leaves-v60-card-v1');
 assert.equal(leaves.evidenceType, 'primary');
-// Leaves' routine as shown in Acaia's video: 35g + 65g at 95C, 80g at 78C.
-assert.deepEqual(leaves.pourTargets, [{ seconds: 0, grams: 35 }, { seconds: 25, grams: 100 }, { seconds: 45, grams: 180 }]);
+// Leaves' own V60 card: 13g to 200g at 92C; 30g, to 130g at 0:30, to 200g
+// at 0:45 in the center, at 7.5 / 15 / 10 g/s; brew done in 1:30-2:00.
+assert.deepEqual(leaves.pourTargets, [{ seconds: 0, grams: 30, gramsPerSecond: 7.5 }, { seconds: 30, grams: 130, gramsPerSecond: 15 }, { seconds: 45, grams: 200, gramsPerSecond: 10 }]);
 assert.equal(leaves.doseGrams, 13);
-assert.equal(Math.round(leaves.doseGrams * leaves.ratio), 180);
-assert.equal(leaves.temperatureC, 95);
-assert.equal(leaves.secondKettleC, 78);
+assert.equal(Math.round(leaves.doseGrams * leaves.ratio), 200);
+assert.equal(leaves.temperatureC, 92);
 assert.equal(leaves.fixedTemperature, true);
-assert.equal(leaves.brewerAdapted, true, 'Leaves brews on the Origami Pinn, not a V60');
-assert.match(leaves.geometry, /small circles/);
-assert.match(readFileSync(new URL('../docs/data/leaves-pour-over-observation-2026-11-28.md', import.meta.url), 'utf8'), /That was wrong/);
+assert.equal(leaves.secondKettleC, undefined, 'the home card uses one kettle');
+assert.deepEqual(leaves.guideRangeSeconds, [90, 120]);
+assert.equal(leaves.earlyPull, true);
+assert.equal(leaves.brewerAdapted, true, 'the card is written for the V60 01');
+assert.match(leaves.geometry, /spiral.*center/);
+assert.equal(V60_SOURCES.some((source) => source.id === 'leaves-two-kettle-v1'), false, 'the competition routine is retired');
+assert.match(readFileSync(new URL('../docs/data/leaves-pour-over-observation-2026-11-28.md', import.meta.url), 'utf8'), /V60 card/);
 assert.deepEqual(V60_SOURCES.find((source) => source.id === 'hoffmann-large-batch-v1').pourTargets, [{ seconds: 45, grams: 300 }, { seconds: 75, grams: 500 }]);
 assert.equal(V60_SOURCES.find((source) => source.id === 'hoffmann-large-batch-v1').guideSeconds, 210);
 assert.equal(V60_SOURCES.find((source) => source.id === 'hoffmann-one-cup-v1').guideSeconds, 180);

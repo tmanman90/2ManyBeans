@@ -4,12 +4,13 @@ import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
 import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 
-// Koffee Mameya V60 (2026-11-27): 12g/180g, three equal pours on the staff's
-// 30 s clock (0:00/0:30/1:00), small circles, no agitation, dripper lifted off
-// by 1:30 before drawdown ends.
+// Koffee Mameya V60 (2026-11-27): 12g/180g, three equal pours 35 s apart
+// (0:00/0:35/1:10), as both recipe cards ("60ml x3 / 35sec") and both
+// counter videos show; small circles, no agitation, dripper lifted off by 1:30
+// before drawdown ends.
 const exact = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 12, grinder: 'fellow-ode-gen2' });
 assert.equal(validateV60Candidate(exact).valid, true, validateV60Candidate(exact).errors.join(', '));
-assert.deepEqual(exact.steps.map((step) => step.timeSeconds), [0, 30, 60, 85]);
+assert.deepEqual(exact.steps.map((step) => step.timeSeconds), [0, 35, 70, 85]);
 assert.deepEqual(exact.steps.map((step) => step.waterTotal), [60, 120, 180, 180]);
 assert.equal(exact.ratio, '1:15');
 assert.equal(exact.guideTargetSeconds, 90, 'the brew ends at the 1:30 pull, not at drawdown');
@@ -25,8 +26,10 @@ assert.match(exact.steps[1].action, /small circles the whole way.*about one per 
 assert.match(exact.steps[2].action, /small circles for the first half \(one spiral out and back\).*hold the spout still in the center/i);
 assert.ok(exact.steps.every((step) => !/\b(?:gently swirl|give .* swirl|stir once)\b/i.test(step.action)), 'no agitation steps');
 assert.doesNotMatch(exact.tips, /occasional drips/i, 'early-pull tips must not say to wait for drawdown');
-assert.equal(exact.grindSize.microns, 836);
-assert.equal(exact.grindSize.setting, '7.2');
+// The cards say medium to medium-fine; the app starts at 800 microns.
+assert.equal(exact.grindSize.microns, 806);
+assert.equal(exact.grindSize.setting, '7');
+assert.match(exact.tips, /Swirl the server before you pour/);
 assert.ok(buildTimerSteps(exact).length === 4);
 
 // 90C is the house temperature and is part of the method: a bean's usual
@@ -42,11 +45,11 @@ assert.match(exact.sourceLineage.adaptation, /^Observed method: Koffee Mameya/);
 // Staff numbers for 20g: 100g pours, done in 95 seconds.
 const twenty = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 20 });
 assert.deepEqual(twenty.steps.map((step) => step.waterTotal), [100, 200, 300, 300]);
-assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 30, 60, 90]);
+assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 35, 70, 90]);
 assert.equal(twenty.guideTargetSeconds, 95);
 assert.match(twenty.steps.at(-1).action, /by 1:35/);
 
-// Every dose keeps the 30 s clock, a slow pour with a real pause, and the early pull.
+// Every dose keeps the 35 s clock, a slow pour with a real pause, and the early pull.
 for (const dose of [15, 20, 30]) {
   const recipe = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose });
   assert.equal(validateV60Candidate(recipe).valid, true, `${dose}g: ${validateV60Candidate(recipe).errors.join(', ')}`);
@@ -55,11 +58,12 @@ for (const dose of [15, 20, 30]) {
   assert.ok(recipe.sourceLineage.changedFields.includes('cadence'));
   const [first, second, third, pull] = recipe.steps;
   assert.equal(third.waterTotal, recipe.waterGrams);
-  assert.equal(second.timeSeconds, 30);
-  assert.equal(third.timeSeconds, 60);
+  assert.equal(second.timeSeconds, 35);
+  assert.equal(third.timeSeconds, 70);
+  assert.ok(recipe.guideTargetSeconds - third.timeSeconds - Number(third.action.match(/over about (\d+) seconds/)[1]) >= 8, `${dose}g: the dripper comes off at least 8 s after the last pour ends`);
   const pourSeconds = Number(first.action.match(/over about (\d+) seconds/)[1]);
   assert.ok(second.timeSeconds - pourSeconds >= 5, `${dose}g leaves a pause between pours`);
-  assert.ok(recipe.guideTargetSeconds >= 90 && recipe.guideTargetSeconds <= 102, `${dose}g total stays near the staff's 90-95 s`);
+  assert.ok(recipe.guideTargetSeconds >= 90 && recipe.guideTargetSeconds <= 105, `${dose}g total stays near the staff's 90-95 s`);
   assert.equal(pull.waterTotal, recipe.waterGrams);
   assert.equal(recipe.guideTargetSeconds, pull.timeSeconds + 5);
   assert.ok(buildTimerSteps(recipe).length === 4);
@@ -128,5 +132,6 @@ const option = getV60TechniqueOption('mameya-three-pour');
 assert.equal(option.name, 'Koffee Mameya Three-Pour');
 assert.equal(option.attribution.evidenceType, 'observed');
 assert.ok(option.differences.some((line) => /not a published recipe/.test(line)));
+assert.ok(option.differences.some((line) => /35 seconds apart \(0:00, 0:35, 1:10\)/.test(line)));
 
 console.log('v60 Mameya technique passed');

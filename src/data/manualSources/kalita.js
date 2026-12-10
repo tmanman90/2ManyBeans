@@ -68,6 +68,39 @@ export const KALITA_SOURCES = [
     admission: { status: 'ready', blockers: [] },
   },
   {
+    // GLITCH COFFEE & ROASTERS (Tokyo): the printed BREW GUIDE card packed with
+    // their beans, photographed by Tal on 2026-12-09. The card is written for
+    // an Origami Dripper S with a Kalita Wave 155 filter. An earlier version on
+    // Glitch's Instagram (reprinted by Tokyo Cafe Gallery) had 86-90C, pours
+    // ending at 0:45 and 1:25, and a 190g yield.
+    id: 'glitch-origami-wave-155-2026', revision: 1, title: 'Glitch Coffee Origami × Kalita Wave 155', author: 'GLITCH COFFEE & ROASTERS',
+    source: {
+      url: 'https://glitchcoffee.com/', publishedAt: null, accessedAt: '2026-12-09', verification: 'primary-text',
+      locator: 'Printed BREW GUIDE card packed with the beans: What you need; Brew guide 0:00 to 2:30 (photographed 2026-12-09)',
+      relatedUrls: ['https://tokyocafegallery.com/glitch-%E3%83%AC%E3%82%B7%E3%83%94/'],
+    },
+    equipment: { brewer: 'kalita', size: '155', model: 'Wave', filter: 'wave-155', material: null },
+    mode: 'hot', coffeeGrams: 15,
+    water: { brewGrams: 240, bypassGrams: 0, iceGrams: 0, servingIceGrams: null, yieldGrams: { min: 185, max: 190 }, icePlacement: null },
+    temperature: { value: { min: 86, max: 92 }, unit: 'C' },
+    grind: { description: null, microns: null, native: null },
+    applicability: { roasts: ['light'], beans: [], notes: 'Glitch packs this card with its light-roast beans; the card names no roast or process.' },
+    editorialChoices: [
+      { path: 'equipment.model', original: 'Origami Dripper S', value: 'Wave', reason: 'The card uses a Kalita Wave 155 filter. The app runs it in the Kalita Wave 155 dripper, which takes the same filter and drains a little slower than the Origami.' },
+    ],
+    clock: { origin: 'first-water' },
+    preparation: ['Rinse the Kalita Wave 155 filter and warm the server; discard the rinse water. Level the coffee bed.'],
+    stages: [
+      { id: 'first', kind: 'pour', label: '0:00–0:10 first pour to 40g', trigger: { type: 'elapsed', seconds: 0 }, waterToGrams: 40, geometry: null, agitation: null, valve: null, durationSeconds: 10 },
+      { id: 'second', kind: 'pour', label: '0:35–0:50 second pour, 100g, to 140g', trigger: { type: 'elapsed', seconds: 35 }, waterToGrams: 140, geometry: null, agitation: null, valve: null, durationSeconds: 15 },
+      { id: 'third', kind: 'pour', label: '1:20–1:35 third pour, 100g, to 240g', trigger: { type: 'elapsed', seconds: 80 }, waterToGrams: 240, geometry: null, agitation: null, valve: null, durationSeconds: 15 },
+      { id: 'finish', kind: 'finish', label: 'Finish at 2:20–2:30: lift the dripper off once the server holds 185–190g, even if coffee is still on the bed', trigger: { type: 'elapsed', seconds: 140 }, waterToGrams: null, geometry: null, agitation: null, valve: null, durationSeconds: null },
+    ],
+    finish: { minSeconds: 140, maxSeconds: 150 },
+    unknowns: ['The card gives no grind, pour path or agitation.', 'The yield is read in the server, so with the dripper on the scale the reading stays at the water poured; lift the dripper at 2:20–2:30 and check the server.', 'The card is written for the Origami Dripper S; no measured drain comparison with the Kalita Wave 155 dripper was found.'],
+    admission: { status: 'ready', blockers: [] },
+  },
+  {
     id: 'foundation-wave-155', revision: 1, title: 'Foundation Coffee Roasters Kalita Wave 155', author: 'Foundation Coffee Roasters / Tom Saxon',
     source: { url: 'https://www.foundationroasters.co.uk/brew-guides/blog-post-title-one-tdwes', publishedAt: null, accessedAt: '2026-09-10', verification: 'primary-text', locator: 'How to brew Kalita wave; Equipment; Method steps 1–6; FAQs on filters and size' },
     equipment: { brewer: 'kalita', size: '155', model: 'Wave', filter: 'wave-155', material: null },

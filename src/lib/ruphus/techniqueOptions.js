@@ -63,7 +63,7 @@ const TECHNIQUE_NAMES = Object.freeze({
   'kasuya-46-v1': 'Tetsu Kasuya 4:6',
   'heart-continuous-v1': 'Heart Continuous Pour',
   'mameya-three-pour-observed-v1': 'Koffee Mameya Three-Pour',
-  'leaves-two-kettle-v1': 'Leaves Coffee Two-Kettle',
+  'leaves-v60-card-v1': 'Leaves Coffee V60 Card',
 });
 
 // These are deliberately descriptive app-facing differences, assembled only
@@ -87,14 +87,14 @@ const DIFFERENCES = Object.freeze({
     'Vigorous bloom stir and final stir, with a 93–96C source range.',
   ],
   'mameya-three-pour-observed-v1': [
-    'Observed at Koffee Mameya, Tokyo (2026-11-27), not a published recipe: three equal pours of small circles every 30 seconds, 12g to 180g, done at 1:30 (20g: 100g pours, done at 1:35, per the staff); the last pour is one spiral then the center.',
-    'Spout held low with a thin stream, no stir or swirl, and the dripper is lifted off at about 1:30 before it finishes draining.',
-    'Water at 90C, the house temperature.',
+    'From the recipe cards Koffee Mameya, Tokyo wrote for Tal (2026-11-27) and his videos at the counter, not a published recipe: 12g to 180g (1:15), three equal pours of small circles 35 seconds apart (0:00, 0:35, 1:10), done at 1:30. For 20g the staff use 100g pours and finish at 1:35.',
+    'Spout held low with a thin stream, no stir or swirl; the last pour is one spiral, then the center. The dripper is lifted off at 1:30 with coffee still on the bed.',
+    'Water at 90C, the house temperature, and a medium to medium-fine grind.',
   ],
-  'leaves-two-kettle-v1': [
-    'Leaves Coffee Roasters\' own routine (Japan Brewers Cup 2025): 35g and 65g from a 95C kettle at 0:00 and 0:25, then the last 80g from a 78C kettle at 0:45; the drip is stopped at 1:30. Leaves uses 13g; the app uses 12g to the same 180g.',
-    'Small circles near the center in every pour, spout low, no stir or swirl (seen on Tal\'s videos from the Leaves bar).',
-    'Needs two kettles. Brewed there on an Origami Pinn dripper, run here on the V60 02.',
+  'leaves-v60-card-v1': [
+    'Leaves Coffee Roasters\' own V60 card, the one they packed with every bag: 13g to 200g at 92C; 30g in a spiral at 0:00, to 130g at 0:30 with a faster stream, then to 200g at 0:45 in the center.',
+    'No stir or swirl. Leaves lifts the dripper before it drains (their current Origami Pinn card says around 1:30); on the V60 the app lifts it by the card\'s 2:00 limit.',
+    'One kettle. Written for the V60 01; the app runs it on the V60 02.',
   ],
 });
 

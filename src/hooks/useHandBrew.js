@@ -376,6 +376,8 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
 
     if (!hasPro) {
       activeRequestRef.current = null;
+      setHandBrewLoading(false);
+      setHandBrewPhase(null);
       openPaywall({ feature: 'recipe', promote: 'pro' });
       return;
     }
@@ -699,9 +701,14 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       doseDebounceRef.current = null;
     }
     requestedFingerprintRef.current = null;
+    // The abandoned request bails out before its own setHandBrewLoading(false),
+    // so the close clears it; otherwise "Brew" buttons stay greyed out.
     activeRequestRef.current = null;
     setHandBrewModal(false);
     setAttemptContext(null);
+    setHandBrewLoading(false);
+    setHandBrewPhase(null);
+    setHandBrewIcedLoading(false);
   };
 
   const attachHandBrewBeanId = useCallback((beanId) => {

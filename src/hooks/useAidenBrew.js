@@ -49,6 +49,9 @@ export function useAidenBrew(updateBean) {
         activeRequestRef.current = null;
         setAidenModal(false);
         setAttemptContext(null);
+        setAidenLoading(false);
+        setAidenPhase(null);
+        setIcedLoading(false);
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -184,6 +187,8 @@ export function useAidenBrew(updateBean) {
       // the paywall opens (and possibly persist a Pro-gated recipe to a
       // user who no longer has Pro).
       activeRequestRef.current = null;
+      setAidenLoading(false);
+      setAidenPhase(null);
       openPaywall({ feature: 'recipe', promote: 'pro' });
       return;
     }
@@ -269,10 +274,16 @@ export function useAidenBrew(updateBean) {
   };
 
   const closeAidenModal = () => {
-    // Cancel any in-flight request so its tail doesn't re-populate state after close.
+    // Cancel any in-flight request so its tail doesn't re-populate state after
+    // close. That tail bails out before its own setAidenLoading(false), so the
+    // close clears the loading state; otherwise every "Brew" button reading
+    // aidenLoading stays greyed out after Cancel.
     activeRequestRef.current = null;
     setAidenModal(false);
     setAttemptContext(null);
+    setAidenLoading(false);
+    setAidenPhase(null);
+    setIcedLoading(false);
   };
 
   return {

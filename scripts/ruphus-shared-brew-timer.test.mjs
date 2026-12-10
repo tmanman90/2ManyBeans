@@ -169,7 +169,8 @@ test('every currently timer-ready admitted registry source has a shared-timer ro
     const mode = sourceTimerMode(recipe);
     assert.ok(mode === 'confirmed' || (mode === 'automatic' && buildTimerSteps(recipe)), record.id);
   }
-  assert.equal(timerReady.length, 14);
+  // 15 since Glitch's Origami × Kalita Wave 155 card (2026-12-09).
+  assert.equal(timerReady.length, 15);
 });
 
 test('the shared shell accepts legacy attempt state and persists source ledger fields', () => {

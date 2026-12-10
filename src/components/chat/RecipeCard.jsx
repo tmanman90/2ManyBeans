@@ -78,7 +78,7 @@ export function RecipeCard({ recipe, brewBean, saveBean, onBrew, onSave, saving 
       {(brewBean || saveBean) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, minHeight: 44, alignItems: 'center' }}>
           {brewBean && (
-            <Btn variant="small" onClick={() => onBrew?.(brewBean)} disabled={brewing} style={{ minHeight: 44 }}>
+            <Btn variant="small" onClick={() => onBrew?.(brewBean, recipe)} disabled={brewing} style={{ minHeight: 44 }}>
               <Coffee size={12} /> {brewing ? 'Opening…' : 'Brew this'}
             </Btn>
           )}
