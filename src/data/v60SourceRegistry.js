@@ -110,7 +110,11 @@ export const V60_SOURCES = Object.freeze([
     // 2:20-2:30 finish (yield 185-190g). The same card runs in its own dripper
     // as the Kalita Wave 155 source in src/data/manualSources/kalita.js; this
     // entry runs it on the V60 02 for a V60 brewer. The card gives no grind
-    // and no pour path.
+    // and no pour path; the path is from a continuous video of a Glitch
+    // (Ginza) barista brewing on the Origami (Precision Coffee Lab,
+    // youtube.com/watch?v=8E7SULYChmE, 2:43-4:26): low spout, pour 1 from the
+    // center drifting outward, pours 2 and 3 kept around the center, no swirl,
+    // stir or tap, pours at about 0:00, 0:30 and 1:30 from first water.
     id: 'glitch-card-v1', author: 'GLITCH COFFEE & ROASTERS, Tokyo',
     canonicalUrl: 'https://glitchcoffee.com/', publication: 'BREW GUIDE card packed with the beans (photographed 2026-12-09)',
     evidenceType: 'primary', status: 'original',
@@ -121,7 +125,7 @@ export const V60_SOURCES = Object.freeze([
     grind: 'not on the card; the app starts at 700 microns, a little finer than the flat-bottom Origami needs',
     guideSeconds: 150, guideRangeSeconds: [140, 150], earlyPull: true, pullWindowSeconds: 10, yieldGrams: [185, 190],
     pourTargets: [{ seconds: 0, grams: 40, pourSeconds: 10 }, { seconds: 35, grams: 140, pourSeconds: 15 }, { seconds: 80, grams: 240, pourSeconds: 15 }],
-    geometry: 'the card gives no pour path; the app pours gentle small circles from the center, off the paper', agitation: 'no stir and no swirl on the card; the dripper comes off at 2:20-2:30 once the server holds 185-190g', executableCadence: true,
+    geometry: 'low spout; pour 1 starts in the center and drifts outward in small circles, pours 2 and 3 stay around the center (seen on video; the card gives no path)', agitation: 'no stir, no swirl, no tap (card and video); the dripper comes off at 2:20-2:30 once the server holds 185-190g', executableCadence: true,
   },
 ]);
 

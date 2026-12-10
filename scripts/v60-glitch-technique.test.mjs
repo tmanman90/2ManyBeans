@@ -22,6 +22,11 @@ assert.equal(generateV60RecipeForTechnique('glitch-card', { targetTemperatureC: 
 assert.match(exact.steps[0].action, /^Pour 40g by 0:10/);
 assert.match(exact.steps[1].action, /^Pour 100g, to 140g total, by 0:50/);
 assert.match(exact.steps[2].action, /^Pour the last 100g, to 240g total, by 1:35/);
+// Pour path from a Glitch barista on video (the card gives none): low spout,
+// pour 1 from the center drifting outward, pours 2 and 3 around the center.
+assert.match(exact.steps[0].action, /spout low: start in the center and drift outward in small circles/);
+assert.match(exact.steps[1].action, /small circles kept around the center/);
+assert.match(exact.steps[2].action, /small circles kept around the center/);
 assert.match(exact.steps[3].action, /^Finish between 2:20 and 2:30: lift the dripper off once the server holds 185-190g, even if coffee is still on the bed/);
 assert.equal(exact.guideTargetSeconds, 150);
 assert.deepEqual(exact.guideRangeSeconds, [140, 150]);

@@ -252,9 +252,9 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     const pullStart = Math.max(roundToFive(source.guideRangeSeconds[0] + (dose - source.doseGrams) * 2), ceilToFive(lastStart + lastSeconds + 40));
     const [lowYield, highYield] = source.yieldGrams.map((grams) => round((water * grams) / last.grams));
     return [
-      [0, bloom, `Pour ${bloom}g by ${timeLabel(firstSeconds)}, gently, in small circles from the center so every ground is wet. Do not stir or swirl.`, 'First pour'],
-      [secondStart, second, `Pour ${second - bloom}g, to ${second}g total, by ${timeLabel(secondStart + secondSeconds)}, in the same small circles.`, 'Second pour'],
-      [lastStart, water, `Pour the last ${water - second}g, to ${water}g total, by ${timeLabel(lastStart + lastSeconds)}, in the same small circles. Then leave it alone.`, 'Third pour'],
+      [0, bloom, `Pour ${bloom}g by ${timeLabel(firstSeconds)} with the spout low: start in the center and drift outward in small circles so every ground is wet. Do not stir or swirl.`, 'First pour'],
+      [secondStart, second, `Pour ${second - bloom}g, to ${second}g total, by ${timeLabel(secondStart + secondSeconds)}, in small circles kept around the center.`, 'Second pour'],
+      [lastStart, water, `Pour the last ${water - second}g, to ${water}g total, by ${timeLabel(lastStart + lastSeconds)}, in small circles kept around the center. Then leave it alone.`, 'Third pour'],
       [pullStart, water, `Finish between ${timeLabel(pullStart)} and ${timeLabel(pullStart + source.pullWindowSeconds)}: lift the dripper off once the server holds ${lowYield}-${highYield}g, even if coffee is still on the bed (lift it to read the server). If it gets there well before ${timeLabel(pullStart)}, grind finer next time; if it is far short at ${timeLabel(pullStart + source.pullWindowSeconds)}, grind coarser.`, 'Lift the dripper'],
     ];
   }
