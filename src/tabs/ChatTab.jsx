@@ -22,7 +22,7 @@ import { useHandBrew } from '../hooks/useHandBrew';
 import { useEspressoBrew } from '../hooks/useEspressoBrew';
 import { useNativeKeyboard } from '../hooks/useNativeKeyboard';
 import { useChatSession } from '../hooks/useChatSession';
-import { getBrewMethod, isEspressoBrewMethod, isManualBrewMethod } from '../lib/brewMethods';
+import { getBrewMethod, isEspressoBrewMethod, isManualBrewMethod, recipeCardBrewMethod } from '../lib/brewMethods';
 import { buildNewBeanData } from '../lib/beanBuilder';
 import { getPeakStatus, daysOpen } from '../lib/peakStatus';
 import { usePreferences } from '../hooks/useUserProfile';
@@ -1033,12 +1033,15 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
 
   const brewRecipeBean = (recipe) => matchedRecipeBean(recipe) || activeBeans()[0] || null;
 
-  const handleBrewRecipe = (bean) => {
+  // A recipe card opens the brewer it was written for (a V60 card opens the
+  // V60), whatever the default brewer is.
+  const handleBrewRecipe = (bean, recipe) => {
     if (!bean) return;
-    if (isEspresso) {
+    const method = recipeCardBrewMethod(recipe?.method, preferences.brewMethod);
+    if (isEspressoBrewMethod(method)) {
       handleBrewEspresso(bean);
-    } else if (isHandBrew) {
-      handBrew.handleBrewHandBrew(bean);
+    } else if (isManualBrewMethod(method)) {
+      handBrew.handleBrewHandBrew(bean, null, false, method);
     } else {
       aiden.handleBrewWithAiden(bean);
     }
@@ -1702,9 +1705,10 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
                     onBrew: handleBrewRecipe,
                     onSave: handleSaveRecipe,
                     savingKey: savingRecipeKey,
-                    brewing: isEspresso ? (espresso.espressoModal || espresso.espressoLoading) : isHandBrew
-                      ? (handBrew.handBrewModal || handBrew.handBrewLoading)
-                      : (aiden.aidenModal || aiden.aidenLoading),
+                    // A card can open any brewer, so it waits while any brew sheet is busy.
+                    brewing: espresso.espressoModal || espresso.espressoLoading
+                      || handBrew.handBrewModal || handBrew.handBrewLoading
+                      || aiden.aidenModal || aiden.aidenLoading,
                   }}
                 />}
               </m.div>

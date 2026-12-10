@@ -1,10 +1,10 @@
 # Leaves Coffee Roasters pour over (2026-11-28)
 
-Sources:
+Sources (a full re-check on 2026-12-10, with every Leaves recipe since 2020, is in `docs/data/leaves-research-2026-12-10.md`):
 
 - Tal's two 4K phone videos from the Leaves Coffee Roasters bar in Tokyo, 2026-11-28. Brew A is 96 s and starts mid-bloom. Brew B is 141 s, filmed about 3 minutes later as a wide shot from setup to the pull. None of the media is in this repo.
 - **Leaves' own routine.** Acaia's video of Yasuo Ishii's Japan Brewers Cup 2025 routine (2nd place) shows every number on screen ([YouTube](https://www.youtube.com/watch?v=u7h58iudp-0)):
-  - 13.0g coffee to 180.0g water (1:13.8). The coffee was Lost Origin Finca Maya, Panama Geisha, natural.
+  - 12g coffee to 180g water (1:15). Corrected 2026-12-10: Ishii says "コーヒー12g 180gを注ぐ" on stage, Acaia's own page says 12g and the scale in its video reads 12.00; only one Acaia caption says 13.0g. The coffee was Lost Origin Finca Maya, Panama Geisha, natural.
   - First pour: 35g at 95°C.
   - Second pour: starts at 0:25, 65g at 95°C.
   - Third pour: starts at 0:45, 80g at 78°C.
@@ -63,21 +63,37 @@ Three things differ:
 - At the bar the bloom came from the same kettle as the last pours. The routine pours the bloom at 95°C, the same temperature as the second pour.
 - The bar dose and temperatures are unknown.
 
-## What the app does (`leaves-two-kettle`)
+## Leaves' home recipe cards (added 2026-12-09)
 
-The app follows Leaves' published routine and takes the pour path from the videos.
+The routine above is a competition routine. Leaves gives customers a different recipe, printed on a card in every bag.
 
-- **Dose and water:** 12g to 180g on the V60 02. The app's V60 ratio floor is 1:15, so it uses Leaves' everyday 12g instead of the 13g used on stage. The water and every pour stay the same. Lineage marks `ratio` and `brewer` as changed.
-- **Pours:**
-  - 0:00, bloom to 35g from the 95°C kettle.
-  - 0:25, pour to 100g from the 95°C kettle.
-  - 0:45, switch to the 78°C kettle and pour to 180g.
-  - Lift the dripper by 1:30 (the pull step is at 1:25).
-- **Pour path:** small circles near the center, about 2 to 3 cm across and a little faster than one a second, spout low.
-- **Prep:** an extra step says to heat a second kettle to 78°C.
-- **Bigger doses:** the same pours scaled by water at about 6 g/s. A pour starts later only when the one before it needs the time (20g: done at 1:40).
-- **Grind:** starts at 800 microns, the top of Leaves' 500-800 range, because the V60 drains slower than the Pinn.
-- **When it is used:** on request only, through Ruphus. No bean family picks it automatically.
+**The V60 card** (Leaves' card until mid 2026, reprinted by [emgoto](https://www.emgoto.com/leaves-coffee/), "All beans come with the same card"):
+
+- Hario V60 01, 13g coffee, 200g water (1:15.4), 92°C, total time 1:30-2:00.
+- 0:00: pour 30g at 7.5 g/s, evenly drawing a spiral.
+- 0:30: add 100g at 15 g/s (130g total).
+- 0:45: add 70g at 10 g/s in a centralised position (200g total).
+
+**The Origami Pinn card** (on Tal's bag of Mexico La Joya, roasted 11/19, photographed 2026-12-09), verbatim:
+
+> "DRIPPER ORIGAMI PINN. DOSE 13G. WATER 200G. TEMP 90°C. TIME 1:30. [0:00] POUR 30G OF WATER WITH 5G/SEC SPEED, EVENLY DRAW A SPIRAL PATTERN. [0:30] ADD 100G WITH 10G/SEC SPEED (IN TOTAL 130G). [0:45] ADD 70G WITH 7G/SEC SPEED IN A CENTRALISED POSITION (IN TOTAL 200G). TO FINISH YOUR BREW BY REMOVING THE DRIPPER AROUND 1:30 BEFORE THE BREW FULLY DRAINS. THIS HELPS MAINTAIN CLARITY AND BALANCE."
+
+The basic recipe printed with the Pinn (Rocket Coffee, [note.com](https://note.com/rocketcoffee1935/n/nd88e98f5a4d4)) is the same shape at 12g/180g, 90°C, and says both of Leaves' Pinn recipes remove the dripper "落ち切る前に", before it finishes draining, even with water still in it.
+
+The Pinn has a 28 mm hole, 55° walls and 10 short ribs (Origami). It drains much faster than a V60, whose hole is about 19 mm.
+
+## What the app does (`leaves-v60-card`, since 2026-12-09)
+
+The app runs Leaves' V60 card, because Tal brews on a V60, and takes the early pull from the Pinn card.
+
+- **Dose and water:** 13g to 200g (1:15.4), one kettle at 92°C. Written for the V60 01; the app runs it on the V60 02 (lineage marks `brewer` as changed).
+- **Pours:** 30g at 0:00 in an even spiral (about 7.5 g/s), to 130g at 0:30 in the same spiral (about 15 g/s), to 200g at 0:45 in the center (about 10 g/s). No stir, no swirl.
+- **Pull:** lift the dripper by 2:00, the card's time limit, even if coffee is still on the bed. Drained well before 1:30 means grind finer next time; lots of water left at 2:00 means grind coarser.
+- **Bigger doses:** grams scale with the water at the card's flow rates; a pour starts later only when the one before it needs the time. The deeper bed gets 2 seconds per gram above 13g before the pull (15g: 2:05, 20g: 2:15).
+- **Grind:** starts at 800 microns, the top of Leaves' 500-800 Pinn range, because the V60 drains slower than the Pinn.
+- **When it is used:** automatically for coffees roasted by Leaves (they pack this card with every bag), and on request through Ruphus for any other coffee. No bean family picks it.
+
+The two-kettle competition routine (`leaves-two-kettle`, 95°C then 78°C, 12g/180g, pull at 1:30) was the app's Leaves recipe from 2026-11-29 to 2026-12-09. It was replaced because it is not what Leaves gives customers and needs two kettles.
 
 ## Not verified
 

@@ -520,6 +520,7 @@ function applyDoseAdaptation(execution, sourceDose, dose, changes, options = {})
     ? 'Explicit sourceDoseSelection resolves the author-provided dose range.'
     : 'Explicit caller-selected dose adaptation.');
   execution.coffeeGrams = dose;
+  const originalYieldGrams = clone(execution.water?.yieldGrams ?? null);
 
   for (const key of ['brewGrams', 'brewMilliliters', 'bypassGrams', 'iceGrams', 'servingIceGrams', 'yieldGrams']) {
     if (execution.water?.[key] == null) continue;
@@ -547,6 +548,15 @@ function applyDoseAdaptation(execution, sourceDose, dose, changes, options = {})
         previous?.value ?? null, previous?.nextValue ?? null);
       if (label !== stage.label) {
         addChange(changes, `stages.${index}.label`, stage.label, label, 'Keep executable source-stage copy aligned with the explicitly scaled typed quantity; preserve original wording in sourceSnapshot.');
+        stage.label = label;
+      }
+    }
+    // A finish stage can quote the source's yield ("the cup should weigh
+    // 185–190g"); that number scales with the yield, like a pour's water.
+    if (stage.kind === 'finish' && typeof stage.label === 'string' && originalYieldGrams != null) {
+      const label = scaledStageLabel(stage.label, { waterToGrams: originalYieldGrams }, originalYieldGrams, execution.water.yieldGrams);
+      if (label !== stage.label) {
+        addChange(changes, `stages.${index}.label`, stage.label, label, 'Keep the finish stage\'s quoted yield aligned with the scaled source yield; preserve original wording in sourceSnapshot.');
         stage.label = label;
       }
     }

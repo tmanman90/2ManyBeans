@@ -20,6 +20,8 @@ const macOnly = { skip: process.platform !== 'darwin' && 'needs plutil and codes
 const NO_ENV_FILES = mkdtempSync(join(tmpdir(), 'preflight-no-env-'));
 process.on('exit', () => rmSync(NO_ENV_FILES, { recursive: true, force: true }));
 
+// Values an App Store build must carry: Firebase, and the Ruphus agent's
+// account list (missing from every iOS release until 2026-12-09).
 const FIREBASE = [
   'VITE_FIREBASE_API_KEY',
   'VITE_FIREBASE_AUTH_DOMAIN',
@@ -27,6 +29,7 @@ const FIREBASE = [
   'VITE_FIREBASE_STORAGE_BUCKET',
   'VITE_FIREBASE_MESSAGING_SENDER_ID',
   'VITE_FIREBASE_APP_ID',
+  'VITE_RUPHUS_AGENT_V3_UIDS',
 ];
 const SENTINEL = 'release-secret-must-never-appear-in-output';
 
@@ -45,7 +48,7 @@ test('release preflight passes a complete App Store shell', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('release preflight refuses missing Firebase values, by name only', () => {
+test('release preflight refuses missing Firebase values or agent accounts, by name only', () => {
   for (const name of FIREBASE) {
     for (const value of [undefined, '   ']) {
       const result = releaseGuard({ [name]: value });

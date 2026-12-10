@@ -2,11 +2,23 @@
 
 Sources: a 4:10 phone video Tal recorded at the omakase counter of Koffee Mameya, Tokyo, plus a photo of the ground coffee, a second 2:28 video and photo (Alo Zero Washed), and the staff's answers to Tal. None of the media is in this repo. Tal gave the dose and water: 12g coffee, 180g water (1:15). Times below are from first water on the customer's brewer (video 1:10.5).
 
-## House recipe (from the staff)
+## House recipe (the staff's cards)
 
-Tal asked the staff after the brews. The house V60 is 12g coffee to 180g water with a pour every 30 seconds. For 20g they pour 100g each time (300g, still 1:15) and the whole brew takes 95 seconds. The app follows these numbers: pours at 0:00, 0:30 and 1:00, dripper off by 1:30 (12g) or 1:35 (20g); other doses interpolate between those two totals.
+The staff wrote Tal two recipe cards (photographed 2026-12-09). Both say:
 
-The videos show the second and third pours starting about 34 to 36 seconds in, not 30. In both videos the barista was pouring other brewers between our pours, so the staff's clock is taken as the recipe and the video gaps as service lag. The pull time (about 1:30) matches the staff's total.
+| Field | Card 1 ("Filter") | Card 2 |
+|---|---|---|
+| Beans | 12g | 12g |
+| Hot water | 180ml | 180ml |
+| Ratio (handwritten) | 1:15 | 1:15 |
+| Pours (handwritten) | "60ml x3 / 35sec" | "60g x 3 / 35sec" |
+| Total brew time | 90 sec | 90 sec |
+| Temperature | 90°C | 90°C (194°F) |
+| Grind | Medium fine | Medium |
+
+So the pours start 35 seconds apart: 0:00, 0:35 and 1:10, and the brew is over at 1:30. Both videos show exactly that clock (second and third pours about 34 to 36 seconds in). Out loud the staff had said "a pour every 30 seconds"; the cards and videos agree on 35, so the app follows them (changed 2026-12-09; it used 0:00, 0:30 and 1:00 before). For 20g the staff said they pour 100g each time (300g, still 1:15) and the whole brew takes 95 seconds. Other doses interpolate between those two totals, and the dripper never comes off sooner than 8 seconds after the last pour ends (the 12g and 20g brews both leave 8 to 10 seconds).
+
+Mameya writes a card for each bean and guest, so this is its recipe for this kind of coffee, not one recipe for everything. Other published Mameya cards are slower: 14g to 210g in 2:30 for a medium Kenya, 6 pours over about 3 minutes for darker roasts (emgoto.com, indoor-jinji.com, note.com). None of them says why the dripper comes off early; the Japanese practice of "落とし切らない" (not letting it drain) keeps the weak, uneven last drips out of the cup.
 
 Water temperature is 90C (Tal, after the brew). The app keeps 90C for this method whatever the bean's usual temperature is.
 
@@ -67,9 +79,9 @@ A wider, flatter cone than the V60, frosted and translucent with a flat rim, sit
 
 ## Grind
 
-The clearer (right) bowl shows a uniform medium-coarse grind with flaky particles, like coarse sand to kosher salt. Estimate: about 800 to 950 microns, best guess 850. At the app's micron scales that is roughly Fellow Ode Gen 2 7 to 8 (app picks 7.2 = 836 microns), Fellow Opus 7.7, Comandante 28 clicks, 1Zpresso JX-Pro about 185 clicks, Baratza Virtuoso+ 26. Scale is a guess from the cup size, so treat it as a start point.
+The clearer (right) bowl shows a uniform medium-coarse grind with flaky particles, like coarse sand to kosher salt. Estimate: about 800 to 950 microns, best guess 850. At the app's micron scales that is roughly Fellow Ode Gen 2 7 to 8 (the app now starts at Ode 7 = 806 microns, see below), Fellow Opus 7.7, Comandante 28 clicks, 1Zpresso JX-Pro about 185 clicks, Baratza Virtuoso+ 26. Scale is a guess from the cup size, so treat it as a start point.
 
-Alo Zero Washed (second photo, held over the menu): a much lighter roast color with a lot of papery chaff, and about the same particle size as the first, around 800 microns. The app keeps one grind start point (850 microns) for the method; the difference is within what a photo can show.
+Alo Zero Washed (second photo, held over the menu): a much lighter roast color with a lot of papery chaff, and about the same particle size as the first, around 800 microns. The cards say "medium" and "medium fine", finer than the photo read. The app starts at 800 microns, between the two (changed from 850 on 2026-12-09).
 
 ## Not verified
 

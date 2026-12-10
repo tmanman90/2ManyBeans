@@ -30,10 +30,17 @@ const requiredFirebase = [
 
 const missingFirebase = requiredFirebase.filter((name) => !viteEnv[name]?.trim());
 
+// The Ruphus agent is an account-scoped pilot (src/lib/ruphus/featureFlags.js).
+// Vercel builds the web app with this list; iOS builds read only local env
+// files, and every iOS release until 2026-12-09 shipped without it, so the
+// agent was off in the App Store app while it was on on the web.
+const agentAccounts = 'VITE_RUPHUS_AGENT_V3_UIDS';
+
 // The App Store binary's first launch runs the JS embedded at this step, so a
 // build without Firebase cannot start, and a dev switch here ships to App Review.
 if (process.argv[2] === 'release') {
   const problems = missingFirebase.map((name) => `${name} is missing`);
+  if (!viteEnv[agentAccounts]?.trim()) problems.push(`${agentAccounts} is missing (the Ruphus agent would be off in the app; copy it from the Vercel production env)`);
   if (viteEnv.VITE_FAKE_SCALE) problems.push('VITE_FAKE_SCALE is set (simulated scale)');
   if (process.env.TMB_APP_VARIANT === 'dev') problems.push('TMB_APP_VARIANT=dev (Dev app)');
   if (process.env.TMB_DISABLE_CAPGO_UPDATES === '1') problems.push('TMB_DISABLE_CAPGO_UPDATES=1 (updates off)');

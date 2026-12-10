@@ -290,6 +290,23 @@ export const isManualBrewMethod = (key) => (
 
 export const isEspressoBrewMethod = (key) => key === 'espresso';
 
+// The brewer a chat recipe card is written for ("Hario V60 02", "Kalita Wave
+// 155", "Fellow Aiden"). Its Brew button must open that brewer, not the
+// user's default one; only a card that names no known brewer falls back.
+const RECIPE_CARD_BREWERS = [
+  [/aiden/i, 'aiden'],
+  [/espresso/i, 'espresso'],
+  [/kalita|wave\s*(?:155|185)/i, 'kalita'],
+  [/v60|hario/i, 'v60'],
+  [/chemex/i, 'chemex'],
+  [/aero\s*press/i, 'aeropress'],
+  [/french\s*press|cafeti[eè]re/i, 'french-press'],
+];
+
+export const recipeCardBrewMethod = (methodText, fallbackKey) => (
+  RECIPE_CARD_BREWERS.find(([pattern]) => pattern.test(String(methodText || '')))?.[1] || fallbackKey
+);
+
 export const isSupportedEspressoSetup = isSupportedEspressoRecipeSetup;
 
 export const changesEspressoEquipmentIdentity = (key) => (

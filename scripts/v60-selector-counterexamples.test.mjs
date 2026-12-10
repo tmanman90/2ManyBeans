@@ -40,7 +40,9 @@ assert.equal(exactStructured.waterTemp.celsius, 92);
 const invalidHotWater = structuredClone(exactStructured);
 invalidHotWater.steps[0].waterTotal = -0.5;
 assert.equal(validateV60Candidate(invalidHotWater).valid, false);
-const lowTemperatureStructured = generateV60Recipe({}, { dose: 15 }, { sourceInsights: { brewRecipes: [{ id: 'too-cold-hot', mode: 'hot', device: 'v60', configuration: 'V60 02', status: 'original', canonicalUrl: 'https://roaster.example/cold', doseGrams: 15, ratio: 16, temperatureC: 90, grind: 'medium', geometry: 'center', cadence: '45s', agitation: 'low', guideSeconds: 180, steps: [{ timeSeconds: 0, waterTotal: 45, action: 'Bloom in the center.' }, { timeSeconds: 45, waterTotal: 240, action: 'Pour a center spiral.' }] }] } });
+// The roaster-card floor is the V60 floor, 90C (Japanese shop cards often say
+// 90C; 2026-12-09). Below it a card is refused.
+const lowTemperatureStructured = generateV60Recipe({}, { dose: 15 }, { sourceInsights: { brewRecipes: [{ id: 'too-cold-hot', mode: 'hot', device: 'v60', configuration: 'V60 02', status: 'original', canonicalUrl: 'https://roaster.example/cold', doseGrams: 15, ratio: 16, temperatureC: 89, grind: 'medium', geometry: 'center', cadence: '45s', agitation: 'low', guideSeconds: 180, steps: [{ timeSeconds: 0, waterTotal: 45, action: 'Bloom in the center.' }, { timeSeconds: 45, waterTotal: 240, action: 'Pour a center spiral.' }] }] } });
 assert.notEqual(lowTemperatureStructured.technique, 'direct-roaster-v60');
 const missingConfigurationStructured = generateV60Recipe({}, { dose: 15 }, { sourceInsights: { brewRecipes: [{ id: 'missing-equipment', mode: 'hot', device: 'v60', status: 'original', canonicalUrl: 'https://roaster.example/no-size', doseGrams: 15, ratio: 16, temperatureC: 96, grind: 'medium', geometry: 'center', cadence: '45s', agitation: 'low', guideSeconds: 180, steps: [{ timeSeconds: 0, waterTotal: 45, action: 'Bloom in the center.' }, { timeSeconds: 45, waterTotal: 240, action: 'Pour a center spiral.' }] }] } });
 assert.notEqual(missingConfigurationStructured.technique, 'direct-roaster-v60');

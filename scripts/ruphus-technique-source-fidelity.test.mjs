@@ -313,18 +313,23 @@ test('choice listing separates timer-ready choices from readable references', ()
     'kurasu-wave-155-2023',
     'vibrant-wave-155',
     'fuglen-wave-155',
+    'glitch-origami-wave-155-2026',
+    'mameya-kalita-wave-2021',
     'foundation-wave-155',
     'art-of-brew-wave-155-pulse-2024',
     'drop-wave-155',
     'ozone-wave-155-scaled-from-185-2026',
   ]);
   assert.ok(hot155WithReferences.some((source) => source.id === 'vibrant-wave-155'));
+  // Mameya's 2021 Kalita card has no pours or times, so it is a reference only.
+  assert.equal(records.find((source) => source.id === 'mameya-kalita-wave-2021').admission.status, 'research-only');
   const hot155 = listManualSourceRecords(records, {
     device: 'kalita', size: '155', model: 'Wave', filter: 'wave-155', mode: 'hot',
   });
   assert.deepEqual(hot155.map((source) => source.id), [
     'kurasu-wave-155-2023',
     'fuglen-wave-155',
+    'glitch-origami-wave-155-2026',
     'foundation-wave-155',
     'art-of-brew-wave-155-pulse-2024',
   ]);
@@ -380,4 +385,37 @@ test('source clock keeps absolute checkpoints and waits anchored to confirmed ev
   assert.equal(steep.dueAtMs, 121_000);
   const steepReady = resolveManualSourceStage(immersion03, 'steep', immersionEvents, 121_000);
   assert.equal(steepReady.status, 'ready');
+});
+
+test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scales with the dose', () => {
+  // The BREW GUIDE card packed with Glitch beans (photographed 2026-12-09):
+  // 15.0g, 240g at 86-92C, Origami Dripper S with a Kalita Wave 155 filter;
+  // 0:00-0:10 40g, 0:35-0:50 to 140g, 1:20-1:35 to 240g, 2:20-2:30 finish
+  // (yield 185-190g).
+  const record = byId.get('glitch-origami-wave-155-2026');
+  assert.equal(validateManualSourceRecord(record).valid, true);
+  assert.equal(record.admission.status, 'ready');
+  assert.equal(record.coffeeGrams, 15);
+  assert.equal(record.water.brewGrams, 240);
+  assert.deepEqual(record.water.yieldGrams, { min: 185, max: 190 });
+  assert.deepEqual(record.temperature, { value: { min: 86, max: 92 }, unit: 'C' });
+  assert.deepEqual(record.stages.map((stage) => [stage.trigger.seconds, stage.waterToGrams, stage.durationSeconds]),
+    [[0, 40, 10], [35, 140, 15], [80, 240, 15], [140, null, null]]);
+  assert.deepEqual(record.finish, { minSeconds: 140, maxSeconds: 150 });
+  assert.equal(record.stages.at(-1).kind, 'finish');
+  // The finish is on the clock only: Tal's one scale sits under the server and
+  // dripper, and weighing the cup is never a step (2026-12-10).
+  assert.equal(record.stages.at(-1).label, 'Finish at 2:20–2:30: lift the dripper off on the clock, even if coffee is still on the bed');
+  assert.deepEqual(record.editorialChoices.map((choice) => [choice.path, choice.original, choice.value]), [['equipment.model', 'Origami Dripper S', 'Wave']]);
+
+  const configuration = { device: 'kalita', variant: 'wave', size: '155', model: 'Wave', filter: 'wave-155', mode: 'hot' };
+  const exact = projectManualSource(record, { ...configuration, dose: 15 });
+  assert.equal(exact.timerReady, true);
+  assert.equal(validateManualSourceProjection(exact).valid, true);
+  assert.equal(exact.stages.at(-1).label, record.stages.at(-1).label);
+
+  // Another dose scales the water and keeps the clock (12g: 192g water).
+  const smaller = projectManualSource(record, { ...configuration, dose: 12, allowDoseAdaptation: true });
+  assert.equal(smaller.water.value, 192);
+  assert.equal(smaller.stages.at(-1).label, record.stages.at(-1).label);
 });

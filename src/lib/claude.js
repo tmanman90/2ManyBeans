@@ -12,6 +12,7 @@ import {
   BREW_TROUBLESHOOTING_RULES,
   getOriginContext,
 } from './coffeeKnowledge';
+import { SHOP_RECIPE_KNOWLEDGE } from './shopRecipeKnowledge';
 import { GRINDER_LABELS } from './brewMethods';
 import { summarizeSourceInsights } from './sourceInsights';
 import { ruphusApiUrl } from './apiBase';
@@ -339,6 +340,7 @@ Your responses render in a mobile chat bubble as plain text. Write in conversati
 ${BREWING_KNOWLEDGE}
 ${FELLOW_AIDEN_KNOWLEDGE}
 ${HANDBREW_BREWER_KNOWLEDGE}
+${SHOP_RECIPE_KNOWLEDGE}
 ${GRINDER_KNOWLEDGE}
 ${BREW_TROUBLESHOOTING_RULES}
 ${RUPHUS_KNOWLEDGE}

@@ -188,6 +188,8 @@ function safeCoffee(coffee, refKey) {
     refKey,
     name: text(coffee?.name || coffee?.coffeeName),
     roaster: text(coffee?.roaster),
+    // A curator such as Koffee Mameya: the V60 adapter picks its recipes.
+    ...(text(coffee?.sourcedBy) ? { sourcedBy: text(coffee?.sourcedBy) } : {}),
     origin: text(coffee?.origin),
     process: text(coffee?.process),
     ...(region ? { region } : {}),
