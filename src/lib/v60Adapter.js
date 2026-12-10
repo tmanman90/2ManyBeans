@@ -550,7 +550,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     fallback: Boolean(fallback), generationStatus: fallback ? 'fallback' : 'candidate',
     reasoning: reasonForTechnique(technique, config),
     tips: cadenceGuide
-      ? `Lift the dripper on time even if it is still dripping. Swirl the server before you pour: the first drips are much stronger than the last. If the cup tastes thin or sour, grind a little finer next time instead of letting it drain longer.${yieldTip(source, waterGrams)}`
+      ? `Lift the dripper on time even if it is still dripping. After brewing, give the server (not the dripper) a gentle swirl before you pour your cup: the first drips are much stronger than the last. If the cup tastes thin or sour, grind a little finer next time instead of letting it drain longer.${yieldTip(source, waterGrams)}`
       : 'Finish when the steady stream slows to occasional drips. Save the actual drawdown; taste decides what to change next time.',
     title: 'V60 02 recipe for this bean',
   };

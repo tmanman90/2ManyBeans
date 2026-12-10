@@ -29,7 +29,7 @@ assert.doesNotMatch(exact.tips, /occasional drips/i, 'early-pull tips must not s
 // The cards say medium to medium-fine; the app starts at 800 microns.
 assert.equal(exact.grindSize.microns, 806);
 assert.equal(exact.grindSize.setting, '7');
-assert.match(exact.tips, /Swirl the server before you pour/);
+assert.match(exact.tips, /After brewing, give the server \(not the dripper\) a gentle swirl before you pour your cup/);
 assert.ok(buildTimerSteps(exact).length === 4);
 
 // 90C is the house temperature and is part of the method: a bean's usual

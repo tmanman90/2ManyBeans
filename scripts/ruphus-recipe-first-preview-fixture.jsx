@@ -27,12 +27,15 @@ const aidenMode = new URLSearchParams(window.location.search).has('aiden');
 const icedFamily = new URLSearchParams(window.location.search).get('iced');
 const icedOption = icedFamily === 'v60' ? generateV60IcedRecipe({}, { dose: 20 }) : icedFamily === 'kalita' ? generateKalitaIcedRecipe({}, { size: '185', dose: 20 }) : null;
 const canonical = generateKalitaRecipe({}, { size: '155', dose: 13 });
-const selected = techniqueMode ? generateV60TechniqueOption('kasuya-coarse-pulses', {}, { dose: 20 }) : null;
+// ?technique=<id>&dose=<g> renders that V60 method (default Kasuya 4:6 at 20g).
+const techniqueParam = new URLSearchParams(window.location.search).get('technique') || 'kasuya-coarse-pulses';
+const techniqueDose = Number(new URLSearchParams(window.location.search).get('dose')) || 20;
+const selected = techniqueMode ? generateV60TechniqueOption(techniqueParam, {}, { dose: techniqueDose }) : null;
 const sourceOption = sourceMode ? generateManualSourceTechniqueOption(sourceOriginalMode || sourceImmersionMode ? 'hario-switch-03-instruction-manual-36-2023' : 'hario-switch-03-matt-winton-hybrid-24-2022', {}, {
   device: 'v60', variant: 'switch', size: '03', model: 'V60 Switch', filter: 'v60-03-paper', material: 'glass', mode: 'hot',
   ...(sourceImmersionMode ? { dose: 15 } : {}),
 }) : null;
-const proposed = icedOption || sourceOption?.recipe || (selected ? { ...selected.recipe, techniqueLabel: 'Tetsu Kasuya 4:6' } : createRecipePreview({ recipe: canonical, dose: 13, targetRatio: 15 }));
+const proposed = icedOption || sourceOption?.recipe || (selected ? { ...selected.recipe, techniqueLabel: techniqueParam === 'kasuya-coarse-pulses' ? 'Tetsu Kasuya 4:6' : selected.name } : createRecipePreview({ recipe: canonical, dose: 13, targetRatio: 15 }));
 if (new URLSearchParams(window.location.search).has('grind-normalization')) {
   proposed.grindSize = { ...proposed.grindSize, setting: '5.9' };
 }
