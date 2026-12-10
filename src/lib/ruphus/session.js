@@ -1,3 +1,5 @@
+import { SLOT_KEYS, slotDisplay } from '../brewSlots.js';
+
 const AGENT_PROTOCOL_VERSION = 1;
 const MAX_LEDGER_ENTRIES = 8;
 const MAX_LEDGER_BYTES = 4096;
@@ -54,9 +56,11 @@ export function restoreChatMessage(message) {
     } : {}),
   };
 }
+// Espresso is never a chat method focus.
+const METHOD_FOCUS_NAMES = SLOT_KEYS.filter((key) => key !== 'espresso').map(slotDisplay);
 const methodFocusName = (value) => {
   const displayName = textValue(value);
-  return ['Aiden', 'hot V60', 'iced V60', 'hot Kalita', 'iced Kalita'].includes(displayName)
+  return METHOD_FOCUS_NAMES.includes(displayName)
     || /^(?:hot|iced) Switch (?:02|03)$/.test(displayName)
     || /^(?:hot|iced) Kalita (?:155|185)$/.test(displayName)
     ? displayName : null;

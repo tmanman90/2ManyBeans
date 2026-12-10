@@ -1,5 +1,6 @@
 import { validateLaunchContext, LAUNCH_SURFACES, LAUNCH_ITEM_KINDS, RECIPE_SLOTS } from './conversationContract.js';
 import { MANUAL_SOURCE_PROJECTION_VERSION, validateManualSourceProjection } from '../manualSourceProjection.js';
+import { SLOT_KEYS, SUPPORTED_METHODS } from '../brewSlots.js';
 
 // Browser/server-neutral contracts for the Agent v3 boundary.  This module is
 // intentionally free of Firebase, React, provider SDKs, and evaluator code.
@@ -21,11 +22,7 @@ export const ARTIFACT_TYPES = Object.freeze([
   'undo_receipt', 'recipe_provenance',
 ]);
 
-export const SLOT_KEYS = Object.freeze([
-  'aiden', 'v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced', 'espresso',
-]);
-
-export const SUPPORTED_METHODS = Object.freeze(['aiden', 'v60', 'kalita', 'espresso']);
+export { SLOT_KEYS, SUPPORTED_METHODS };
 
 export const ACTION_STATES = Object.freeze([
   'checking', 'proposed', 'applying', 'applied', 'succeeded', 'brewing', 'attempt_tasted',

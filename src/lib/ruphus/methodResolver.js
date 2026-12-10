@@ -1,6 +1,4 @@
-import { SLOT_KEYS } from './contracts.js';
-
-const DISPLAY = Object.freeze({ aiden: 'Aiden', v60_hot: 'hot V60', v60_iced: 'iced V60', kalita_hot: 'hot Kalita', kalita_iced: 'iced Kalita', espresso: 'espresso' });
+import { SLOT_DISPLAY as DISPLAY, SLOT_KEYS } from '../brewSlots.js';
 const slot = (value) => {
   const valueText = String(value || '').toLowerCase().replace(/\s+/g, '_');
   if (SLOT_KEYS.includes(valueText)) return valueText;

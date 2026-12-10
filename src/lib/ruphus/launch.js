@@ -1,4 +1,6 @@
-const RECORDED_SLOTS = new Set(['aiden', 'v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced', 'espresso']);
+import { SLOT_KEYS } from '../brewSlots.js';
+
+const RECORDED_SLOTS = new Set(SLOT_KEYS);
 
 export function resolveTastingLaunchMethod(tasting = {}) {
   const recordedSlot = [tasting.cupContext?.method, tasting.agentProvenance?.slotKey, tasting.provenance?.slotKey, tasting.brewAttempt?.slotKey, tasting.slotKey]

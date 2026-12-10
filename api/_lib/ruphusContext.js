@@ -4,6 +4,7 @@ import { appendLedger, boundLedger, buildRotationSnapshot, MAX_LEDGER_BYTES, sho
 import { bindRuphusTurn } from './ruphusTurnBinder.js';
 import { equipmentClarificationAnswer, explicitMethodFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
+import { SLOT_DISPLAY } from '../../src/lib/brewSlots.js';
 
 function safeDynamic({ userText, launchContext, conversation, ledger }, maxBytes) {
   // The transcript is durable; only its provider projection is windowed. A
@@ -70,7 +71,7 @@ function priorExplicitMethod(conversation = []) {
   return null;
 }
 
-const displayMethod = (value) => ({ aiden: 'Aiden', v60_hot: 'hot V60', v60_iced: 'iced V60', kalita_hot: 'hot Kalita', kalita_iced: 'iced Kalita', espresso: 'espresso' }[value] || value || null);
+const displayMethod = (value) => SLOT_DISPLAY[value] || value || null;
 const EDITABLE_REVIEW_STATUSES = new Set(['proposed', 'ready', 'prepared']);
 function reviewIdentity(recipe, slot) {
   const mode = recipe?.mode || (slot?.endsWith('_iced') ? 'iced' : 'hot');

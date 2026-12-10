@@ -1,5 +1,6 @@
 import { projectBrewEvidence } from './ruphusBrewEvidence.js';
 import { canonicalHash, clone } from '../../src/lib/ruphus/contracts.js';
+import { SLOT_DISPLAY } from '../../src/lib/brewSlots.js';
 import { formatBrewContext, isMilkDrink, snapshotBrewContext } from '../../src/lib/brewContext.js';
 import { daysSinceRoast, effectivePeakEnd, getPeakStatus } from '../../src/lib/peakStatus.js';
 import { sanitizeUserText } from '../../src/lib/sanitizeUserText.js';
@@ -22,10 +23,10 @@ export const READ_TIMEOUT_MS = 1500;
 const text = (value) => String(value ?? '').trim();
 const asDate = (value) => value instanceof Date ? value : new Date(value);
 const daysAgo = (value, now = Date.now()) => { const date = asDate(value); return Number.isFinite(date.getTime()) ? Math.max(0, Math.round((now - date.getTime()) / 86400000)) : null; };
-const slotDisplay = Object.freeze({ aiden: 'Aiden', v60_hot: 'hot V60', v60_iced: 'iced V60', kalita_hot: 'hot Kalita', kalita_iced: 'iced Kalita', espresso: 'espresso' });
+const slotDisplay = SLOT_DISPLAY;
 const LEDGER_FIELDS = Object.freeze(['kind', 'status', 'summary', 'windowDays', 'count', 'at', 'namedCoffees', 'coffee', 'evidence', 'methodFocus']);
 const COFFEE_FIELDS = Object.freeze(['name', 'roaster', 'origin', 'process']);
-const METHOD_FOCUS_NAMES = new Set(['Aiden', 'hot V60', 'iced V60', 'hot Kalita', 'iced Kalita', 'espresso']);
+const METHOD_FOCUS_NAMES = new Set(Object.values(SLOT_DISPLAY));
 const methodFocusName = (value) => {
   const displayName = text(value);
   return METHOD_FOCUS_NAMES.has(displayName)

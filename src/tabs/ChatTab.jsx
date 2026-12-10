@@ -23,6 +23,7 @@ import { useEspressoBrew } from '../hooks/useEspressoBrew';
 import { useNativeKeyboard } from '../hooks/useNativeKeyboard';
 import { useChatSession } from '../hooks/useChatSession';
 import { getBrewMethod, isEspressoBrewMethod, isManualBrewMethod, recipeCardBrewMethod } from '../lib/brewMethods';
+import { HAND_BREW_SLOT_KEYS } from '../lib/brewSlots';
 import { buildNewBeanData } from '../lib/beanBuilder';
 import { getPeakStatus, daysOpen } from '../lib/peakStatus';
 import { usePreferences } from '../hooks/useUserProfile';
@@ -726,7 +727,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       handleBrewEspresso(bean, true);
       return;
     }
-    if (!artifact || !['v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced'].includes(artifact.slotKey)) return;
+    if (!artifact || !HAND_BREW_SLOT_KEYS.includes(artifact.slotKey)) return;
     const bean = beans.find((item) => item.id === artifact.coffeeId);
     if (!bean) {
       setToast('That coffee is no longer in your rotation.');

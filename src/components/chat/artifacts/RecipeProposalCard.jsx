@@ -3,6 +3,7 @@ import { ArtifactAction } from './ArtifactAction';
 import { Btn } from '../../Btn';
 import { recipeCardMetadata } from '../../../lib/ruphus/recipeCardMetadata';
 import { aidenProfileRows } from '../../../lib/ruphus/aidenProfilePreview';
+import { HAND_BREW_SLOT_KEYS } from '../../../lib/brewSlots';
 
 const ACTIONS = Object.freeze([
   { mode: 'apply_proposal', label: 'Update saved recipe' },
@@ -23,7 +24,7 @@ const amount = (value, unit = '') => {
   }
   return `${value}${unit}`;
 };
-const PREVIEW_SLOTS = new Set(['v60_hot', 'v60_iced', 'kalita_hot', 'kalita_iced']);
+const PREVIEW_SLOTS = new Set(HAND_BREW_SLOT_KEYS);
 
 const ratioLabel = (value) => {
   if (value == null || value === '') return null;

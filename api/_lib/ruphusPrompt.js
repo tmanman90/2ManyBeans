@@ -1,3 +1,5 @@
+import { TECHNIQUE_SLOT_KEYS } from '../../src/lib/brewSlots.js';
+
 // Base agent prompt. Since 2026-12-08 the production agent model (gpt-6-luna)
 // reads api/_lib/ruphusPromptGpt6Luna.js instead; this text is sent only by the
 // gpt-5.6-luna rollback profile. A product rule added here must also be added
@@ -57,7 +59,7 @@ export function buildDynamicEvidenceBlock(evidence = {}) {
   const methodBinding = evidence.methodBinding || null;
   const currentReview = evidence.currentReview?.editable === true ? evidence.currentReview : null;
   const proposalReady = evidence.proposalState?.previewReady === true || (evidence.proposalState?.diagnosisReady === true && evidence.proposalState?.userAgreed === true);
-  const techniqueReady = evidence.proposalState?.techniqueReady?.coffeeRef && ['v60_hot', 'kalita_hot'].includes(evidence.proposalState?.techniqueReady?.slot)
+  const techniqueReady = evidence.proposalState?.techniqueReady?.coffeeRef && TECHNIQUE_SLOT_KEYS.includes(evidence.proposalState?.techniqueReady?.slot)
     && Array.isArray(evidence.proposalState?.techniqueReady?.optionIds)
     && evidence.proposalState.techniqueReady.optionIds.length > 0;
   const espressoSetup = methodBinding?.status === 'locked' && methodBinding.slot === 'espresso'

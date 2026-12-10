@@ -7,14 +7,9 @@ import { validateKalitaCandidate } from '../kalitaAdapter.js';
 import { validateKalitaIcedCandidate } from '../kalitaIcedAdapter.js';
 import { validateEspressoRecipe } from '../espressoRecipes.js';
 
-export const SLOT_DEFINITIONS = Object.freeze({
-  aiden: { path: ['aidenRecipe'], method: 'aiden', mode: 'hot', device: 'aiden' },
-  v60_hot: { path: ['handBrewRecipes', 'v60'], method: 'v60', mode: 'hot', device: 'v60' },
-  v60_iced: { path: ['handBrewIcedRecipes', 'v60'], method: 'v60', mode: 'iced', device: 'v60' },
-  kalita_hot: { path: ['handBrewRecipes', 'kalita'], method: 'kalita', mode: 'hot', device: 'kalita' },
-  kalita_iced: { path: ['handBrewIcedRecipes', 'kalita'], method: 'kalita', mode: 'iced', device: 'kalita' },
-  espresso: { path: ['espressoRecipe'], method: 'espresso', mode: 'hot', device: 'espresso' },
-});
+import { BREW_SLOTS as SLOT_DEFINITIONS } from '../brewSlots.js';
+
+export { SLOT_DEFINITIONS };
 const atPath = (bean, path) => path.reduce((value, key) => (value == null ? undefined : value[key]), bean);
 const identity = (recipe) => ({ device: String(recipe?.device || '').toLowerCase(), mode: recipe?.mode || (recipe?.isIced ? 'iced' : 'hot'), variant: String(recipe?.variant || recipe?.v60Variant || 'classic').toLowerCase(), size: String(recipe?.kalitaSize || recipe?.size || '') });
 const matches = (recipe, slotKey) => { const def = SLOT_DEFINITIONS[slotKey]; const item = identity(recipe); return Boolean(def && item && item.device === def.device && item.mode === def.mode && !(slotKey === 'v60_iced' && item.variant === 'switch')); };
