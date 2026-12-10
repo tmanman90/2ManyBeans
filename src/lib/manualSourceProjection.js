@@ -12,6 +12,7 @@ import {
   validateManualSourceRecord,
 } from './manualRecipeContract.js';
 import { manualGuidanceReadiness } from './manualGuidance.js';
+import { SD1_CONFIGURATION } from '../data/sd1Configuration.js';
 import {
   GRINDER_LABELS,
   GRINDER_MICRON_SCALES,
@@ -673,14 +674,20 @@ function applySourceControls(execution, dose, changes, controls = {}, options = 
     if (execution.stages.some((stage) => stage?.grind != null || stage?.grindMicrons != null)) {
       throw new ManualSourceProjectionError('source-grind-adaptation-unsupported', 'This source publishes per-stage grind settings that this control cannot safely adapt yet.');
     }
-    const originalMicrons = finite(execution.grind?.microns) ? execution.grind.microns : null;
+    const sourceMicrons = finite(execution.grind?.microns) ? execution.grind.microns : null;
+    // No SD1 source gives microns. Its grind control moves from the app's own
+    // SD1 estimate, recorded as the app's, never as the source's.
+    const appEstimate = sourceMicrons == null && execution.equipment?.brewer === 'sd1' ? SD1_CONFIGURATION.grindBaselineMicrons : null;
+    const originalMicrons = sourceMicrons ?? appEstimate;
     const targetMicrons = sourceControlNumber(controls.grindMicrons ?? controls.grind);
     if (originalMicrons == null || !finite(targetMicrons) || targetMicrons < 300 || targetMicrons > 1200) {
       throw new ManualSourceProjectionError('source-grind-adaptation-unsupported', 'This source provides a qualitative grind only; it cannot be converted into a numeric grinder setting.');
     }
     execution.grind = { ...execution.grind, microns: targetMicrons };
     accepted.grindMicrons = targetMicrons;
-    addChange(changes, 'grind.microns', originalMicrons, targetMicrons, 'Explicit physical grind control retains micron units; no grinder calibration is invented.');
+    addChange(changes, 'grind.microns', originalMicrons, targetMicrons, appEstimate != null
+      ? `Explicit physical grind control from the app's SD1 estimate (${appEstimate} microns); the source gives no microns.`
+      : 'Explicit physical grind control retains micron units; no grinder calibration is invented.');
   }
 
   return accepted;

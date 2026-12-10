@@ -1,4 +1,4 @@
-import { selectTimingMemory, timingContextFromRecipe } from '../../src/lib/brewTimingMemory.js';
+import { matchingTimingEvents, timingContextFromRecipe } from '../../src/lib/brewTimingMemory.js';
 // Read-time projection only. Attempt.dose binds the saved source for optimistic
 // concurrency; snapshot is the recipe executed after a Brew once dose resize.
 const finite = value => typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -21,7 +21,7 @@ export function projectBrewEvidence(attempts = [], timingMemory = [], tastings =
       && (!attempt.revisionId || event.revisionId === attempt.revisionId)
       && event.doseGrams === dose
       && finite(event.actualElapsedMs)
-      && selectTimingMemory([event], timingContext));
+      && matchingTimingEvents([event], timingContext).length === 1);
     // Conflicting measurements are ambiguous: do not pick one by array order.
     const elapsed = timing.length && new Set(timing.map(event => event.actualElapsedMs)).size === 1 ? timing[0].actualElapsedMs : null;
     const feedback = tastings.filter(item => item && attempt.id && item.attemptId === attempt.id)

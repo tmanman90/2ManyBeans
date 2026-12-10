@@ -9,11 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
-import { attemptCompletionCommand, buildTimingEvent, timingContextFromRecipe, timingMemoryLearns } from '../src/lib/brewTimingMemory.js';
+import { attemptCompletionCommand, buildTimingEvent, selectTimingMemory, timingContextFromRecipe, timingMemoryLearns } from '../src/lib/brewTimingMemory.js';
+import { projectBrewEvidence } from '../api/_lib/ruphusBrewEvidence.js';
 import { routeFor, validateRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { generateSd1Recipe } from '../src/lib/sd1Generation.js';
 import { slotForRecipe, keepsFlatRecipe } from '../src/lib/brewSlots.js';
-import { getBrewMethod, isManualBrewMethod, recipeCardBrewMethod } from '../src/lib/brewMethods.js';
+import { getBrewMethod, isManualBrewMethod, latestHandBrewRecipe, recipeCardBrewMethod } from '../src/lib/brewMethods.js';
 import { normalizeTastingMethod } from '../src/lib/brewContext.js';
 import { resolveTastingLaunchMethod } from '../src/lib/ruphus/launch.js';
 
@@ -61,10 +62,14 @@ test('Brew on the SD1 opens the Mameya source recipe; it never reaches the model
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     import { useHandBrew } from './src/hooks/useHandBrew.js';
-    const bean = { id: 'bean-1', name: 'Koffee Mameya Ethiopia', roaster: 'Koffee Mameya', handBrewRecipe: { device: 'v60', title: 'old V60' } };
+    import { generateSd1Recipe } from './src/lib/sd1Generation.js';
+    const bean = { id: 'bean-1', name: 'Koffee Mameya Ethiopia', roaster: 'Koffee Mameya', userCoffeeGrams: 15, handBrewRecipe: { device: 'v60', title: 'old V60', userCoffeeGrams: 15 } };
+    const coffeeshop = { ...generateSd1Recipe({ sourceId: 'thecoffeeshop-sd1-10', dose: 12 }), userCoffeeGrams: 12 };
+    const savedBean = { ...bean, id: 'bean-2', handBrewRecipes: { sd1: coffeeshop } };
     function App() {
       const handBrew = useHandBrew((id, payload) => { (window.__writes ||= []).push(payload); return Promise.resolve(); }, () => Promise.resolve());
       return <><button onClick={() => handBrew.handleBrewHandBrew(bean, null, false, 'sd1')}>Brew</button>
+        <button onClick={() => handBrew.handleBrewHandBrew(savedBean, null, true, 'sd1')}>Regenerate</button>
         <output data-recipe>{JSON.stringify(handBrew.handBrewRecipe ? { device: handBrew.handBrewRecipe.device, sourceId: handBrew.handBrewRecipe.sourceId, coffeeGrams: handBrew.handBrewRecipe.coffeeGrams } : null)}</output>
         <output data-iced>{String(handBrew.handBrewIcedUnsupported)}</output>
         <output data-error>{String(handBrew.handBrewError)}</output></>;
@@ -89,17 +94,34 @@ test('Brew on the SD1 opens the Mameya source recipe; it never reaches the model
     assert.deepEqual(await page.evaluate(() => window.__calls || []), []);
     const writes = await page.evaluate(() => window.__writes);
     assert.deepEqual(Object.keys(writes[0]), ['handBrewRecipes.sd1'], 'only the SD1 slot is written, never handBrewRecipe or handBrewRecipes.v60');
-    assert.equal(writes[0]['handBrewRecipes.sd1'].userCoffeeGrams, 10);
+    assert.equal(writes[0]['handBrewRecipes.sd1'].userCoffeeGrams, 10, 'the first SD1 open uses the SD1 default, not the 15g V60 dose');
+    await page.getByRole('button', { name: 'Regenerate' }).click();
+    await page.waitForFunction(() => window.__writes?.length === 2);
+    const regenerated = (await page.evaluate(() => window.__writes))[1]['handBrewRecipes.sd1'];
+    assert.equal(regenerated.sourceId, 'thecoffeeshop-sd1-10', 'regenerate keeps the saved source');
+    assert.equal(regenerated.coffeeGrams, 12, 'and its saved dose');
   });
 });
 
-test('an SD1 brew completes its sd1_hot attempt, and its timing is not learned or filed under V60', () => {
+test('an SD1 brew is recorded under the SD1 and completes its sd1_hot attempt, but is not learned from', () => {
   const context = timingContextFromRecipe({ beanId: 'bean-1', recipe: sd1 });
   assert.equal(context.device, 'sd1');
-  const snapshot = { ...context, sessionId: 'sd1-1', attemptId: 'attempt-1', revisionId: 'revision-1', actualElapsedMs: 246000, completionKind: 'natural', sourceEvents: { 'first-water': 0, 'extraction:complete': 246000 } };
+  const scaleSummary = { protocol: 'fake', model: 'Acaia Pearl', curve: [0, 40, 80], perStep: [], finalWaterG: 160 };
+  const snapshot = { ...context, sessionId: 'sd1-1', attemptId: 'attempt-1', revisionId: 'revision-1', actualElapsedMs: 245000, completionKind: 'userFinished', sourceEvents: { 'first-water': 0, 'extraction:complete': 245000 }, scaleSummary, createdAt: 1 };
   assert.equal(timingMemoryLearns('sd1'), false);
   assert.equal(timingMemoryLearns('v60'), true);
-  assert.equal(buildTimingEvent(snapshot), null);
+  const event = buildTimingEvent(snapshot);
+  assert.ok(event, 'the brew is recorded');
+  assert.equal(event.device, 'sd1');
+  assert.equal(event.kalitaSize, null);
+  assert.equal(event.v60Variant, null);
+  assert.equal(event.actualElapsedMs, 245000);
+  assert.equal(event.attemptId, 'attempt-1');
+  assert.equal(event.scaleSummary.finalWaterG, 160);
+  assert.equal(selectTimingMemory([event], context), null, 'no "last brew" learning for the SD1');
+  assert.equal(selectTimingMemory([event], { ...context, device: 'v60', v60Variant: 'classic' }), null, 'never filed under V60');
+  const [brew] = projectBrewEvidence([{ id: 'attempt-1', coffeeId: 'bean-1', revisionId: 'revision-1', status: 'completed', snapshot: sd1 }], [event]);
+  assert.equal(brew.actualElapsedMs, 245000, 'Ruphus sees the measured SD1 brew');
   assert.deepEqual(attemptCompletionCommand('bean-1', snapshot), {
     actionId: 'complete_attempt-1', mode: 'complete_attempt', coffeeId: 'bean-1', slotKey: 'sd1_hot', attemptId: 'attempt-1', expectedRevisionId: 'revision-1',
   });
@@ -128,6 +150,12 @@ test('the SD1 is a manual brewer with its own name, slot and card route', () => 
   assert.equal(keepsFlatRecipe(sd1), false);
   assert.equal(keepsFlatRecipe({ device: 'v60' }), true);
   assert.equal(normalizeTastingMethod('sd1'), 'sd1_hot');
+  const olderV60 = { device: 'v60', title: 'V60', generatedAt: '2026-12-01T08:00:00Z' };
+  const newerSd1 = { ...sd1, generatedAt: '2026-12-09T08:00:00Z' };
+  assert.equal(latestHandBrewRecipe({ handBrewRecipe: olderV60, handBrewRecipes: { v60: olderV60, sd1: newerSd1 } }), newerSd1, 'a newer SD1 recipe is the latest hand brew');
+  assert.equal(latestHandBrewRecipe({ handBrewRecipe: { ...olderV60, generatedAt: '2026-12-10T08:00:00Z' }, handBrewRecipes: { sd1: newerSd1 } }).device, 'v60');
+  assert.equal(latestHandBrewRecipe({ handBrewRecipes: { sd1: newerSd1 } }), newerSd1);
+  assert.equal(latestHandBrewRecipe({}), null);
   assert.equal(resolveTastingLaunchMethod({ slotKey: 'sd1_hot' }), 'sd1_hot');
   assert.equal(resolveTastingLaunchMethod({ method: 'sd1', mode: 'hot' }), 'sd1_hot');
   assert.equal(resolveTastingLaunchMethod({ method: 'sd1', mode: 'iced' }), null);

@@ -13,20 +13,24 @@ export const BREW_SLOTS = Object.freeze({
   kalita_hot: Object.freeze({ path: Object.freeze(['handBrewRecipes', 'kalita']), method: 'kalita', device: 'kalita', mode: 'hot', display: 'hot Kalita', title: 'Hot Kalita', legacyFlatMirror: true }),
   kalita_iced: Object.freeze({ path: Object.freeze(['handBrewIcedRecipes', 'kalita']), method: 'kalita', device: 'kalita', mode: 'iced', display: 'iced Kalita', title: 'Iced Kalita' }),
   espresso: Object.freeze({ path: Object.freeze(['espressoRecipe']), method: 'espresso', device: 'espresso', mode: 'hot', display: 'espresso', title: 'Espresso' }),
-  // Offered to the agent only for an owner whose brewer is the SD1: an older
-  // app bundle cannot open this slot (see agentSlotKeys).
-  sd1_hot: Object.freeze({ path: Object.freeze(['handBrewRecipes', 'sd1']), method: 'sd1', device: 'sd1', mode: 'hot', display: 'Suprima SD1', title: 'Suprima SD1', ownerBrewerOnly: true }),
+  // clientCapability: an older app bundle cannot open this slot, so the agent
+  // offers it only to a client that declares the capability (agentSlotKeys).
+  sd1_hot: Object.freeze({ path: Object.freeze(['handBrewRecipes', 'sd1']), method: 'sd1', device: 'sd1', mode: 'hot', display: 'Suprima SD1', title: 'Suprima SD1', clientCapability: 'sd1_hot' }),
 });
 
 export const SLOT_KEYS = Object.freeze(Object.keys(BREW_SLOTS));
 
 /**
- * Slots the agent may name for one owner. A slot marked ownerBrewerOnly is
- * included only when it is the owner's default slot.
+ * Slots the agent may name in one request. A slot that needs a client
+ * capability is included only when the request offers it (see
+ * api/_lib/ruphusAgentSlots.js).
  */
-export function agentSlotKeys(defaultSlot = null) {
-  return SLOT_KEYS.filter((key) => !BREW_SLOTS[key].ownerBrewerOnly || key === defaultSlot);
+export function agentSlotKeys(offeredSlots = []) {
+  return SLOT_KEYS.filter((key) => !BREW_SLOTS[key].clientCapability || offeredSlots.includes(key));
 }
+
+/** Capabilities a current app bundle declares to the agent. */
+export const AGENT_SLOT_CAPABILITIES = Object.freeze(SLOT_KEYS.map((key) => BREW_SLOTS[key].clientCapability).filter(Boolean));
 
 /** Slots whose recipe lives in a handBrewRecipes / handBrewIcedRecipes map. */
 export const HAND_BREW_SLOT_KEYS = Object.freeze(SLOT_KEYS.filter((key) => /^handBrew(?:Iced)?Recipes$/.test(BREW_SLOTS[key].path[0])));

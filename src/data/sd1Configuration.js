@@ -17,4 +17,6 @@ export const SD1_CONFIGURATION = Object.freeze({
   // medium-fine is one notch finer.
   grindBaselineMicrons: 750,
   grindBaselineLabel: 'SD1 medium-fine app estimate',
+  // Both sources' words for the grind; shown instead of the app's micron band.
+  grindDescription: 'Medium-fine',
 });

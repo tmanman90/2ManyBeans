@@ -270,6 +270,9 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   };
   installServerField(result, '__ruphusRefs', clone(snapshot.refs));
   installServerField(result, '__ruphusServerSnapshot', snapshot);
+  // An SD1 recipe on any coffee is a sign the owner brews the SD1, whatever the
+  // Settings brewer is (see ruphusAgentSlots.js).
+  installServerField(result, '__ruphusSd1Recipes', coffees.some((coffee) => Boolean(coffee?.handBrewRecipes?.sd1)));
   installServerField(result, '__ruphusLaunchContext', launchForTurn);
   installServerField(result, '__ruphusLaunchHintConsumed', launchHintConsumed);
   installServerField(result, '__ruphusHistoryWidened', widened);

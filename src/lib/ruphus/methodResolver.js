@@ -19,11 +19,12 @@ const recent = (record, now, days) => {
   return !Number.isFinite(now) || now - date <= days * 86400000;
 };
 const explicitMode = (text) => /\biced\b|\bcold\b/i.test(String(text || '')) ? 'iced' : /\bhot\b/i.test(String(text || '')) ? 'hot' : null;
+// The same brewer in the asked mode. A hot-only brewer (the SD1) stays hot:
+// "it went cold" about an SD1 cup is still the SD1.
 const applyMode = (value, mode) => {
   if (value === 'aiden' || value === 'espresso' || !mode || !value) return value;
   const moded = `${value.split('_')[0]}_${mode}`;
-  // A brewer without that mode (an iced SD1) resolves to no slot.
-  return SLOT_KEYS.includes(moded) ? moded : null;
+  return SLOT_KEYS.includes(moded) ? moded : value;
 };
 const recordTime = (record) => {
   const value = Date.parse(record?.date || record?.createdAt || record?.updatedAt || record?.lastBrewDate || '');
@@ -165,7 +166,7 @@ export function resolveMethod(input = {}) {
       if (matchingRecipes.length > 1) return { ask: matchingRecipes.map((item) => ({ slot: item, displayName: DISPLAY[item] })), tier: 'M6' };
       if (input.defaultMethod) {
         const base = slot(input.defaultMethod);
-        if (base) return methodResult(base === 'aiden' ? base : `${base.split('_')[0]}_${mode}`, 'M5');
+        if (base) return methodResult(applyMode(base, mode), 'M5');
       }
       return { ask: [], tier: 'M6' };
     }
@@ -180,7 +181,7 @@ export function resolveMethod(input = {}) {
   const uniqueRecipes = [...new Set(recipes)];
   if (uniqueRecipes.length === 1) {
     const only = uniqueRecipes[0];
-    if (mode && !only.endsWith(mode)) return methodResult(`${only.split('_')[0]}_${mode}`, 'M3');
+    if (mode && !only.endsWith(mode)) return methodResult(applyMode(only, mode), 'M3');
     return methodResult(only, 'M3');
   }
   const changeRequest = input.isChangeRequest === true || /\b(?:change|adjust|tune|recommend|improve|fix|what should I)\b/i.test(requestText);
@@ -201,7 +202,6 @@ export function resolveMethod(input = {}) {
   const candidates = uniqueRecipes.length > 1 ? uniqueRecipes : [...new Set([...uniqueRecorded])];
   if (changeRequest && candidates.length > 1) return { ask: candidates.map((item) => ({ slot: item, displayName: DISPLAY[item] })), tier: 'M6' };
   if (candidates.length === 1) return methodResult(candidates[0], 'M6');
-  // The default brewer in the asked mode; none when it has no such mode (an iced SD1).
   if (mode && input.defaultMethod) {
     const moded = applyMode(slot(input.defaultMethod), mode);
     if (moded) return methodResult(moded, 'M5');

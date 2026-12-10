@@ -243,19 +243,6 @@ export const useAppData = (uid) => {
   // bean field. No optimistic local mutation: a rejected write must remain
   // visibly retryable in the timer rather than looking saved.
   const saveHandBrewTiming = useCallback(async (beanId, snapshot) => {
-    if (snapshot?.device && !timingMemoryLearns(snapshot.device)) {
-      // No timing memory for this brewer yet; the brew attempt still completes.
-      if (!uid || !beanId) return { status: 'failed', error: 'This brew timing record is incomplete.' };
-      try {
-        const completion = attemptCompletionCommand(beanId, snapshot);
-        if (completion) await executeRecipeCommand(completion);
-        await refetch();
-        return { status: 'unlearned' };
-      } catch (error) {
-        console.warn('[timingMemory] attempt completion failed:', error?.message || error);
-        return { status: 'failed', error: 'Could not record this brew. Try again.' };
-      }
-    }
     const event = buildTimingEvent(snapshot);
     if (!uid || !beanId || !event || event.beanId !== beanId) {
       return { status: 'failed', error: 'This brew timing record is incomplete.' };
@@ -276,7 +263,8 @@ export const useAppData = (uid) => {
       const completion = attemptCompletionCommand(beanId, event);
       if (completion) await executeRecipeCommand(completion);
       await refetch();
-      return { status: 'saved' };
+      // Recorded either way; an SD1 brew is not learned from yet.
+      return { status: timingMemoryLearns(event.device) ? 'saved' : 'unlearned' };
     } catch (error) {
       console.warn('[timingMemory] save failed:', error?.message || error);
       return { status: 'failed', error: 'Could not save brew timing. Try again.' };

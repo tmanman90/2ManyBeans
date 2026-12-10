@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { buildDynamicEvidenceBlock } from '../ruphusPrompt.js';
 import { SLOT_KEYS } from '../../../src/lib/ruphus/contracts.js';
 import { agentSlotKeys } from '../../../src/lib/brewSlots.js';
+import { agentSlotsForContext } from '../ruphusAgentSlots.js';
 import {
   RUPHUS_GPT6_LUNA_PROMPT,
   RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS,
@@ -86,11 +87,12 @@ const responseSchema = (slotKeys) => Object.freeze({
   required: ['intent', 'state', 'text', 'coffeeRef', 'slot'],
 });
 
-// The response slots match the tool slots of the same request (agentSlotKeys):
-// an SD1 owner's requests add sd1_hot, every other request is unchanged.
+// The response slots match the tool slots of the same request
+// (agentSlotsForContext): an SD1 request adds sd1_hot, every other request
+// is unchanged.
 export const RUPHUS_RESPONSE_SCHEMA = responseSchema(agentSlotKeys());
 
-// An SD1 owner's request appends the SD1 rules to whichever profile runs.
+// An SD1 request appends the SD1 rules to whichever profile runs.
 function withSd1Notes(request, slotKeys) {
   return {
     ...request,
@@ -241,7 +243,7 @@ export function createOpenAIProvider({ client, instructions = '', maxOutputToken
       inputSequences.set(turnId, input);
       let response;
       try {
-        const slotKeys = agentSlotKeys(context?.__ruphusServerSnapshot?.setup?.defaultMethod);
+        const slotKeys = agentSlotsForContext(context);
         response = await sdk.responses.create(buildOpenAIRequest({ instructions, input, tools, model, maxOutputTokens, slotKeys }));
       } catch (error) {
         // Keep provider failures typed and secret-free. The orchestrator and

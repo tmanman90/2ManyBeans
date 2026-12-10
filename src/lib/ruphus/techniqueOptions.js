@@ -441,6 +441,13 @@ function manualSourceGrindAdjustment(record, intent) {
   throw new RangeError(`No grind adjustment for source brewer: ${String(brewer)}`);
 }
 
+// The SD1 sources call their grind medium-fine; the app's micron bands would
+// name the same 750 microns differently. Keep the sources' words, the microns
+// and the grinder setting.
+export function withSourceGrindWords(grindSize, equipment) {
+  return grindSize && equipment?.brewer === 'sd1' ? { ...grindSize, description: SD1_CONFIGURATION.grindDescription } : grindSize;
+}
+
 function personalizedManualSourceGrind(record, intent, configuration) {
   const baseline = manualSourceGrindBaseline(record);
   if (!baseline) return null;
@@ -879,7 +886,7 @@ export function generateManualSourceTechniqueOption(idOrRequest, intent = {}, co
   const grindEnvelope = personalizedManualSourceGrind(record, intent, mergedConfiguration);
   const recipe = recipeFromManualSourceProjection(projection, { techniqueId: option.familyId, techniqueLabel: option.name });
   if (grindEnvelope) {
-    recipe.grindSize = grindEnvelope.grindSize;
+    recipe.grindSize = withSourceGrindWords(grindEnvelope.grindSize, record.equipment);
     recipe.sourceLineage = { ...recipe.sourceLineage, grindAdaptation: grindEnvelope.grindAdaptation };
   }
   return {

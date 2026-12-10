@@ -18,7 +18,7 @@ import { lockSwipeAxis, resolveCardSwipe } from '../lib/cardSwipe';
 import { fonts } from '../styles/theme';
 import { getPeakStatus, daysSinceRoast, formatDate } from '../lib/peakStatus';
 import { summarizeSourceInsights } from '../lib/sourceInsights';
-import { getBrewMethod, hasSavedBrewProfile } from '../lib/brewMethods';
+import { getBrewMethod, hasSavedBrewProfile, latestHandBrewRecipe } from '../lib/brewMethods';
 import { usePreferences } from '../hooks/useUserProfile';
 import { tastingIcon, tastingIconImage } from '../lib/tastingIcons';
 import { useStrippedBag, bagPhotoFor } from '../lib/stripBg';
@@ -326,6 +326,8 @@ const RedFrame = ({ children }) => (
 
 export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClose, onLearn, learnLabel = 'Learn', onAskRuphus, onReturn, onFreeze, onFinish, onEdit, onRestore, onDelete, onOpenTasting, showBrewProfile = false, siblings = null, onNavigate = null, onUndoRecipe = null }) {
   const { preferences } = usePreferences();
+  // The newest hand-brew recipe: an SD1 recipe is never in the flat field.
+  const handBrewRecipe = latestHandBrewRecipe(bean);
   const [flipped, setFlipped] = useState(false);
   const [insightOpen, setInsightOpen] = useState(false);
   const reduce = useReducedMotion();
@@ -762,14 +764,14 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
                   </Panel>
 
                   {/* Saved brew profile (archive only) — read-only recap of stored recipes */}
-                  {hasSavedBrewProfile({ showBrewProfile, aidenRecipe: bean.aidenRecipe, handBrewRecipe: bean.handBrewRecipe, espressoRecipe: bean.espressoRecipe }) && (
+                  {hasSavedBrewProfile({ showBrewProfile, aidenRecipe: bean.aidenRecipe, handBrewRecipe: handBrewRecipe, espressoRecipe: bean.espressoRecipe }) && (
                     <Panel>
                       <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
                         <Coffee size={26} color={INK} strokeWidth={1.5} style={{ flexShrink: 0, marginTop: 2 }} />
                         <div style={{ borderLeft: `1px solid ${HAIR}`, paddingLeft: 14, flex: 1, minWidth: 0 }}>
                           <div style={{ ...lbl, fontSize: 11, color: INK, marginBottom: 8 }}>Brew Profile</div>
                           {bean.aidenRecipe && (
-                            <div style={{ marginBottom: bean.handBrewRecipe ? 10 : 0 }}>
+                            <div style={{ marginBottom: handBrewRecipe ? 10 : 0 }}>
                               <RecipeProvenanceStrip provenance={bean.recipeProvenance?.aiden} onUndo={onUndoRecipe ? () => onUndoRecipe(bean.recipeProvenance.aiden) : undefined} />
                               <div style={{ fontFamily: G, fontSize: 12.5, fontWeight: 700, color: '#3A3632', marginBottom: 2 }}>Aiden Recipe</div>
                               <div style={{ fontFamily: G, fontSize: 13, color: GRAY, lineHeight: 1.5 }}>
@@ -777,17 +779,17 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
                               </div>
                             </div>
                           )}
-                          {bean.handBrewRecipe && (
+                          {handBrewRecipe && (
                             <div>
-                              {(() => { const slotKey = slotForRecipe(bean.handBrewRecipe); const provenance = bean.recipeProvenance?.[slotKey]; return <RecipeProvenanceStrip provenance={provenance} onUndo={onUndoRecipe ? () => onUndoRecipe(provenance) : undefined} />; })()}
-                              <div style={{ fontFamily: G, fontSize: 12.5, fontWeight: 700, color: '#3A3632', marginBottom: 2 }}>{bean.handBrewRecipe.title || 'Hand Brew'}</div>
+                              {(() => { const slotKey = slotForRecipe(handBrewRecipe); const provenance = bean.recipeProvenance?.[slotKey]; return <RecipeProvenanceStrip provenance={provenance} onUndo={onUndoRecipe ? () => onUndoRecipe(provenance) : undefined} />; })()}
+                              <div style={{ fontFamily: G, fontSize: 12.5, fontWeight: 700, color: '#3A3632', marginBottom: 2 }}>{handBrewRecipe.title || 'Hand Brew'}</div>
                               <div style={{ fontFamily: G, fontSize: 13, color: GRAY, lineHeight: 1.5 }}>
-                                {[bean.handBrewRecipe.method, bean.handBrewRecipe.coffeeGrams && bean.handBrewRecipe.waterGrams && `${bean.handBrewRecipe.coffeeGrams}g / ${bean.handBrewRecipe.waterGrams}g`, bean.handBrewRecipe.ratio, bean.handBrewRecipe.grindSize?.description && `Grind ${bean.handBrewRecipe.grindSize.description}`].filter(Boolean).join(' · ')}
+                                {[handBrewRecipe.device === 'sd1' ? 'Suprima SD1' : handBrewRecipe.method, handBrewRecipe.coffeeGrams && handBrewRecipe.waterGrams && `${handBrewRecipe.coffeeGrams}g / ${handBrewRecipe.waterGrams}g`, handBrewRecipe.ratio, handBrewRecipe.grindSize?.description && `Grind ${handBrewRecipe.grindSize.description}`].filter(Boolean).join(' · ')}
                               </div>
                             </div>
                           )}
                           {bean.espressoRecipe && (
-                            <div style={{ marginTop: bean.aidenRecipe || bean.handBrewRecipe ? 10 : 0 }}>
+                            <div style={{ marginTop: bean.aidenRecipe || handBrewRecipe ? 10 : 0 }}>
                               <RecipeProvenanceStrip provenance={bean.recipeProvenance?.espresso} onUndo={onUndoRecipe && bean.recipeProvenance?.espresso ? () => onUndoRecipe(bean.recipeProvenance.espresso) : undefined} />
                               <div style={{ fontFamily: G, fontSize: 12.5, fontWeight: 700, color: '#3A3632', marginBottom: 2 }}>Espresso</div>
                               <div style={{ fontFamily: G, fontSize: 11.5, color: GRAY }}>{[bean.espressoRecipe.doseGrams && `${bean.espressoRecipe.doseGrams}g`, bean.espressoRecipe.yieldGrams && `${bean.espressoRecipe.yieldGrams}g out`, bean.espressoRecipe.ratio && `1:${bean.espressoRecipe.ratio}`, bean.espressoRecipe.provenance?.label].filter(Boolean).join(' · ')}</div>

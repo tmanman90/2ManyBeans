@@ -326,6 +326,17 @@ export const changesEspressoEquipmentIdentity = (key) => (
   ['espressoMachine', 'espressoMachineName', 'espressoBasketDoseGrams', 'espressoBasket', 'espressoGrinder', 'espressoGrinderModel', 'espressoGrinderCustomName'].includes(key)
 );
 
+// The most recent hand-brew recipe on a bean. The SD1 recipe is never in the
+// flat handBrewRecipe field, so a newer SD1 recipe must win over an older
+// flat V60 or Kalita recipe.
+export function latestHandBrewRecipe(bean = {}) {
+  const flat = bean?.handBrewRecipe || null;
+  const sd1 = bean?.handBrewRecipes?.sd1 || null;
+  if (!sd1) return flat;
+  if (!flat) return sd1;
+  return Date.parse(sd1.generatedAt || '') > Date.parse(flat.generatedAt || '') || !flat.generatedAt ? sd1 : flat;
+}
+
 // Archived bean cards show the recipe that was actually saved with the bean.
 // This is independent of the user's current brew preference, which may have
 // changed since the recipe was created.

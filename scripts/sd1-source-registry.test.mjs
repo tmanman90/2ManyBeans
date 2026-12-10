@@ -90,6 +90,8 @@ test('the SD1 recipe carries the app grind estimate, never a V60 baseline', () =
   assert.ok(recipe.grindSize, 'grindSize is set');
   assert.ok(Math.abs(recipe.grindSize.microns - SD1_CONFIGURATION.grindBaselineMicrons) <= 30, `near 750 microns, got ${recipe.grindSize.microns}`);
   assert.equal(recipe.sourceLineage.grindAdaptation.baselineKind, 'app-estimate');
+  assert.equal(recipe.grindSize.description, 'Medium-fine', "the sources' words, not the app's micron band");
+  assert.equal(recipe.grindSize.setting, '6.2');
   assert.equal(recipe.sourceLineage.grindAdaptation.baselineMicrons, 750);
   assert.equal(recipe.sourceLineage.grindAdaptation.adjustmentMicrons, 0);
   // A bean intent that moves the V60 grind does not move the SD1 grind.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRuphusTools, isExplicitTechniqueReuseRequest, isHistoricalTechniqueInspectionRequest } from '../api/_lib/ruphusTools.js';
 import { runRuphusTurn } from '../api/_lib/ruphusOrchestrator.js';
-import { addRuphusSourceFormatCapability, RUPHUS_SOURCE_FORMAT_CAPABILITY } from '../src/lib/ruphus/streamAgent.js';
+import { addRuphusAgentCapabilities, RUPHUS_SOURCE_FORMAT_CAPABILITY } from '../src/lib/ruphus/streamAgent.js';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 import { generateV60SwitchRecipe } from '../src/lib/v60SwitchAdapter.js';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
@@ -338,9 +338,9 @@ test('Switch source route fails closed for size/filter mismatches and keeps stan
 
 test('stream client advertises the source-format capability without mutating caller state', () => {
   const body = { turnId: 'switch-capability', commandCapabilities: ['existing-capability', RUPHUS_SOURCE_FORMAT_CAPABILITY] };
-  const enriched = addRuphusSourceFormatCapability(body);
+  const enriched = addRuphusAgentCapabilities(body);
   assert.deepEqual(body.commandCapabilities, ['existing-capability', RUPHUS_SOURCE_FORMAT_CAPABILITY]);
-  assert.deepEqual(enriched.commandCapabilities, ['existing-capability', RUPHUS_SOURCE_FORMAT_CAPABILITY]);
+  assert.deepEqual(enriched.commandCapabilities, ['existing-capability', RUPHUS_SOURCE_FORMAT_CAPABILITY, 'sd1_hot']);
   assert.notEqual(enriched, body);
-  assert.equal(addRuphusSourceFormatCapability({}).commandCapabilities.includes(RUPHUS_SOURCE_FORMAT_CAPABILITY), true);
+  assert.equal(addRuphusAgentCapabilities({}).commandCapabilities.includes(RUPHUS_SOURCE_FORMAT_CAPABILITY), true);
 });

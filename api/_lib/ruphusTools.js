@@ -1,7 +1,8 @@
 import { hasUnsupportedSensoryInference, SENSORY_UNCERTAINTY_CORRECTION } from './ruphusSensoryConsistency.js';
 import { canonicalHash, clone, hasManualSourceProjection, RECIPE_TECHNIQUE_EXPERIMENT_PROTOCOL_VERSION, SLOT_KEYS } from '../../src/lib/ruphus/contracts.js';
 import { makeArtifact } from '../../src/lib/ruphus/artifactRegistry.js';
-import { HAND_BREW_SLOT_KEYS, SLOT_DISPLAY, TECHNIQUE_SLOT_KEYS, agentSlotKeys, slotDevice, slotForDevice } from '../../src/lib/brewSlots.js';
+import { HAND_BREW_SLOT_KEYS, SLOT_DISPLAY, TECHNIQUE_SLOT_KEYS, slotDevice, slotForDevice } from '../../src/lib/brewSlots.js';
+import { agentSlotsForContext } from './ruphusAgentSlots.js';
 import { SD1_CONFIGURATION } from '../../src/data/sd1Configuration.js';
 import { generateSd1Recipe } from '../../src/lib/sd1Generation.js';
 import { canonicalRecipeSnapshot, validateExecutableRecipe } from '../../src/lib/ruphus/legacyRecipeResolver.js';
@@ -249,7 +250,8 @@ const sourceControlAvailability = (recipe) => {
   const allowedControls = [];
   if (Number.isFinite(projection.coffeeGrams) && Number.isFinite(projection.water?.value)) allowedControls.push('ratio');
   if (Number.isFinite(projection.temperature?.value)) allowedControls.push('temperature');
-  if (Number.isFinite(projection.grind?.microns)) allowedControls.push('grind');
+  // The SD1 sources give no microns; its grind moves from the app's estimate.
+  if (Number.isFinite(projection.grind?.microns) || projection.equipment?.brewer === 'sd1') allowedControls.push('grind');
   const doseBounds = adaptedDoseBounds(projection.sourceSnapshot);
   if (Number.isFinite(projection.coffeeGrams) && doseBounds) allowedControls.push('servingDoseGrams');
   if (!allowedControls.length) return null;
@@ -885,7 +887,7 @@ function sourceFormatSupported(context) {
 export function isExplicitTechniqueReuseRequest(value = '') {
   const text = String(value || '').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
   if (!text) return false;
-  const reference = /\b(?:first|1st|second|2nd|third|3rd|last|that|those|kurasu|fuglen|foundation|vibrant|onyx|ozone|hario|matt|mameya|glitch|suprima)\b/i.test(text);
+  const reference = /\b(?:first|1st|second|2nd|third|3rd|last|that|those|kurasu|fuglen|foundation|vibrant|onyx|ozone|hario|matt)\b/i.test(text);
   const explicitVerb = /\b(?:use|try|brew|prepare|make|pick|choose|revisit|repeat)\b/i.test(text);
   const namedRepeat = /\bshow\b[\s\S]*\b(?:again|back|repeat)\b/i.test(text)
     && !/\b(?:first|1st|second|2nd|third|3rd|last|that|those)\b/i.test(text);
@@ -1158,7 +1160,7 @@ function techniqueDraftRecipe(context, saved, slotKey, coffeeId) {
     if (current?.device === 'sd1') return { recipe: current, configurationRequested: false };
     return { recipe: { device: 'sd1', method: 'sd1', mode: 'hot', isIced: false, variant: 'standard', model: SD1_CONFIGURATION.model, filter: SD1_CONFIGURATION.filter, ...(explicitDose ? { coffeeGrams: Number(explicitDose) } : {}) }, configurationRequested: false };
   }
-  if (slotKey !== 'v60_hot') return { message: 'Technique options are available for a hot V60, Kalita Wave, ribbed Switch or Suprima SD1.' };
+  if (slotKey !== 'v60_hot') return { message: offersSd1(context) ? 'Technique options are available for a hot V60, Kalita Wave, ribbed Switch or Suprima SD1.' : 'Technique options are available for a hot V60, Kalita Wave or ribbed Switch.' };
   // This is methodResolver's fixed protocol label, not localized UI copy.
   // Context and source-discovery regressions pin the explicit classic binding.
   const explicitClassic = context.methodBinding?.source === 'M1'
@@ -1173,6 +1175,10 @@ function techniqueDraftRecipe(context, saved, slotKey, coffeeId) {
   if (current && currentVariant === variant && String(current.v60Size || '02') === size) return { recipe: current, configurationRequested: Boolean(requestedVariant || namedSize) };
   return { recipe: { device: 'v60', method: 'v60', mode: 'hot', isIced: false, variant, v60Size: size, configurationKey: variant === 'switch' ? `v60:${size}:standard-paper:switch:hot` : `v60:${size}:standard-paper`, ...(explicitDose ? { coffeeGrams: Number(explicitDose) } : {}) }, configurationRequested: Boolean(requestedVariant || namedSize) };
 }
+
+// The SD1 is named only to a request that can see the SD1 slot; every other
+// request keeps the pre-SD1 wording.
+const offersSd1 = (context) => agentSlotsForContext(context).includes('sd1_hot');
 
 function techniqueReadinessMatches(context, { coffeeRef, slotKey, target = null, kind = null } = {}) {
   const ready = context?.proposalState?.techniqueReady;
@@ -1215,9 +1221,9 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     return result;
   };
   const snapshot = context.__ruphusServerSnapshot || context.rotationSnapshot || { coffees: [], refs: {} };
-  // Built per request: an SD1 slot is offered only to an owner whose brewer
-  // is the SD1, so older app bundles never receive an SD1 recipe.
-  const ownerSlots = agentSlotKeys(snapshot.setup?.defaultMethod);
+  // Built per request: the SD1 slot only for a capable app bundle and an SD1
+  // conversation, so older bundles never receive an SD1 recipe.
+  const ownerSlots = agentSlotsForContext(context);
   const ownerTechniqueSlots = TECHNIQUE_SLOT_KEYS.filter((key) => ownerSlots.includes(key));
   const refs = context.__ruphusRefs ? { ...context.__ruphusRefs } : { ...(snapshot.refs || {}) };
   const resolveId = (coffeeRef) => refs[coffeeRef] || null;
@@ -1445,7 +1451,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     forbidOwner(args);
     const requestedSlot = args.slot ?? args.slotKey;
     if (SLOT_KEYS.includes(requestedSlot) && !ownerSlots.includes(requestedSlot)) {
-      return { ok: false, actionable: false, code: 'unsupported_brewer', message: `${displaySlot(requestedSlot)} recipes are available once it is your brewer in Settings.` };
+      return { ok: false, actionable: false, code: 'unsupported_brewer', message: `${displaySlot(requestedSlot)} recipes need the latest app version.` };
     }
     if (name === 'resolve_coffee') {
       if (typeof args.reference !== 'string' || !args.reference.trim()) throw Object.assign(new Error('reference is required'), { code: 'invalid_tool_input' });
@@ -1931,7 +1937,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
         && !isTechniqueExplorationRequest(context.userText)) {
         return { ok: false, actionable: false, code: 'active_review_target_required', options: [], message: 'An unsaved recipe review is active; read that exact brewer before proposing an ordinary adjustment.' };
       }
-      if (!TECHNIQUE_SLOT_KEYS.includes(slotKey)) return { ok: false, actionable: false, code: 'unsupported_technique_brewer', message: 'Technique exploration is available for a saved hot V60, Kalita, Switch or Suprima SD1 recipe.' };
+      if (!TECHNIQUE_SLOT_KEYS.includes(slotKey)) return { ok: false, actionable: false, code: 'unsupported_technique_brewer', message: offersSd1(context) ? 'Technique exploration is available for a saved hot V60, Kalita, Switch or Suprima SD1 recipe.' : 'Technique exploration is available for a saved hot V60, Kalita, or Switch recipe.' };
       const historical = historicalInspectionArtifact(context, { coffeeRef: args.coffeeRef, coffeeId, slotKey });
       if (historical?.status === 'matched') {
         return {
@@ -2180,7 +2186,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     if (experimentHasSelection && !techniqueExperiment) return { ok: false, code: 'invalid_proposal_intent', message: 'Technique experiments must use a supported source-backed technique intent.' };
     if (techniqueExperiment && args.change) return { ok: false, code: 'invalid_proposal_intent', message: 'Choose either one recipe adjustment or one technique experiment, not both.' };
     if (!SLOT_KEYS.includes(slotKey)) throw Object.assign(new Error('resolved recipe slot is required'), { code: 'slot_required' });
-    if (techniqueExperiment && (manualSourceExperiment ? !TECHNIQUE_SLOT_KEYS.includes(slotKey) : slotKey !== 'v60_hot')) return { ok: false, code: 'unsupported_technique_brewer', message: manualSourceExperiment ? 'Source-backed technique experiments support hot V60, Switch 03, Kalita Wave and Suprima SD1.' : 'V60 technique experiments support hot V60.' };
+    if (techniqueExperiment && (manualSourceExperiment ? !TECHNIQUE_SLOT_KEYS.includes(slotKey) : slotKey !== 'v60_hot')) return { ok: false, code: 'unsupported_technique_brewer', message: manualSourceExperiment ? (offersSd1(context) ? 'Source-backed technique experiments support hot V60, Switch 03, Kalita Wave and Suprima SD1.' : 'Source-backed technique experiments support hot V60, Switch 03, and Kalita Wave.') : 'V60 technique experiments support hot V60.' };
     if (manualSourceExperiment && !sourceFormatSupported(context)) return { ok: false, code: 'source_format_unsupported', message: 'Update the app before starting a source-backed schedule; this version can still read the source details.' };
     const resolvedTarget = context.__ruphusResolvedTargets instanceof Map ? context.__ruphusResolvedTargets.get(`${args.coffeeRef}:${slotKey}`) : null;
     const activeReview = resolvedTarget

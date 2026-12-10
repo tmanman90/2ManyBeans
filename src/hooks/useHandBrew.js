@@ -237,7 +237,9 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     let recipe;
     try {
       const dose = sd1DoseForRequest(requestedDose);
-      recipe = { ...generateSd1Recipe({ dose, grinder: grinderKey }), userCoffeeGrams: dose, generatedAt: new Date().toISOString(), grinder: grinderKey };
+      // Regenerate keeps the saved shop recipe (Mameya or THE COFFEESHOP).
+      const sourceId = saved?.sourceProjection?.sourceId;
+      recipe = { ...generateSd1Recipe({ dose, grinder: grinderKey, ...(sourceId ? { sourceId } : {}) }), userCoffeeGrams: dose, generatedAt: new Date().toISOString(), grinder: grinderKey };
     } catch (error) {
       activeRequestRef.current = null;
       setHandBrewBean(bean);
@@ -291,7 +293,8 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       openSd1Recipe(bean, {
         forceRegenerate,
         grinderKey,
-        requestedDose: generationOverrides.doseOverride ?? Number(bean.userCoffeeGrams || bean.handBrewRecipes?.sd1?.userCoffeeGrams),
+        // Never another brewer's dose: the saved SD1 dose, else the SD1 default.
+        requestedDose: generationOverrides.doseOverride ?? bean.handBrewRecipes?.sd1?.userCoffeeGrams,
       });
       return;
     }
