@@ -4,14 +4,13 @@ import { absentRecipeSourceHash, resolveRecipeSource } from '../../src/lib/ruphu
 import { normalizeClientVersion } from './ruphusRollout.js';
 import { aidenProfileHash } from '../../src/lib/ruphus/aidenProfilePreview.js';
 import { espressoSetupKey, validateEspressoRecipe } from '../../src/lib/espressoRecipes.js';
+import { slotDefinition, slotMethod, slotMode, slotStoragePath } from '../../src/lib/brewSlots.js';
 
 export const MUTATION_MODES = Object.freeze(['apply_proposal', 'brew_once', 'keep_current', 'start_attempt', 'timer_started', 'complete_attempt', 'prepare_attempt', 'promote_attempt', 'undo_revision']);
 export const ORDINARY_MODES = Object.freeze(['replace_active_recipe', 'set_dose', 'set_aiden_grind', 'set_aiden_link']);
 
 const id = (prefix, actionId) => `${prefix}_${String(actionId || Date.now().toString(36)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48)}`;
 const fail = (code, message, details = {}) => { throw Object.assign(new Error(message), { code, details }); };
-const slotMethod = (slotKey) => slotKey === 'aiden' ? 'aiden' : slotKey === 'espresso' ? 'espresso' : slotKey?.startsWith('kalita') ? 'kalita' : 'v60';
-const slotMode = (slotKey) => slotKey?.endsWith('iced') ? 'iced' : 'hot';
 const projection = (bean, slotKey, recipe) => {
   const next = { ...bean };
   if (slotKey === 'aiden') {
@@ -25,10 +24,9 @@ const projection = (bean, slotKey, recipe) => {
     next.espressoRecipe = clone(recipe);
     next.espressoRecipesBySetup = { ...(next.espressoRecipesBySetup || {}), [recipe.setupKey]: clone(recipe) };
   } else {
-    const mapKey = slotMethod(slotKey) === 'kalita' ? 'kalita' : 'v60';
-    const mapName = slotMode(slotKey) === 'iced' ? 'handBrewIcedRecipes' : 'handBrewRecipes';
+    const [mapName, mapKey] = slotStoragePath(slotKey);
     next[mapName] = { ...(next[mapName] || {}), [mapKey]: clone(recipe) };
-    if (mapName === 'handBrewRecipes' && next.handBrewRecipe?.device === recipe.device) next.handBrewRecipe = clone(recipe);
+    if (slotDefinition(slotKey).legacyFlatMirror && next.handBrewRecipe?.device === recipe.device) next.handBrewRecipe = clone(recipe);
   }
   next.activeRevisionIds = { ...(next.activeRevisionIds || {}) };
   return next;
@@ -150,22 +148,22 @@ const applyBeanPatch = (target, patch = {}) => {
 const assertRecipePatch = (patch, slotKey, recipe = null) => {
   if (!patch) return;
   const allowed = new Set(['aidenGrind', 'aidenLink', 'aidenUsedRelay', 'aidenIcedLink', 'aidenIcedUsedRelay']);
-  const method = slotMethod(slotKey); const iced = slotMode(slotKey) === 'iced';
   if (slotKey === 'espresso') {
     if (Object.keys(patch).length !== 1 || !Object.hasOwn(patch, 'espressoRecipe') || canonicalHash(patch.espressoRecipe) !== canonicalHash(recipe)) fail('invalid_action', 'The espresso projection must be the fully validated recipe snapshot.');
     return;
   }
-  const recipeRoot = `${iced ? 'handBrewIcedRecipes' : 'handBrewRecipes'}.${method}`;
+  const [mapName, mapKey] = slotKey === 'aiden' ? [] : slotStoragePath(slotKey);
+  const recipeRoot = slotKey === 'aiden' ? null : `${mapName}.${mapKey}`;
   for (const key of Object.keys(patch)) {
     if (allowed.has(key) && (slotKey === 'aiden' || key !== 'aidenGrind')) continue;
     if (slotKey === 'aiden' && key === 'aidenRecipe') continue;
-    if (key === recipeRoot || key.startsWith(`${recipeRoot}.`)) continue;
-    if (key === (iced ? 'handBrewIcedRecipes' : 'handBrewRecipes')) {
+    if (recipeRoot && (key === recipeRoot || key.startsWith(`${recipeRoot}.`))) continue;
+    if (recipeRoot && key === mapName) {
       const value = patch[key];
-      if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every((entry) => entry === method)) continue;
+      if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every((entry) => entry === mapKey)) continue;
     }
     if (key === 'handBrewRecipe' || key.startsWith('handBrewRecipe.')) {
-      if (slotKey !== 'aiden' && !iced && key === 'handBrewRecipe' && valueMatchesSelected(patch[key], recipe, slotKey)) continue;
+      if (slotDefinition(slotKey).legacyFlatMirror && key === 'handBrewRecipe' && valueMatchesSelected(patch[key], recipe, slotKey)) continue;
     }
     fail('invalid_action', 'Only the selected slot projection may be updated by this command.');
   }
@@ -199,6 +197,7 @@ export function createMemoryCommandStore({ uid = 'user-1', clock = () => Date.no
     }
     const bean = state.beans.get(command.coffeeId);
     if (!bean || bean.ownerId && bean.ownerId !== state.uid) fail('not_found', 'Coffee is not available.');
+    // A set_dose without a slot comes from an app version that only had V60.
     const slotKey = command.slotKey || (command.mode === 'set_aiden_grind' ? 'aiden' : command.mode === 'set_dose' ? 'v60_hot' : null);
     if (!slotKey) fail('invalid_action', 'slotKey is required');
     state.commandMode = command.mode;
@@ -368,8 +367,7 @@ function absenceProjection(bean, slotKey) {
     }
   }
   else {
-    const mapKey = slotMethod(slotKey) === 'kalita' ? 'kalita' : 'v60';
-    const mapName = slotMode(slotKey) === 'iced' ? 'handBrewIcedRecipes' : 'handBrewRecipes';
+    const [mapName, mapKey] = slotStoragePath(slotKey);
     if (next[mapName] && typeof next[mapName] === 'object') {
       next[mapName] = { ...next[mapName] };
       delete next[mapName][mapKey];
@@ -441,6 +439,7 @@ export async function executeRecipeCommand({ db, uid, clientVersion = null, ...c
     const bean = { id: command.coffeeId, ...beanSnap.data() };
     const profileSnap = await tx.get(profileRef);
     const ownerPreferences = profileSnap.exists ? profileSnap.data()?.preferences || null : null;
+    // A set_dose without a slot comes from an app version that only had V60.
     const slotKey = command.slotKey || (command.mode === 'set_aiden_grind' ? 'aiden' : command.mode === 'set_dose' ? 'v60_hot' : null);
     if (!slotKey) fail('invalid_action', 'slotKey is required');
     const currentId = bean.activeRevisionIds?.[slotKey];

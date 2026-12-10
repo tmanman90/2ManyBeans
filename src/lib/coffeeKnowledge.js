@@ -216,7 +216,7 @@ aidenRecipe.
 `;
 
 export const HANDBREW_BREWER_KNOWLEDGE = `
-HAND-BREW (manual pour-over, V60 / Kalita / Chemex):
+HAND-BREW (manual pour-over, V60 / Kalita / Suprima SD1 / Chemex):
 The user pours water by hand and controls ratio, grind, water temperature,
 bloom, pour schedule, and total brew time directly. The app stores a recipe
 per bean with those parameters plus step-by-step pour times. When dialing in,
@@ -225,6 +225,11 @@ with fresh research. V60 has two variants in the app: classic (percolation
 only) and Switch (a valve-equipped V60 that can also run immersion — see
 V60 SWITCH below). The classic drainage/drawdown guidance in this file
 applies to the classic V60 only, not the Switch.
+The Suprima SD1 (Suprima Instruments, made by Suji) is a polycarbonate cone
+for conical 02 paper with one central outlet and a nearly flat interior with
+three narrow channels: a slow, semi-immersion brewer, slow by design, that
+runs about 4 minutes for 10g to 160g. Hot only. Its recipes are the shop
+recipes for the SD1 below; the V60 drawdown guidance does not apply to it.
 `;
 
 // --- V60 SWITCH KNOWLEDGE ---

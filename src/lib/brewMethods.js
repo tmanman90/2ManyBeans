@@ -232,6 +232,13 @@ const handBrewGrindLabel = (bean, preferences) => {
   return formatAidenGrind(bean, preferences);
 };
 
+// The SD1 recipe lives only in handBrewRecipes.sd1 and always carries its
+// grind; with no SD1 recipe yet there is no grind to show.
+const sd1GrindLabel = (bean, preferences) => {
+  const grindSize = bean.handBrewRecipes?.sd1?.grindSize;
+  return grindSize ? formatHandBrewGrind(grindSize, preferences) : null;
+};
+
 export const BREW_METHODS = {
   aiden: {
     label: 'Brew with Aiden',
@@ -247,6 +254,11 @@ export const BREW_METHODS = {
     label: 'Kalita Wave Recipe',
     category: 'pourover',
     grindLabel: handBrewGrindLabel,
+  },
+  sd1: {
+    label: 'Suprima SD1 Recipe',
+    category: 'pourover',
+    grindLabel: sd1GrindLabel,
   },
   chemex: {
     label: 'Chemex Recipe',
@@ -297,6 +309,7 @@ const RECIPE_CARD_BREWERS = [
   [/aiden/i, 'aiden'],
   [/espresso/i, 'espresso'],
   [/kalita|wave\s*(?:155|185)/i, 'kalita'],
+  [/suprima|\bsd-?1\b/i, 'sd1'],
   [/v60|hario/i, 'v60'],
   [/chemex/i, 'chemex'],
   [/aero\s*press/i, 'aeropress'],

@@ -8,7 +8,7 @@ import { db } from '../firebase';
 import { today } from '../lib/peakStatus';
 import { deleteBeanPhoto } from '../lib/storage';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
-import { buildTimingEvent, mergeTimingEvent } from '../lib/brewTimingMemory';
+import { attemptCompletionCommand, buildTimingEvent, mergeTimingEvent, timingMemoryLearns } from '../lib/brewTimingMemory';
 import { commandForBeanUpdate, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
 import { canonicalHash } from '../lib/ruphus/contracts';
 import { ruphusClientVersion } from '../lib/ruphus/census';
@@ -243,6 +243,19 @@ export const useAppData = (uid) => {
   // bean field. No optimistic local mutation: a rejected write must remain
   // visibly retryable in the timer rather than looking saved.
   const saveHandBrewTiming = useCallback(async (beanId, snapshot) => {
+    if (snapshot?.device && !timingMemoryLearns(snapshot.device)) {
+      // No timing memory for this brewer yet; the brew attempt still completes.
+      if (!uid || !beanId) return { status: 'failed', error: 'This brew timing record is incomplete.' };
+      try {
+        const completion = attemptCompletionCommand(beanId, snapshot);
+        if (completion) await executeRecipeCommand(completion);
+        await refetch();
+        return { status: 'unlearned' };
+      } catch (error) {
+        console.warn('[timingMemory] attempt completion failed:', error?.message || error);
+        return { status: 'failed', error: 'Could not record this brew. Try again.' };
+      }
+    }
     const event = buildTimingEvent(snapshot);
     if (!uid || !beanId || !event || event.beanId !== beanId) {
       return { status: 'failed', error: 'This brew timing record is incomplete.' };
@@ -260,17 +273,8 @@ export const useAppData = (uid) => {
           updatedAt: serverTimestamp(),
         });
       });
-      if (event.attemptId && event.completionKind !== 'skipped') {
-        const slotKey = event.device === 'aiden' ? 'aiden' : `${event.device === 'kalita' ? 'kalita' : 'v60'}_${event.mode === 'iced' ? 'iced' : 'hot'}`;
-        await executeRecipeCommand({
-          actionId: `complete_${event.attemptId}`,
-          mode: 'complete_attempt',
-          coffeeId: beanId,
-          slotKey,
-          attemptId: event.attemptId,
-          expectedRevisionId: event.revisionId || undefined,
-        });
-      }
+      const completion = attemptCompletionCommand(beanId, event);
+      if (completion) await executeRecipeCommand(completion);
       await refetch();
       return { status: 'saved' };
     } catch (error) {

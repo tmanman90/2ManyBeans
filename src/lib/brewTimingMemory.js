@@ -5,10 +5,35 @@
 import { MANUAL_SOURCE_CLOCK_EVENTS, MANUAL_SOURCE_RECORD_VERSION } from './manualRecipeContract.js';
 import { MANUAL_SOURCE_PROJECTION_VERSION, manualSourceConfigurationKey } from './manualSourceProjection.js';
 import { normalizeScaleSummary } from './scale/scaleSession.js';
+import { slotForDevice } from './brewSlots.js';
 
 export const TIMING_MEMORY_LIMIT = 24;
 export const LEARNING_COMPLETION_KINDS = new Set(['natural', 'manualEarly', 'userFinished']);
 const COMPLETION_KINDS = new Set([...LEARNING_COMPLETION_KINDS, 'skipped']);
+// The SD1's drawdown times are not learned yet: its events are rejected here,
+// never filed under another brewer.
+const UNLEARNED_DEVICES = new Set(['sd1']);
+
+export const timingMemoryLearns = (device) => typeof device === 'string' && device.trim() !== '' && !UNLEARNED_DEVICES.has(device.trim());
+
+/**
+ * The complete_attempt command for a finished timed brew, or null when the
+ * brew has no attempt or was skipped. The slot comes from the brewer and mode,
+ * so an SD1 brew completes its SD1 attempt even though its timing is not kept.
+ */
+export function attemptCompletionCommand(beanId, snapshot) {
+  const attemptId = stringOrNull(snapshot?.attemptId);
+  if (!beanId || !attemptId || snapshot?.completionKind === 'skipped') return null;
+  const revisionId = stringOrNull(snapshot?.revisionId);
+  return {
+    actionId: `complete_${attemptId}`,
+    mode: 'complete_attempt',
+    coffeeId: beanId,
+    slotKey: slotForDevice(snapshot.device, snapshot.mode === 'iced' ? 'iced' : 'hot'),
+    attemptId,
+    expectedRevisionId: revisionId || undefined,
+  };
+}
 
 const finiteNonNegative = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const finitePositive = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -234,7 +259,7 @@ export function buildTimingEvent(snapshot) {
     ? String(sourceConfig.size) : kalitaSize;
   const eventV60Variant = isCurrentSourceTiming && device === 'v60' ? sourceVariant : v60Variant;
 
-  if (!sessionId || !beanId || !device || !mode || !COMPLETION_KINDS.has(completionKind)
+  if (!sessionId || !beanId || !timingMemoryLearns(device) || !mode || !COMPLETION_KINDS.has(completionKind)
     || !finitePositive(doseGrams) || !finiteNonNegative(actualElapsedMs)
     || (isCurrentSourceTiming ? !sourceTiming : isLegacySourceTiming ? !sourceTiming : !finitePositive(targetMs)) || !lineage
     || (configurationKey && configurationKey.length > 120)

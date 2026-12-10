@@ -14,7 +14,7 @@ const scalar = (value) => (typeof value === 'number' && Number.isFinite(value)) 
 
 export function normalizeTastingMethod(value) {
   const raw = text(value, 32).toLowerCase();
-  const method = ({ handbrew: 'v60_hot', v60: 'v60_hot', kalita: 'kalita_hot' }[raw] || raw);
+  const method = ({ handbrew: 'v60_hot', v60: 'v60_hot', kalita: 'kalita_hot', sd1: 'sd1_hot', suprima: 'sd1_hot' }[raw] || raw);
   return METHODS.has(method) ? method : null;
 }
 

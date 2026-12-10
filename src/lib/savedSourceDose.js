@@ -1,4 +1,5 @@
 import { createRecipePreview } from './ruphus/recipePreview.js';
+import { slotDefinition, slotForDevice, slotStoragePath } from './brewSlots.js';
 
 const finitePositive = (value) => Number.isFinite(value) && value > 0;
 
@@ -37,16 +38,14 @@ export function savedSourceDosePersistence(recipe, dose) {
   if (recipe.coffeeGrams !== dose) {
     throw new TypeError('The saved source dose must match its projected recipe.');
   }
-  const device = recipe.device || 'v60';
-  const persistedRecipe = { ...recipe, userCoffeeGrams: dose };
   const iced = recipe.mode === 'iced' || recipe.isIced === true;
+  const slotKey = slotForDevice(recipe.device, iced ? 'iced' : 'hot');
+  const persistedRecipe = { ...recipe, userCoffeeGrams: dose };
   return {
     persistedRecipe,
-    update: iced
-      ? { [`handBrewIcedRecipes.${device}.userCoffeeGrams`]: dose }
-      : {
-        'handBrewRecipe.userCoffeeGrams': dose,
-        [`handBrewRecipes.${device}.userCoffeeGrams`]: dose,
-      },
+    update: {
+      ...(slotDefinition(slotKey).legacyFlatMirror ? { 'handBrewRecipe.userCoffeeGrams': dose } : {}),
+      [`${slotStoragePath(slotKey).join('.')}.userCoffeeGrams`]: dose,
+    },
   };
 }

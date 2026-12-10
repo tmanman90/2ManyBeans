@@ -94,7 +94,8 @@ function ratioLabel(value) {
   return `1:${Math.round(ratio * 100) / 100}`;
 }
 
-function routeFor(recipe) {
+export function routeFor(recipe) {
+  if (recipe?.device === 'sd1' && recipe?.mode === 'hot' && recipe?.isIced !== true) return 'sd1-hot';
   if (recipe?.device === 'kalita' && recipe?.mode === 'hot' && recipe?.isIced !== true) return 'kalita-hot';
   if (recipe?.device === 'v60' && recipe?.variant === 'switch' && recipe?.mode === 'hot' && recipe?.isIced !== true) return 'v60-switch-hot';
   if (recipe?.device === 'v60' && recipe?.mode === 'hot' && recipe?.isIced !== true) return 'v60-hot';
@@ -106,7 +107,8 @@ function routeFor(recipe) {
 function doseBounds(recipe, route) {
   if (route === 'kalita-hot' || route === 'kalita-iced') return kalitaDoseBounds(recipe.kalitaSize);
   if (route === 'v60-switch-hot') return V60_SWITCH_DOSE_BOUNDS;
-  return V60_BOUNDS;
+  if (route === 'v60-hot' || route === 'v60-iced') return V60_BOUNDS;
+  return null;
 }
 
 function profileFor(recipe, route, dose) {
@@ -216,6 +218,8 @@ function validateSource(recipe, route) {
   const errors = [];
   if (!recipe || typeof recipe !== 'object') errors.push('missing-recipe');
   if (!route) errors.push('unsupported-route');
+  // The SD1 previews only from its source projection (createManualSourcePreview).
+  if (route === 'sd1-hot') errors.push('sd1-source-projection-required');
   if (!finitePositive(recipe?.coffeeGrams)) errors.push('invalid-base-dose');
   const ratiolessKalitaIced = route === 'kalita-iced' && recipe?.requiresCompleteMelt !== true;
   if (ratioNumber(recipe?.ratio) == null && ratioNumber(recipe?.finalBeverageRatio) == null && !ratiolessKalitaIced) errors.push('missing-ratio');

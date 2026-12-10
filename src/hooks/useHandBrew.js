@@ -28,7 +28,8 @@ import { usePreferences } from './useUserProfile';
 import { useSubscription } from '../contexts/SubscriptionContext';
 import { usePaywall } from './usePaywall.jsx';
 import { createKeyedLatestWriteQueue } from '../lib/latestWriteQueue';
-import { canUseCachedHotRecipe, kalitaDefaultDose, v60SwitchDefaultDose, resolveIcedRetryConfiguration } from '../lib/handBrewCachePolicy';
+import { canUseCachedHotRecipe, kalitaDefaultDose, sd1DoseForRequest, v60SwitchDefaultDose, resolveIcedRetryConfiguration } from '../lib/handBrewCachePolicy';
+import { generateSd1Recipe } from '../lib/sd1Generation';
 import { hydrateSavedSourceDose, previewSavedSourceDose, savedSourceDosePersistence } from '../lib/savedSourceDose';
 import { isManualBrewMethod } from '../lib/brewMethods';
 
@@ -103,13 +104,13 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
   const startAttemptTimer = useCallback(async () => {
     if (!attemptContext?.id || !handBrewBean?.id) return true;
     try {
-      await executeRecipeCommand({ actionId: `timer_started_${attemptContext.id}`, mode: 'timer_started', coffeeId: handBrewBean.id, slotKey: attemptContext.slotKey || handBrewRecipe?.slotKey || 'v60_hot', attemptId: attemptContext.id, expectedRevisionId: attemptContext.revisionId || undefined });
+      await executeRecipeCommand({ actionId: `timer_started_${attemptContext.id}`, mode: 'timer_started', coffeeId: handBrewBean.id, slotKey: attemptContext.slotKey, attemptId: attemptContext.id, expectedRevisionId: attemptContext.revisionId || undefined });
       return true;
     } catch (error) {
       if (mountedRef.current) setHandBrewError(`Could not start this brew timer: ${error.message || 'try again.'}`);
       return false;
     }
-  }, [attemptContext, handBrewBean?.id, handBrewRecipe?.slotKey]);
+  }, [attemptContext, handBrewBean?.id]);
 
   const queueLatestRecipeWrite = (beanId, payload) => {
     return recipeWriteQueueRef.current.enqueue(beanId, {
@@ -187,6 +188,69 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     return recipe.sourceContextHash === buildSourceContextHash({ ...bean, beanResearch: research });
   };
 
+  // Open a saved source-backed recipe as it was saved, at its saved dose.
+  const showSavedSourceRecipe = (bean, recipe, { icedRecipe = null, icedUnsupported = false } = {}) => {
+    const rid = Symbol('handbrew-source');
+    activeRequestRef.current = rid;
+    setHandBrewBean(bean);
+    setHandBrewModal(true);
+    setHandBrewLoading(false);
+    setHandBrewPhase(null);
+    setHandBrewIcedUnsupported(icedUnsupported);
+    try {
+      setHandBrewRecipe(hydrateSavedSourceDose(recipe));
+      setHandBrewError(null);
+    } catch (sourceError) {
+      setHandBrewRecipe(null);
+      setHandBrewError(`Could not open this source recipe: ${sourceError.message || sourceError}`);
+    }
+    if (icedRecipe?.sourceProjection) {
+      try {
+        setHandBrewIcedRecipe(hydrateSavedSourceDose(icedRecipe));
+        setHandBrewIcedError(null);
+      } catch (sourceIcedError) {
+        setHandBrewIcedRecipe(null);
+        setHandBrewIcedError(`Could not open this iced source recipe: ${sourceIcedError.message || sourceIcedError}`);
+      }
+    } else {
+      setHandBrewIcedRecipe(icedRecipe);
+      setHandBrewIcedError(null);
+    }
+    setHandBrewIcedLoading(false);
+  };
+
+  // The SD1 runs only from its source records: never the V60 engine, the
+  // legacy model path or the flat handBrewRecipe field. Hot only.
+  const openSd1Recipe = (bean, { forceRegenerate, grinderKey, requestedDose }) => {
+    const saved = bean.handBrewRecipes?.sd1;
+    if (!forceRegenerate && saved?.sourceProjection) {
+      showSavedSourceRecipe(bean, saved, { icedUnsupported: true });
+      return;
+    }
+    if (!hasPro) {
+      activeRequestRef.current = null;
+      setHandBrewLoading(false);
+      setHandBrewPhase(null);
+      openPaywall({ feature: 'recipe', promote: 'pro' });
+      return;
+    }
+    let recipe;
+    try {
+      const dose = sd1DoseForRequest(requestedDose);
+      recipe = { ...generateSd1Recipe({ dose, grinder: grinderKey }), userCoffeeGrams: dose, generatedAt: new Date().toISOString(), grinder: grinderKey };
+    } catch (error) {
+      activeRequestRef.current = null;
+      setHandBrewBean(bean);
+      setHandBrewModal(true);
+      setHandBrewRecipe(null);
+      setHandBrewError(`Could not prepare the SD1 recipe: ${error.message || error}`);
+      return;
+    }
+    showSavedSourceRecipe(bean, recipe, { icedUnsupported: true });
+    if (bean.id) queueLatestRecipeWrite(bean.id, { [`handBrewRecipes.${recipe.device}`]: recipe })
+      .catch((writeError) => console.warn('[handBrew] SD1 recipe persistence failed:', writeError?.message || writeError));
+  };
+
   // Resolve the brew device from preferences (default to v60 for non-aiden methods)
   const getBrewDevice = () => {
     const m = preferences?.brewMethod;
@@ -223,6 +287,14 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       ...(generationOverrides.v60Variant ? { v60Variant: generationOverrides.v60Variant } : {}),
     };
     const grinderKey = activePreferences?.grinder || 'fellow-ode-gen2';
+    if (device === 'sd1') {
+      openSd1Recipe(bean, {
+        forceRegenerate,
+        grinderKey,
+        requestedDose: generationOverrides.doseOverride ?? Number(bean.userCoffeeGrams || bean.handBrewRecipes?.sd1?.userCoffeeGrams),
+      });
+      return;
+    }
     const v60Variant = activePreferences?.v60Variant === 'switch' ? 'switch' : 'classic';
     const isV60Switch = device === 'v60' && v60Variant === 'switch';
     // Kalita is now automatically bean-specific. The legacy GPT path remains
@@ -261,34 +333,11 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         ? candidateIced.chillingMethod
         : undefined;
     if (!forceRegenerate && cachedCandidate?.sourceProjection) {
-      const rid = Symbol('handbrew-source');
-      activeRequestRef.current = rid;
-      setHandBrewBean(bean);
-      setHandBrewModal(true);
-      setHandBrewLoading(false);
-      setHandBrewPhase(null);
       const sourceIsSwitch = cachedCandidate.device === 'v60' && cachedCandidate.variant === 'switch';
-      setHandBrewIcedUnsupported(sourceIsSwitch);
-      try {
-        setHandBrewRecipe(hydrateSavedSourceDose(cachedCandidate));
-        setHandBrewError(null);
-      } catch (sourceError) {
-        setHandBrewRecipe(null);
-        setHandBrewError(`Could not open this source recipe: ${sourceError.message || sourceError}`);
-      }
-      if (!sourceIsSwitch && candidateIced?.sourceProjection) {
-        try {
-          setHandBrewIcedRecipe(hydrateSavedSourceDose(candidateIced));
-          setHandBrewIcedError(null);
-        } catch (sourceIcedError) {
-          setHandBrewIcedRecipe(null);
-          setHandBrewIcedError(`Could not open this iced source recipe: ${sourceIcedError.message || sourceIcedError}`);
-        }
-      } else {
-        setHandBrewIcedRecipe(!sourceIsSwitch && candidateIcedValid ? candidateIced : null);
-        setHandBrewIcedError(null);
-      }
-      setHandBrewIcedLoading(false);
+      showSavedSourceRecipe(bean, cachedCandidate, {
+        icedUnsupported: sourceIsSwitch,
+        icedRecipe: !sourceIsSwitch && (candidateIced?.sourceProjection || candidateIcedValid) ? candidateIced : null,
+      });
       return;
     }
     if (canUseCachedHotRecipe({

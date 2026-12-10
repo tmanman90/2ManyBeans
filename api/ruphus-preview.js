@@ -5,6 +5,7 @@ import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 import { readRecipeForPreview, persistRecipePreview } from './_lib/ruphusRepository.js';
 import { isAgentAccessAllowed, persistRuphusTrace } from './_lib/ruphusRollout.js';
+import { EXECUTABLE_SOURCE_BREWERS, deviceForSourceBrewer, variantForSourceBrewer } from '../src/lib/brewSlots.js';
 
 const SOURCE_CONFIGURATION_KEYS = Object.freeze([
   'device', 'brewer', 'variant', 'v60Variant', 'size', 'v60Size', 'kalitaSize',
@@ -42,9 +43,10 @@ const requestKey = ({ proposalId, coffeeId, slotKey, sessionId, dose, configurat
 function sourceConfigurationMismatch(stored, requested) {
   const storedConfig = stored?.sourceProjection?.sourceConfiguration || {};
   const storedEquipment = stored?.sourceProjection?.equipment || {};
+  const knownBrewer = EXECUTABLE_SOURCE_BREWERS.includes(storedEquipment.brewer);
   const normalizedRequested = {
     brewer: requested.brewer,
-    device: requested.device ?? (requested.brewer === 'switch' ? 'v60' : requested.brewer),
+    device: requested.device ?? (EXECUTABLE_SOURCE_BREWERS.includes(requested.brewer) ? deviceForSourceBrewer(requested.brewer) : requested.brewer),
     variant: requested.variant ?? requested.v60Variant,
     size: requested.size ?? requested.v60Size ?? requested.kalitaSize,
     model: requested.model,
@@ -54,8 +56,8 @@ function sourceConfigurationMismatch(stored, requested) {
   };
   const pairs = [
     ['brewer', storedEquipment.brewer],
-    ['device', storedConfig.device || (storedEquipment.brewer === 'switch' ? 'v60' : storedEquipment.brewer)],
-    ['variant', storedConfig.variant || (storedEquipment.brewer === 'switch' ? 'switch' : storedEquipment.brewer === 'v60' ? 'classic' : 'wave')],
+    ['device', storedConfig.device || (knownBrewer ? deviceForSourceBrewer(storedEquipment.brewer) : storedEquipment.brewer)],
+    ['variant', storedConfig.variant || (knownBrewer ? variantForSourceBrewer(storedEquipment.brewer) : null)],
     ['size', storedConfig.size || storedEquipment.size],
     ['model', storedConfig.model || storedEquipment.model],
     ['filter', storedConfig.filter || storedEquipment.filter],

@@ -28,6 +28,7 @@ import { QUICK_RECIPE_BREWERS, quickRecipeStartBrewer, quickRecipeMethod, buildQ
 import { executeRecipeCommand } from '../lib/recipeCommands';
 import { editEspressoRecipe, espressoRecipeFingerprint, validateEspressoRecipe } from '../lib/espressoRecipes';
 import { espressoTastingContext } from '../lib/brewContext';
+import { keepsFlatRecipe } from '../lib/brewSlots';
 
 const noop = () => {};
 
@@ -294,7 +295,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
       aidenRecipe: aiden.aidenRecipe,
       aidenLink: aiden.aidenResult?.link || null,
       aidenGrind: aiden.aidenRecipe?.grindRecommendation || null,
-      handBrewRecipe: handBrewForSave,
+      handBrewRecipe: handBrewForSave && keepsFlatRecipe(handBrewForSave) ? handBrewForSave : null,
       ...(handBrewForSave ? { handBrewRecipes: { [handBrewForSave.device || 'v60']: handBrewForSave } } : {}),
       ...(icedForSave ? { handBrewIcedRecipes: { [icedForSave.device || 'v60']: icedForSave } } : {}),
       ...(espressoForSave ? { espressoRecipe: espressoForSave } : {}),
@@ -322,12 +323,13 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
           if (aiden.aidenRecipe?.grindRecommendation) beanData.aidenGrind = aiden.aidenRecipe.grindRecommendation;
         }
         if (handBrew.handBrewRecipe) {
-          beanData.handBrewRecipe = { ...handBrew.handBrewRecipe, generatedAt: new Date().toISOString() };
+          const hotRecipe = { ...handBrew.handBrewRecipe, generatedAt: new Date().toISOString() };
           if (typeof handBrew.userCoffeeGrams === 'number') {
-            beanData.handBrewRecipe.userCoffeeGrams = handBrew.userCoffeeGrams;
+            hotRecipe.userCoffeeGrams = handBrew.userCoffeeGrams;
           }
-          const dev = beanData.handBrewRecipe.device || 'v60';
-          beanData.handBrewRecipes = { [dev]: beanData.handBrewRecipe };
+          if (keepsFlatRecipe(hotRecipe)) beanData.handBrewRecipe = hotRecipe;
+          const dev = hotRecipe.device || 'v60';
+          beanData.handBrewRecipes = { [dev]: hotRecipe };
         }
         if (handBrew.handBrewIcedRecipe) {
           const icedRecipe = { ...handBrew.handBrewIcedRecipe, generatedAt: handBrew.handBrewIcedRecipe.generatedAt || new Date().toISOString() };

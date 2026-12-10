@@ -23,6 +23,7 @@ import { usePreferences } from '../hooks/useUserProfile';
 import { tastingIcon, tastingIconImage } from '../lib/tastingIcons';
 import { useStrippedBag, bagPhotoFor } from '../lib/stripBg';
 import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
+import { slotForRecipe } from '../lib/brewSlots';
 
 // ---- card palette (its own collectible look) ----
 const RED = '#E0241C';
@@ -778,7 +779,7 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
                           )}
                           {bean.handBrewRecipe && (
                             <div>
-                              {(() => { const slotKey = `${bean.handBrewRecipe.device === 'kalita' ? 'kalita' : 'v60'}_${bean.handBrewRecipe.mode === 'iced' ? 'iced' : 'hot'}`; const provenance = bean.recipeProvenance?.[slotKey]; return <RecipeProvenanceStrip provenance={provenance} onUndo={onUndoRecipe ? () => onUndoRecipe(provenance) : undefined} />; })()}
+                              {(() => { const slotKey = slotForRecipe(bean.handBrewRecipe); const provenance = bean.recipeProvenance?.[slotKey]; return <RecipeProvenanceStrip provenance={provenance} onUndo={onUndoRecipe ? () => onUndoRecipe(provenance) : undefined} />; })()}
                               <div style={{ fontFamily: G, fontSize: 12.5, fontWeight: 700, color: '#3A3632', marginBottom: 2 }}>{bean.handBrewRecipe.title || 'Hand Brew'}</div>
                               <div style={{ fontFamily: G, fontSize: 13, color: GRAY, lineHeight: 1.5 }}>
                                 {[bean.handBrewRecipe.method, bean.handBrewRecipe.coffeeGrams && bean.handBrewRecipe.waterGrams && `${bean.handBrewRecipe.coffeeGrams}g / ${bean.handBrewRecipe.waterGrams}g`, bean.handBrewRecipe.ratio, bean.handBrewRecipe.grindSize?.description && `Grind ${bean.handBrewRecipe.grindSize.description}`].filter(Boolean).join(' · ')}

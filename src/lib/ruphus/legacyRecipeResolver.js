@@ -7,17 +7,19 @@ import { validateKalitaCandidate } from '../kalitaAdapter.js';
 import { validateKalitaIcedCandidate } from '../kalitaIcedAdapter.js';
 import { validateEspressoRecipe } from '../espressoRecipes.js';
 
-import { BREW_SLOTS as SLOT_DEFINITIONS } from '../brewSlots.js';
+import { BREW_SLOTS as SLOT_DEFINITIONS, SUPPORTED_METHODS, slotForDevice } from '../brewSlots.js';
 
 export { SLOT_DEFINITIONS };
 const atPath = (bean, path) => path.reduce((value, key) => (value == null ? undefined : value[key]), bean);
 const identity = (recipe) => ({ device: String(recipe?.device || '').toLowerCase(), mode: recipe?.mode || (recipe?.isIced ? 'iced' : 'hot'), variant: String(recipe?.variant || recipe?.v60Variant || 'classic').toLowerCase(), size: String(recipe?.kalitaSize || recipe?.size || '') });
 const matches = (recipe, slotKey) => { const def = SLOT_DEFINITIONS[slotKey]; const item = identity(recipe); return Boolean(def && item && item.device === def.device && item.mode === def.mode && !(slotKey === 'v60_iced' && item.variant === 'switch')); };
+// A recipe method that also names its device (espresso recipes carry both).
+const DEVICE_METHODS = SUPPORTED_METHODS.filter((method) => method !== 'espresso');
 const matchesMappedSlot = (recipe, slotKey) => {
   const def = SLOT_DEFINITIONS[slotKey];
   if (!def || !recipe || typeof recipe !== 'object' || Array.isArray(recipe)) return false;
   const methodIdentity = String(recipe.method || '').toLowerCase();
-  const declaredDevice = String(recipe.device || (['aiden', 'v60', 'kalita'].includes(methodIdentity) ? methodIdentity : '')).toLowerCase();
+  const declaredDevice = String(recipe.device || (DEVICE_METHODS.includes(methodIdentity) ? methodIdentity : '')).toLowerCase();
   const declaredMode = String(recipe.mode || (recipe.isIced === true ? 'iced' : recipe.isIced === false ? 'hot' : '')).toLowerCase();
   const variant = String(recipe.variant || recipe.v60Variant || 'classic').toLowerCase();
   return (!declaredDevice || declaredDevice === def.device)
@@ -25,7 +27,21 @@ const matchesMappedSlot = (recipe, slotKey) => {
     && !(slotKey === 'v60_iced' && variant === 'switch');
 };
 const normalize = (recipe, slotKey) => ({ ...clone(recipe), method: SLOT_DEFINITIONS[slotKey].method, device: SLOT_DEFINITIONS[slotKey].device, mode: SLOT_DEFINITIONS[slotKey].mode });
-const legacyValidator = (recipe, slotKey) => slotKey === 'espresso' ? validateEspressoRecipe(recipe) : slotKey === 'aiden' ? validateAidenProfile(recipe) : slotKey === 'v60_hot' ? (identity(recipe).variant === 'switch' ? validateV60SwitchCandidate(recipe) : validateV60Candidate(recipe)) : slotKey === 'v60_iced' ? validateV60IcedCandidate(recipe) : slotKey === 'kalita_hot' ? validateKalitaCandidate(recipe) : validateKalitaIcedCandidate(recipe);
+// Recipes without a source projection. An SD1 recipe always runs from a
+// source record, so a projection-less SD1 recipe is invalid, never a V60 or
+// Kalita candidate.
+const LEGACY_VALIDATORS = Object.freeze({
+  espresso: validateEspressoRecipe,
+  aiden: validateAidenProfile,
+  v60_hot: (recipe) => identity(recipe).variant === 'switch' ? validateV60SwitchCandidate(recipe) : validateV60Candidate(recipe),
+  v60_iced: validateV60IcedCandidate,
+  kalita_hot: validateKalitaCandidate,
+  kalita_iced: validateKalitaIcedCandidate,
+  sd1_hot: () => ({ valid: false, errors: ['sd1-recipe-requires-source-projection'] }),
+});
+const legacyValidator = (recipe, slotKey) => Object.hasOwn(LEGACY_VALIDATORS, slotKey)
+  ? LEGACY_VALIDATORS[slotKey](recipe)
+  : { valid: false, errors: ['unsupported-slot'] };
 const validator = (recipe, slotKey) => hasManualSourceProjection(recipe) ? validateManualSourceRecipeSnapshot(recipe) : legacyValidator(recipe, slotKey);
 
 export function canonicalRecipeSnapshot(recipe, slotKey) { const normalized = normalize(recipe, slotKey); const canonical = clone(normalized); delete canonical.userCoffeeGrams; delete canonical.aidenGrind; return { ...normalized, recipeHash: canonicalHash(canonical) }; }
@@ -54,7 +70,10 @@ export function resolveLegacyRecipe(bean, slotKey) {
 }
 
 export function resolveRequestedRecipe(bean, { slotKey, method, mode = 'hot', v60Variant = 'classic', kalitaSize = '' } = {}) {
-  const requested = slotKey || (method === 'aiden' ? 'aiden' : method === 'kalita' ? `kalita_${mode}` : `v60_${mode}`);
+  let requested = slotKey;
+  if (!requested) {
+    try { requested = slotForDevice(method, mode); } catch { return { ok: false, code: 'unsupported_slot', slotKey: null }; }
+  }
   const result = resolveLegacyRecipe(bean, requested);
   if (!result.ok) return result;
   const recipe = result.recipe;

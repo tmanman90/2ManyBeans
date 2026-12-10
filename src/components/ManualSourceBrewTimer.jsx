@@ -9,6 +9,8 @@ import { C, fonts, glass, radius, shadows, type } from '../styles/theme';
 import { formatTimingMs } from '../lib/brewTimingMemory';
 import { useManualSourceBrewTimer, sourceTimerIdentity } from '../hooks/useManualSourceBrewTimer';
 import { manualSourceDisplay, validateManualSourceProjection } from '../lib/manualSourceProjection.js';
+import { sourceBrewerLabel } from '../lib/manualSourceRecipeView.js';
+import { deviceForSourceBrewer } from '../lib/brewSlots.js';
 import { acquireWakeLock, releaseWakeLock } from '../lib/wakeLock';
 
 const buttonStyle = {
@@ -59,15 +61,7 @@ const quantityForProjection = (projection) => projection?.water?.value == null
   ? null
   : { value: projection.water.value, unit: projection.water.unit };
 
-const sourceConfigurationLabel = (projection) => {
-  const configuration = projection?.sourceConfiguration || projection?.equipment || {};
-  const brewer = configuration.device === 'v60' && configuration.variant === 'switch'
-    ? 'V60 Switch'
-    : configuration.device || configuration.brewer || 'source brewer';
-  const size = configuration.size ? ` ${configuration.size}` : '';
-  const mode = projection?.mode === 'iced' ? ' · iced' : ' · hot';
-  return `${brewer}${size}${mode}`;
-};
+const sourceConfigurationLabel = (projection) => `${sourceBrewerLabel(projection)}${projection?.mode === 'iced' ? ' · iced' : ' · hot'}`;
 
 const stageKindLabel = (stage) => ({
   pour: 'Pour',
@@ -256,7 +250,7 @@ function SourceTimerSession({ projection, sourceTimerBinding, initialState, onSt
     ? projection.finish.maxSeconds * 1000
     : null;
 
-  const device = projection.sourceConfiguration?.device || projection.equipment?.brewer || record.equipment?.brewer || 'v60';
+  const device = projection.sourceConfiguration?.device || deviceForSourceBrewer(projection.equipment?.brewer || record.equipment?.brewer);
   const mode = projection.mode === 'iced' ? 'iced' : 'hot';
   const sourceFingerprint = binding.fingerprint || binding.sourceFingerprint || null;
 
@@ -389,7 +383,9 @@ function SourceTimerSession({ projection, sourceTimerBinding, initialState, onSt
       ? 'Brew timing saved.'
       : saveState === 'failed'
         ? 'Timing was not saved. You can retry.'
-        : 'Brew timing is recorded in this attempt.';
+        : saveState === 'unlearned'
+          ? 'Brew recorded. Timing is not learned for this brewer yet.'
+          : 'Brew timing is recorded in this attempt.';
 
   return createPortal(
     <div

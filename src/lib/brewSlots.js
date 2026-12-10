@@ -6,14 +6,27 @@
 
 export const BREW_SLOTS = Object.freeze({
   aiden: Object.freeze({ path: Object.freeze(['aidenRecipe']), method: 'aiden', device: 'aiden', mode: 'hot', display: 'Aiden', title: 'Aiden' }),
-  v60_hot: Object.freeze({ path: Object.freeze(['handBrewRecipes', 'v60']), method: 'v60', device: 'v60', mode: 'hot', display: 'hot V60', title: 'Hot V60' }),
+  // legacyFlatMirror: older app versions also keep this slot's recipe in the
+  // flat bean.handBrewRecipe field. No newer slot is ever mirrored there.
+  v60_hot: Object.freeze({ path: Object.freeze(['handBrewRecipes', 'v60']), method: 'v60', device: 'v60', mode: 'hot', display: 'hot V60', title: 'Hot V60', legacyFlatMirror: true }),
   v60_iced: Object.freeze({ path: Object.freeze(['handBrewIcedRecipes', 'v60']), method: 'v60', device: 'v60', mode: 'iced', display: 'iced V60', title: 'Iced V60' }),
-  kalita_hot: Object.freeze({ path: Object.freeze(['handBrewRecipes', 'kalita']), method: 'kalita', device: 'kalita', mode: 'hot', display: 'hot Kalita', title: 'Hot Kalita' }),
+  kalita_hot: Object.freeze({ path: Object.freeze(['handBrewRecipes', 'kalita']), method: 'kalita', device: 'kalita', mode: 'hot', display: 'hot Kalita', title: 'Hot Kalita', legacyFlatMirror: true }),
   kalita_iced: Object.freeze({ path: Object.freeze(['handBrewIcedRecipes', 'kalita']), method: 'kalita', device: 'kalita', mode: 'iced', display: 'iced Kalita', title: 'Iced Kalita' }),
   espresso: Object.freeze({ path: Object.freeze(['espressoRecipe']), method: 'espresso', device: 'espresso', mode: 'hot', display: 'espresso', title: 'Espresso' }),
+  // Offered to the agent only for an owner whose brewer is the SD1: an older
+  // app bundle cannot open this slot (see agentSlotKeys).
+  sd1_hot: Object.freeze({ path: Object.freeze(['handBrewRecipes', 'sd1']), method: 'sd1', device: 'sd1', mode: 'hot', display: 'Suprima SD1', title: 'Suprima SD1', ownerBrewerOnly: true }),
 });
 
 export const SLOT_KEYS = Object.freeze(Object.keys(BREW_SLOTS));
+
+/**
+ * Slots the agent may name for one owner. A slot marked ownerBrewerOnly is
+ * included only when it is the owner's default slot.
+ */
+export function agentSlotKeys(defaultSlot = null) {
+  return SLOT_KEYS.filter((key) => !BREW_SLOTS[key].ownerBrewerOnly || key === defaultSlot);
+}
 
 /** Slots whose recipe lives in a handBrewRecipes / handBrewIcedRecipes map. */
 export const HAND_BREW_SLOT_KEYS = Object.freeze(SLOT_KEYS.filter((key) => /^handBrew(?:Iced)?Recipes$/.test(BREW_SLOTS[key].path[0])));
@@ -49,12 +62,36 @@ export function slotForDevice(device, mode = 'hot') {
   return key;
 }
 
+// A hand-brew recipe saved before recipes named their device is a V60 recipe.
+const PRE_DEVICE_RECIPE_DEVICE = 'v60';
+
+/**
+ * The slot a saved recipe belongs to, from its device and mode, or null for a
+ * device with no slot (Chemex and the other model-written recipes).
+ */
+export function slotForRecipe(recipe) {
+  const device = recipe?.device || PRE_DEVICE_RECIPE_DEVICE;
+  const mode = recipe?.mode === 'iced' ? 'iced' : 'hot';
+  return SLOT_KEYS.find((key) => BREW_SLOTS[key].device === device && BREW_SLOTS[key].mode === mode) || null;
+}
+
+/**
+ * Whether a hand-brew recipe is also kept in the flat bean.handBrewRecipe
+ * field: the older slots and slotless model-written recipes are, the SD1
+ * never is.
+ */
+export function keepsFlatRecipe(recipe) {
+  const slot = slotForRecipe(recipe);
+  return !slot || Boolean(BREW_SLOTS[slot].legacyFlatMirror);
+}
+
 // Source-record brewers (src/data/manualSources) and the app device/variant
 // each one runs on. A Switch is a V60-family device with its own variant.
 const SOURCE_BREWERS = Object.freeze({
   v60: Object.freeze({ device: 'v60', variant: 'classic' }),
   switch: Object.freeze({ device: 'v60', variant: 'switch' }),
   kalita: Object.freeze({ device: 'kalita', variant: 'wave' }),
+  sd1: Object.freeze({ device: 'sd1', variant: 'standard' }),
 });
 
 export const EXECUTABLE_SOURCE_BREWERS = Object.freeze(Object.keys(SOURCE_BREWERS));

@@ -9,6 +9,7 @@ import { persistProposal } from './_lib/ruphusRepository.js';
 import { RUPHUS_SYSTEM_PROMPT } from './_lib/ruphusPrompt.js';
 import { resolveLegacyRecipe, validateExecutableRecipe } from '../src/lib/ruphus/legacyRecipeResolver.js';
 import { SLOT_KEYS } from '../src/lib/ruphus/contracts.js';
+import { slotForDevice } from '../src/lib/brewSlots.js';
 import { recentProposalReviews } from '../src/lib/ruphus/proposalContinuity.js';
 import { isAgentAccessAllowed, isMutationAllowed, normalizeTelemetryUsage, persistRuphusTrace } from './_lib/ruphusRollout.js';
 import { normalizeAgentSession, prepareSession, sessionAge } from '../src/lib/ruphus/session.js';
@@ -351,7 +352,7 @@ function firestoreReaders(db) {
       const profile = snap?.exists ? snap.data() || {} : {};
       const preferences = profile.preferences && typeof profile.preferences === 'object' ? profile.preferences : {};
       const rawMethod = preferences.brewMethod || preferences.defaultMethod || profile.brewMethod || profile.defaultMethod || null;
-      const defaultMethod = rawMethod === 'handbrew' ? 'v60_hot' : SLOT_KEYS.includes(rawMethod) ? rawMethod : rawMethod === 'v60' ? 'v60_hot' : rawMethod === 'kalita' ? 'kalita_hot' : rawMethod === 'aiden' ? 'aiden' : null;
+      const defaultMethod = defaultSlotForBrewMethod(rawMethod);
       return { ...(defaultMethod ? { defaultMethod } : {}), ...(preferences.grinderCustomName || preferences.grinder ? { grinder: preferences.grinderCustomName || preferences.grinder } : {}), units: preferences.units || preferences.unitSystem || 'metric', ...(preferences.espressoMachine ? { espressoMachine: preferences.espressoMachine } : {}), ...(preferences.espressoMachineName ? { espressoMachineName: preferences.espressoMachineName } : {}), ...(preferences.espressoBasketDoseGrams != null ? { espressoBasketDoseGrams: preferences.espressoBasketDoseGrams } : {}), ...(preferences.espressoBasket ? { espressoBasket: preferences.espressoBasket } : {}), ...(preferences.espressoGrinder ? { espressoGrinder: preferences.espressoGrinder } : {}), ...(preferences.espressoGrinderModel ? { espressoGrinderModel: preferences.espressoGrinderModel } : {}), ...(preferences.espressoGrinderCustomName ? { espressoGrinderCustomName: preferences.espressoGrinderCustomName } : {}), espressoSetupConfirmed: preferences.espressoSetupConfirmed === true };
     },
     async readLaunchItem({ uid, item, coffeeRef = null, coffees = [] }) {
@@ -373,6 +374,15 @@ function firestoreReaders(db) {
       return { ok: true };
     },
   };
+}
+
+// The owner's Settings brewer as a recipe slot: 'handbrew' is the old V60
+// key; a brewer with no slot (Chemex and the like) has no default.
+function defaultSlotForBrewMethod(rawMethod) {
+  if (SLOT_KEYS.includes(rawMethod)) return rawMethod;
+  if (rawMethod === 'handbrew') return 'v60_hot';
+  if (typeof rawMethod !== 'string' || !rawMethod) return null;
+  try { return slotForDevice(rawMethod, 'hot'); } catch { return null; }
 }
 
 export default withCorsAuthPro(async (req, res, decodedToken) => {

@@ -91,6 +91,7 @@ function reviewDisplayName(item) {
   if (slot?.startsWith('kalita') && ['155', '185'].includes(identity.size)) {
     return `${slot.endsWith('_iced') ? 'iced' : 'hot'} Kalita ${identity.size}`;
   }
+  if (slot === 'sd1_hot' && item?.after?.device === 'sd1') return displayMethod(slot);
   return null;
 }
 function methodBindingMatchesReview(displayName, expectedDisplay, slot) {

@@ -22,7 +22,8 @@ import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
 import { buildRecipeLaunchContext } from '../lib/ruphus/launch.js';
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
 import { manualSourceDisplay, manualSourceGrindGuidance } from '../lib/manualSourceProjection.js';
-import { manualSourceRecipeView } from '../lib/manualSourceRecipeView.js';
+import { manualSourceRecipeView, sourceBrewerLabel } from '../lib/manualSourceRecipeView.js';
+import { slotForRecipe } from '../lib/brewSlots.js';
 
 const ICE_RULE       = C.frostBorder;
 const ICE_PAPER_GRAD = `linear-gradient(160deg, ${C.frostBg} 0%, ${C.frostSoft} 100%)`;
@@ -110,13 +111,6 @@ const sourceTriggerLabel = (stage, projection) => {
   return null;
 };
 
-const sourceEquipmentLabel = (projection) => {
-  const configuration = projection?.sourceConfiguration || projection?.equipment || {};
-  const brewer = configuration.device === 'v60' && configuration.variant === 'switch'
-    ? 'V60 Switch'
-    : configuration.device || configuration.brewer || 'Source brewer';
-  return `${brewer}${configuration.size ? ` ${configuration.size}` : ''}`;
-};
 
 // Projection field names are useful for source validation but are not user
 // language. Keep this presentation-only copy separate from the hashed
@@ -177,7 +171,7 @@ const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferen
   return (
     <m.div {...fadeUp}>
       <div style={{ marginBottom: 16 }}>
-        <SectionLabel style={{ marginBottom: 6 }}>Source recipe · {sourceEquipmentLabel(projection)}</SectionLabel>
+        <SectionLabel style={{ marginBottom: 6 }}>Source recipe · {sourceBrewerLabel(projection)}</SectionLabel>
         <div style={{ fontFamily: fonts.heading, fontSize: 24, fontWeight: 600, color: C.text, lineHeight: 1.1 }}>{source.title || 'Source recipe'}</div>
         <div style={{ ...type.caption, color: C.textMuted, marginTop: 5 }}>{source.author || 'Named source'} · {projection?.mode === 'iced' ? 'Iced' : 'Hot'}</div>
       </div>
@@ -747,9 +741,8 @@ export const HandBrewModal = ({
   const displayWaterLabel = displayRecipe?.sourceWaterLabel || (displayRecipe?.waterGrams != null ? `${displayRecipe.waterGrams}g` : null);
 
   const device = deviceKey || recipe?.device || sourceProjection?.sourceConfiguration?.device || 'v60';
-  const handDevice = device === 'kalita' ? 'kalita' : 'v60';
   const recipeLaunchContext = (mode, displayedRecipe, provenance = null) => {
-    const slot = `${handDevice}_${mode}`;
+    const slot = slotForRecipe({ device, mode });
     const ref = displayedRecipe?.revisionId || (mode === 'hot' ? revisionId || provenance?.revisionId : null) || bean?.activeRevisionIds?.[slot] || null;
     return buildRecipeLaunchContext({ coffeeRef: bean?.id, surface: 'recipe_kalita_v60', slot, ref });
   };
@@ -912,7 +905,7 @@ export const HandBrewModal = ({
                   : (recipe.variant === 'switch' ? 'V60 03 Switch · Hot' : 'V60 02 · Hot'))
                 : (directIcedRecipe && recipe.device === 'kalita'
                   ? `Wave ${recipe.kalitaSize || '185'} · Iced`
-                  : 'Hand brew recipe')}
+                  : recipe.device === 'sd1' ? 'Suprima SD1 · Hot' : 'Hand brew recipe')}
             </SectionLabel>
             <div style={{
               fontFamily: fonts.heading,
@@ -935,7 +928,7 @@ export const HandBrewModal = ({
               </div>
             )}
           </div>
-          <RecipeProvenanceStrip provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: `${device === 'kalita' ? 'kalita' : 'v60'}_${directIcedRecipe ? 'iced' : 'hot'}` } : (recipeProvenance || {})} />
+          <RecipeProvenanceStrip provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: slotForRecipe({ device, mode: directIcedRecipe ? 'iced' : 'hot' }) } : (recipeProvenance || {})} />
           {onOpenRuphus && <Btn variant="ghost" onClick={() => onOpenRuphus(recipeLaunchContext(directIcedRecipe ? 'iced' : 'hot', recipe, recipeProvenance), 'How should I improve this recipe?')} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Ask Ruphus about this recipe</Btn>}
 
           {recipe.device === 'kalita' && !sourceProjection && !previewMode && !attemptId && (

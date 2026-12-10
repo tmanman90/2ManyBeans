@@ -120,7 +120,7 @@ test('Quick Recipe offers every brewer and keeps the bean in the Archive', async
     assert.equal(record.handBrewRecipes.v60.title, 'v60 recipe');
 
     const brewers = await page.getByRole('radio').allInnerTexts();
-    assert.deepEqual(brewers, ['Aiden', 'V60', 'Kalita Wave', 'Chemex', 'Aeropress', 'French Press', 'Espresso']);
+    assert.deepEqual(brewers, ['Aiden', 'V60', 'Kalita Wave', 'Suprima SD1', 'Chemex', 'Aeropress', 'French Press', 'Espresso']);
     assert.equal(await page.getByRole('radio', { name: 'V60' }).getAttribute('aria-checked'), 'true');
 
     await page.getByRole('radio', { name: 'Kalita Wave' }).click();
@@ -131,7 +131,7 @@ test('Quick Recipe offers every brewer and keeps the bean in the Archive', async
     // so the user can always switch back to another brewer.
     await page.getByRole('radio', { name: 'Espresso' }).click();
     await page.locator('[data-sheet="espresso"]').waitFor();
-    assert.equal(await page.getByRole('radio').count(), 7);
+    assert.equal(await page.getByRole('radio').count(), 8);
     assert.equal(await page.getByRole('radio', { name: 'Espresso' }).getAttribute('aria-checked'), 'true');
     await page.getByRole('radio', { name: 'Aiden' }).click();
     await page.getByText('aiden recipe').waitFor();

@@ -67,7 +67,7 @@ export function ScaleSummary({ summary, lastCurve, totalElapsedMs, bean, device,
   }, []);
   const finalTarget = summary.perStep.at(-1)?.targetG;
   const waterDelta = Number.isFinite(finalTarget) ? Math.round(summary.finalWaterG - finalTarget) : null;
-  const deviceLabel = { v60: 'V60', kalita: 'Kalita', chemex: 'Chemex', aeropress: 'AeroPress' }[device] || '';
+  const deviceLabel = { v60: 'V60', kalita: 'Kalita', sd1: 'SD1', chemex: 'Chemex', aeropress: 'AeroPress' }[device] || '';
   const bloomPour = summary.perStep[0]?.reachedAtSec;
   const eyebrow = saveState === 'saved' ? 'Brew saved' : saveState === 'saving' ? 'Saving brew' : saveState === 'failed' ? 'Not saved' : 'Brew complete';
   return (

@@ -1,5 +1,6 @@
 import { kalitaDoseBounds } from '../data/kalitaConfiguration.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration.js';
+import { SD1_CONFIGURATION } from '../data/sd1Configuration.js';
 
 export function canUseCachedHotRecipe({ forceRegenerate, cachedRecipe, cachedGrinder, activeGrinder }) {
   return !forceRegenerate && Boolean(cachedRecipe) && cachedGrinder === activeGrinder;
@@ -29,3 +30,11 @@ export function resolveIcedRetryConfiguration({ recipe, bean, preferences }) {
 }
 export const kalitaDefaultDose = (size) => kalitaDoseBounds(size).defaultDose;
 export const v60SwitchDefaultDose = () => V60_SWITCH_DOSE_BOUNDS.defaultDose;
+// The SD1 opens at the requested dose when it is inside 10-22g, else at
+// Koffee Mameya's 10g.
+export function sd1DoseForRequest(requestedDose) {
+  const dose = Number(requestedDose);
+  return Number.isFinite(dose) && dose >= SD1_CONFIGURATION.minDose && dose <= SD1_CONFIGURATION.maxDose
+    ? dose
+    : SD1_CONFIGURATION.defaultDose;
+}

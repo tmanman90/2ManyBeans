@@ -191,3 +191,17 @@ export const RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS = Object.freeze({
 });
 
 export const RUPHUS_GPT6_LUNA_REASONING_EFFORT = 'medium';
+
+// Suprima SD1 additions. The measured prompt and tool wording above stay
+// byte-identical; these lines are appended only for an owner whose brewer is
+// the SD1 (the same request that offers the sd1_hot slot), so every other
+// conversation runs exactly what was measured. A new measured run should fold
+// them into the main text.
+export const RUPHUS_GPT6_LUNA_SD1_ADDENDUM = `SUPRIMA SD1 (this user's brewer):
+- The tools also accept the internal choice sd1_hot: the hot Suprima SD1, a slow, semi-immersion cone that takes conical 02 paper and runs about 4 minutes. It is hot only: there is no iced SD1, so say so instead of offering one. Call it "the SD1" or "the Suprima SD1"; never show sd1_hot.
+- The SD1 recipes come only from read_technique_options with slot sd1_hot: Koffee Mameya's four-pour recipe (10g to 160g at 90C, the default) and THE COFFEESHOP's (the same pours at 92C). Never prepare a V60 or Kalita recipe for an SD1 cup, and never move an SD1 recipe onto another brewer.`;
+
+export const RUPHUS_GPT6_LUNA_SD1_TOOL_NOTES = Object.freeze({
+  read_technique_options: ' For the Suprima SD1 use slot sd1_hot: it lists the SD1 shop recipes.',
+  read_recipe: ' The Suprima SD1 recipe is slot sd1_hot.',
+});

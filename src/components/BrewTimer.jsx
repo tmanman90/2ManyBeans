@@ -161,6 +161,7 @@ function CompletionScreen({ bean, totalElapsedMs, onStartTasting, onDone, saveSt
       {saveState === 'saving' && <div style={{ ...typeScale.caption, color: C.textMuted, marginTop: -26, marginBottom: 20 }}>Saving brew timing…</div>}
       {saveState === 'saved' && <div style={{ ...typeScale.caption, color: C.green, marginTop: -26, marginBottom: 20 }}>Brew timing saved</div>}
       {saveState === 'ephemeral' && <div style={{ ...typeScale.caption, color: C.textMuted, marginTop: -26, marginBottom: 20 }}>Timing is not saved for this quick recipe</div>}
+      {saveState === 'unlearned' && <div style={{ ...typeScale.caption, color: C.textMuted, marginTop: -26, marginBottom: 20 }}>Brew recorded. Timing is not learned for this brewer yet</div>}
       {saveState === 'failed' && (
         <div style={{ width: '100%', maxWidth: 320, marginTop: -26, marginBottom: 20, textAlign: 'center' }}>
           <div style={{ ...typeScale.caption, color: C.red, marginBottom: 8 }}>Timing was not saved.</div>
@@ -229,7 +230,7 @@ function ChillServeScreen({ onCoffeeChilled, onDismiss, saveState, onRetrySave, 
         {postBrewInstruction || 'Swirl or stir until the brew ice melts as directed, then serve over fresh ice.'} Chilling is untimed and does not change drawdown memory.
       </div>
       <div role="status" aria-live="polite" style={{ ...typeScale.caption, color: saveState === 'saved' ? C.green : saveState === 'failed' ? C.red : C.textMuted, marginBottom: 16 }}>
-        {saveState === 'saved' ? 'Drawdown saved' : saveState === 'failed' ? 'Timing not saved' : saveState === 'ephemeral' ? 'Timing not saved · Quick Recipe' : 'Saving drawdown…'}
+        {saveState === 'saved' ? 'Drawdown saved' : saveState === 'failed' ? 'Timing not saved' : saveState === 'ephemeral' ? 'Timing not saved · Quick Recipe' : saveState === 'unlearned' ? 'Brew recorded' : 'Saving drawdown…'}
       </div>
       {saveState === 'failed' && <button onClick={onRetrySave} style={{ minHeight: 44, marginBottom: 10, padding: '9px 14px', borderRadius: radius.pill, border: `1px solid ${C.red}55`, background: C.redBg, color: C.red, fontWeight: 700, cursor: 'pointer' }}>Try Again</button>}
       <button onClick={onCoffeeChilled} style={{ width: '100%', maxWidth: 320, minHeight: 52, border: 'none', borderRadius: radius.md, background: `linear-gradient(180deg, ${C.frost} 0%, #4E6878 100%)`, color: C.cream, fontFamily: fonts.body, fontSize: 16, fontWeight: 700, cursor: 'pointer' }}>Coffee chilled</button>
@@ -552,7 +553,7 @@ const BrewTimerShell = ({
   // null, 'close' (stop the brew), or 'scale' (restart the brew with a scale).
   const [confirmClose, setConfirmClose] = useState(null);
   const [saveState, setSaveState] = useState(() => restoredSession?.phase === 'done'
-    ? ['saved', 'ephemeral'].includes(restoredSession.saveState) ? restoredSession.saveState : 'failed'
+    ? ['saved', 'ephemeral', 'unlearned'].includes(restoredSession.saveState) ? restoredSession.saveState : 'failed'
     : null);
   const [chilled, setChilled] = useState(false);
   const sessionRef = useRef(restoredSession?.timingContext || null);

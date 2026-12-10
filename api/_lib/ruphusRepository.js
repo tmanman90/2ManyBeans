@@ -3,13 +3,17 @@
 import { canonicalHash, clone, recipeSourceHash, validateProposal } from '../../src/lib/ruphus/contracts.js';
 import { validateExecutableRecipe } from '../../src/lib/ruphus/legacyRecipeResolver.js';
 import { resolveRecipeSource } from '../../src/lib/ruphus/recipeSourceState.js';
+import { slotDefinition } from '../../src/lib/brewSlots.js';
 
 export const OPEN_PROPOSAL_RETENTION = 8;
 export const RECIPE_PREVIEW_VERSION = 'ruphus-recipe-preview-v1';
 
 const nowIso = () => new Date().toISOString();
 const id = (prefix) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-const canonicalCandidate = (recipe, slotKey) => ({ ...clone(recipe), method: slotKey === 'aiden' ? 'aiden' : slotKey.startsWith('kalita') ? 'kalita' : 'v60', device: slotKey === 'aiden' ? 'aiden' : slotKey.startsWith('kalita') ? 'kalita' : 'v60', mode: slotKey.endsWith('iced') ? 'iced' : 'hot' });
+const canonicalCandidate = (recipe, slotKey) => {
+  const slot = slotDefinition(slotKey);
+  return { ...clone(recipe), method: slot.method, device: slot.device, mode: slot.mode };
+};
 
 function assertOwner(uid) {
   if (typeof uid !== 'string' || !uid.trim()) throw Object.assign(new Error('owner is required'), { code: 'owner_required' });

@@ -5,6 +5,8 @@ const slot = (value) => {
   if (valueText === 'aiden') return 'aiden';
   if (/^(?:(?:hot|iced)_)?switch(?:_0?[23])?$/.test(valueText)) return valueText.startsWith('iced_') ? 'v60_iced' : 'v60_hot';
   if (valueText.includes('kalita')) return valueText.includes('iced') ? 'kalita_iced' : 'kalita_hot';
+  // The SD1 is hot only: an iced SD1 is no slot.
+  if (/suprima|sd-?1/.test(valueText)) return valueText.includes('iced') ? null : 'sd1_hot';
   if (valueText.includes('v60') || valueText === 'v60') return valueText.includes('iced') ? 'v60_iced' : 'v60_hot';
   return null;
 };
@@ -17,13 +19,18 @@ const recent = (record, now, days) => {
   return !Number.isFinite(now) || now - date <= days * 86400000;
 };
 const explicitMode = (text) => /\biced\b|\bcold\b/i.test(String(text || '')) ? 'iced' : /\bhot\b/i.test(String(text || '')) ? 'hot' : null;
-const applyMode = (value, mode) => value === 'aiden' || value === 'espresso' || !mode || !value ? value : `${value.split('_')[0]}_${mode}`;
+const applyMode = (value, mode) => {
+  if (value === 'aiden' || value === 'espresso' || !mode || !value) return value;
+  const moded = `${value.split('_')[0]}_${mode}`;
+  // A brewer without that mode (an iced SD1) resolves to no slot.
+  return SLOT_KEYS.includes(moded) ? moded : null;
+};
 const recordTime = (record) => {
   const value = Date.parse(record?.date || record?.createdAt || record?.updatedAt || record?.lastBrewDate || '');
   return Number.isFinite(value) ? value : -Infinity;
 };
 
-const METHOD_MENTION = /\b(?:(hot|iced)\s+)?(aiden|espresso|v\s*60|kalita)(?:\s+(?:155|185))?\b/gi;
+const METHOD_MENTION = /\b(?:(hot|iced)\s+)?(aiden|espresso|v\s*60|kalita|suprima(?:\s+sd-?1)?|sd-?1)(?:\s+(?:155|185))?\b/gi;
 // Switch is a V60 variant, not a standalone recipe slot. Require equipment
 // grammar so the verb in “switch to Jar 2” cannot bind the current coffee to
 // a Switch recipe. The exact variant is enforced later against the saved
@@ -194,7 +201,11 @@ export function resolveMethod(input = {}) {
   const candidates = uniqueRecipes.length > 1 ? uniqueRecipes : [...new Set([...uniqueRecorded])];
   if (changeRequest && candidates.length > 1) return { ask: candidates.map((item) => ({ slot: item, displayName: DISPLAY[item] })), tier: 'M6' };
   if (candidates.length === 1) return methodResult(candidates[0], 'M6');
-  if (mode && input.defaultMethod) return methodResult(`${slot(input.defaultMethod)?.split('_')[0] || 'v60'}_${mode}`, 'M5');
+  // The default brewer in the asked mode; none when it has no such mode (an iced SD1).
+  if (mode && input.defaultMethod) {
+    const moded = applyMode(slot(input.defaultMethod), mode);
+    if (moded) return methodResult(moded, 'M5');
+  }
   return { ask: [], tier: 'M6' };
 }
 
