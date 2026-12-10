@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { generateV60Recipe, generateV60RecipeForTechnique, isMameyaCoffee, validateV60Candidate } from '../src/lib/v60Adapter.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
-import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
+import { buildTimerSteps, pullTarget, recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
 import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 
 // Koffee Mameya's per-bean V60 cards (2020-2024): 90C, 1:15, equal pours,
@@ -81,5 +81,22 @@ assert.equal(v60RecipeCarriesOver({ ...oldVersions, technique: 'hoffmann-small-p
 assert.equal(v60RecipeCarriesOver({ ...oldVersions, technique: 'rao-two-stage' }, { roaster: 'x', sourcedBy: 'Koffee Mameya' }), false);
 assert.equal(v60RecipeCarriesOver({ ...oldVersions, technique: 'mameya-three-pour' }, { roaster: 'Rose' }), false, 'a changed method rebuilds');
 assert.equal(v60RecipeCarriesOver({ ...oldVersions, technique: 'hoffmann-small-pulses', engineVersion: 'v60-hot-engine-v2' }, { roaster: 'Onyx' }), false);
+
+// The brew timer must say "lift the dripper", not "finish on drawdown", for
+// recipes that end with a pull on the clock (2026-12-10).
+for (const id of ['mameya-card-five', 'mameya-card-six', 'mameya-three-pour', 'glitch-v60-guide', 'leaves-v60-card']) {
+  const recipe = generateV60RecipeForTechnique(id, {}, { dose: 15 });
+  assert.equal(recipeEndsWithPull(recipe), true, id);
+  assert.equal(pullTarget(recipe), 'dripper');
+}
+assert.equal(recipeEndsWithPull(generateV60RecipeForTechnique('hoffmann-small-pulses', {}, { dose: 15 })), false, 'a drawdown finish stays a drawdown');
+{
+  const { generateSd1Recipe } = await import('../src/lib/sd1Generation.js');
+  const sd1 = generateSd1Recipe({ sourceId: 'mameya-sd1-kakeru-10', dose: 15 });
+  assert.equal(recipeEndsWithPull(sd1), true, 'Mameya lifts the SD1 paper out on the clock');
+  assert.equal(pullTarget(sd1), 'paper filter');
+  assert.deepEqual(sd1.sourceProjection.finish, { minSeconds: 240, maxSeconds: 255, cue: 'clock' }, 'the SD1 window does not move with the dose');
+  assert.equal(recipeEndsWithPull(generateSd1Recipe({ sourceId: 'thecoffeeshop-sd1-10', dose: 10 })), false);
+}
 
 console.log('v60 Mameya card methods passed');

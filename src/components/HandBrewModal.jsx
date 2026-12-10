@@ -117,13 +117,19 @@ const sourceTriggerLabel = (stage, projection) => {
 // projection/disclosure stored with the recipe.
 const readableSourceDisclosure = (value) => String(value || '').replace(/\bsourceSnapshot\b/g, 'the original source wording');
 
-const sourceFinishGuidance = (finish, clockOrigin) => {
+const sourceFinishGuidance = (finish, clockOrigin, brewer) => {
   if (!Number.isFinite(finish?.minSeconds) || !Number.isFinite(finish?.maxSeconds)) return null;
   const target = formatTimingMs(finish.minSeconds * 1000);
   const range = finish.maxSeconds === finish.minSeconds
     ? target
     : `${target}–${formatTimingMs(finish.maxSeconds * 1000)}`;
   const origin = clockOrigin === 'first-water' ? 'from first water' : clockOrigin ? `from ${clockOrigin.replaceAll('-', ' ')}` : 'on the source clock';
+  // Glitch lifts the dripper and Mameya lifts the SD1's paper out on the
+  // clock, while coffee is still on the bed; waiting for the drawdown would
+  // brew a different cup.
+  if (finish.cue === 'clock') return brewer === 'sd1'
+    ? `Lift the paper filter out at ${range} ${origin}, even if coffee is still in it.`
+    : `Lift the dripper off at ${range} ${origin}, even if coffee is still on the bed.`;
   return `Finish the drawdown around ${range} ${origin}. Confirm the bed has drained; this is a source target, not an automatic stop.`;
 };
 
@@ -167,7 +173,7 @@ const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferen
   const approximateSettingLabel = grindGuidance.displayMode === 'microns' && grindGuidance.setting
     ? `Approximate ${grindGuidance.grinderName || grinderName} setting: ${grindGuidance.setting}`
     : null;
-  const finishGuidance = sourceFinishGuidance(projection?.finish, projection?.clock?.origin);
+  const finishGuidance = sourceFinishGuidance(projection?.finish, projection?.clock?.origin, projection?.equipment?.brewer);
   return (
     <m.div {...fadeUp}>
       <div style={{ marginBottom: 16 }}>

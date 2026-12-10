@@ -44,6 +44,8 @@ import {
   sourceTimerDisplayStages,
   sourceTimerMode,
   sourceTimerTotalSeconds,
+  recipeEndsWithPull,
+  pullTarget,
 } from '../lib/brewTimerSteps';
 
 const RING_SIZE = 280;
@@ -566,6 +568,8 @@ const BrewTimerShell = ({
     ? recipe.guideRangeSeconds
     : null;
   const hasGuideWindow = Boolean(guideRangeSeconds || totalMs > 0);
+  const finishIsPull = recipeEndsWithPull(recipe);
+  const pullNoun = pullTarget(recipe);
   const guideWindowMs = guideRangeSeconds?.map((seconds) => seconds * 1000) || (totalMs > 0 ? [totalMs, totalMs] : [0, 0]);
   const guideWindowStarted = hasGuideWindow && globalElapsedMs >= guideWindowMs[0];
   const guideWindowPassed = hasGuideWindow && globalElapsedMs > guideWindowMs[1];
@@ -1167,8 +1171,8 @@ const BrewTimerShell = ({
                 : guideWindowPassed
                 ? `past expected window · +${formatMMSS(globalElapsedMs - guideWindowMs[1])}`
                 : guideWindowStarted
-                  ? 'in expected window · finish on drawdown'
-                  : `expected drawdown ${guideWindowText}`}
+                  ? finishIsPull ? `in window · lift the ${pullNoun} now` : 'in expected window · finish on drawdown'
+                  : finishIsPull ? `lift the ${pullNoun} at ${guideWindowText}` : `expected drawdown ${guideWindowText}`}
             </div>
           </div>
         </div>
@@ -1183,7 +1187,7 @@ const BrewTimerShell = ({
           >
             {isConfirmedSource && currentStep
               ? timer.sourceActionLabel
-              : guideWindowStarted ? 'Finish When Drawdown Ends' : 'Finish Brew'}
+              : guideWindowStarted ? (finishIsPull ? (pullNoun === 'dripper' ? 'Dripper Lifted' : 'Filter Lifted') : 'Finish When Drawdown Ends') : 'Finish Brew'}
           </button>
         )}
 
@@ -1287,7 +1291,7 @@ const BrewTimerShell = ({
                   ? guideWindowPassed
                     ? `+${formatMMSS(globalElapsedMs - guideWindowMs[1])} past window`
                     : guideWindowStarted
-                      ? 'finish on drawdown'
+                      ? finishIsPull ? `lift the ${pullNoun} now` : 'finish on drawdown'
                       : `${formatMMSS(guideWindowMs[0] - globalElapsedMs)} to window`
                   : isFinalStep && guideState.reached
                     ? `+${formatMMSS(guideState.overtimeMs)} over`
