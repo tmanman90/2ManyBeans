@@ -1,13 +1,13 @@
 // Machine-readable, human-audited hot V60 02 source registry.
 // Numeric fields are starting evidence, not universal guarantees. Adapters
 // record when a source recipe is scaled or bounded for the app.
-export const V60_SOURCE_REGISTRY_VERSION = 'v60-hot-sources-v5';
+export const V60_SOURCE_REGISTRY_VERSION = 'v60-hot-sources-v6';
 export const V60_RULES = Object.freeze({
-  'v60-adaptation-bounded-v1': { allowedFields: ['brewer', 'dose', 'ratio', 'temperature', 'grind', 'geometry', 'cadence', 'agitation', 'water', 'bloom', 'guide'], bounds: { dose: [12, 30], ratio: [15, 18.5] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'kurasu-controlled-pulses-v1', 'mameya-three-pour-observed-v1', 'leaves-v60-card-v1'] },
+  'v60-adaptation-bounded-v1': { allowedFields: ['brewer', 'dose', 'ratio', 'temperature', 'grind', 'geometry', 'cadence', 'agitation', 'water', 'bloom', 'guide'], bounds: { dose: [12, 30], ratio: [15, 18.5] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'kurasu-controlled-pulses-v1', 'mameya-three-pour-observed-v1', 'leaves-v60-card-v1', 'glitch-card-v1'] },
   // Separate app-authored envelope for an explicit ratio preview experiment;
   // normal technique generation remains bounded by the rule above.
-  'v60-explicit-ratio-adaptation-v1': { allowedFields: ['ratio', 'water', 'bloom'], bounds: { ratio: [10, 25] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'kurasu-controlled-pulses-v1', 'mameya-three-pour-observed-v1', 'leaves-v60-card-v1'] },
-  'v60-dose-scaling-v1': { allowedFields: ['dose', 'water', 'bloom', 'cadence', 'guide'], bounds: { dose: [12, 30] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'mameya-three-pour-observed-v1', 'leaves-v60-card-v1'] },
+  'v60-explicit-ratio-adaptation-v1': { allowedFields: ['ratio', 'water', 'bloom'], bounds: { ratio: [10, 25] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'kurasu-controlled-pulses-v1', 'mameya-three-pour-observed-v1', 'leaves-v60-card-v1', 'glitch-card-v1'] },
+  'v60-dose-scaling-v1': { allowedFields: ['dose', 'water', 'bloom', 'cadence', 'guide'], bounds: { dose: [12, 30] }, sourceIds: ['hoffmann-one-cup-v1', 'hoffmann-large-batch-v1', 'kasuya-46-v1', 'rao-two-stage-v1', 'heart-continuous-v1', 'mameya-three-pour-observed-v1', 'leaves-v60-card-v1', 'glitch-card-v1'] },
   'user-configuration': { allowedFields: ['dose', 'grinder'] },
 });
 
@@ -102,6 +102,27 @@ export const V60_SOURCES = Object.freeze([
     pourTargets: [{ seconds: 0, grams: 30, gramsPerSecond: 7.5 }, { seconds: 30, grams: 130, gramsPerSecond: 15 }, { seconds: 45, grams: 200, gramsPerSecond: 10 }],
     geometry: 'pour 1 draws an even spiral over the bed, pour 2 the same spiral at a faster flow, pour 3 held in the center', agitation: 'no stir and no swirl; the dripper comes off by 2:00 even if coffee is still on the bed', executableCadence: true,
   },
+  {
+    // GLITCH COFFEE & ROASTERS (Tokyo): the BREW GUIDE card packed with their
+    // beans (Tal's photo, 2026-12-09), verbatim: water 240g / 86-92C, dose
+    // 15.0g, Origami Dripper S, Kalita Wave Filter 155; 0:00-0:10 1st pour
+    // 40g; 0:35-0:50 2nd pour 140g (100g); 1:20-1:35 3rd pour 240g (100g);
+    // 2:20-2:30 finish (yield 185-190g). The same card runs in its own dripper
+    // as the Kalita Wave 155 source in src/data/manualSources/kalita.js; this
+    // entry runs it on the V60 02 for a V60 brewer. The card gives no grind
+    // and no pour path.
+    id: 'glitch-card-v1', author: 'GLITCH COFFEE & ROASTERS, Tokyo',
+    canonicalUrl: 'https://glitchcoffee.com/', publication: 'BREW GUIDE card packed with the beans (photographed 2026-12-09)',
+    evidenceType: 'primary', status: 'original',
+    brewer: 'V60 02', sourceBrewer: 'an Origami Dripper S with a Kalita Wave 155 filter', brewerAdapted: true,
+    doseGrams: 15, ratio: 16,
+    // The card's range is 86-92C; 90C is inside it and inside the app's V60 range.
+    temperatureC: 90, temperatureRangeC: [86, 92], fixedTemperature: true,
+    grind: 'not on the card; the app starts at 700 microns, a little finer than the flat-bottom Origami needs',
+    guideSeconds: 150, guideRangeSeconds: [140, 150], earlyPull: true, pullWindowSeconds: 10, yieldGrams: [185, 190],
+    pourTargets: [{ seconds: 0, grams: 40, pourSeconds: 10 }, { seconds: 35, grams: 140, pourSeconds: 15 }, { seconds: 80, grams: 240, pourSeconds: 15 }],
+    geometry: 'the card gives no pour path; the app pours gentle small circles from the center, off the paper', agitation: 'no stir and no swirl on the card; the dripper comes off at 2:20-2:30 once the server holds 185-190g', executableCadence: true,
+  },
 ]);
 
 export const V60_TECHNIQUES = Object.freeze({
@@ -114,9 +135,11 @@ export const V60_TECHNIQUES = Object.freeze({
   // Picked automatically for light washed Alo-like beans (isMameyaV60Family in
   // src/lib/v60Adapter.js) and on request for any bean.
   mameya: { id: 'mameya-three-pour', sourceIds: ['mameya-three-pour-observed-v1'], label: 'three gentle spiral pours 35 seconds apart with an early pull' },
-  // On request only: Leaves gives every coffee this card, so no bean family
-  // picks it automatically.
-  leaves: { id: 'leaves-v60-card', sourceIds: ['leaves-v60-card-v1'], label: 'three timed pours, a center finish and an early pull' },
+  // Leaves packs this card with every coffee, so its own beans get it
+  // automatically (roasterPattern); any other bean only on request.
+  leaves: { id: 'leaves-v60-card', sourceIds: ['leaves-v60-card-v1'], label: 'three timed pours, a center finish and an early pull', roasterPattern: /\bleaves coffee\b|^\s*leaves\b/i },
+  // Picked automatically for Glitch's own beans (roasterPattern) and on request.
+  glitch: { id: 'glitch-card', sourceIds: ['glitch-card-v1'], label: 'three timed pours with a yield-based early pull', roasterPattern: /\bglitch\b/i },
 });
 
 export function sourceById(id) { return V60_SOURCES.find((source) => source.id === id) || null; }

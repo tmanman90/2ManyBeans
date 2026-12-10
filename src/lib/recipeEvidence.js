@@ -47,6 +47,9 @@ export function normalizeRecipeEvidence(bean = {}, research = null) {
     version: 1,
     sourceContextHash: buildSourceContextHash({ ...bean, beanResearch: normalizedResearch.value || bean.beanResearch }),
     facts,
+    // Roasters that pack one recipe card with every coffee (Leaves, Glitch)
+    // pick their own card for their own beans.
+    roaster: clean(bean.roaster, 120) || null,
     sourceInsights: source,
     research: normalizedResearch.value,
     researchFailure: normalizedResearch.failure,

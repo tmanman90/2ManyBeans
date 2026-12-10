@@ -91,7 +91,7 @@ The app runs Leaves' V60 card, because Tal brews on a V60, and takes the early p
 - **Pull:** lift the dripper by 2:00, the card's time limit, even if coffee is still on the bed. Drained well before 1:30 means grind finer next time; lots of water left at 2:00 means grind coarser.
 - **Bigger doses:** grams scale with the water at the card's flow rates; a pour starts later only when the one before it needs the time. The deeper bed gets 2 seconds per gram above 13g before the pull (15g: 2:05, 20g: 2:15).
 - **Grind:** starts at 800 microns, the top of Leaves' 500-800 Pinn range, because the V60 drains slower than the Pinn.
-- **When it is used:** on request only, through Ruphus. Leaves gives every coffee this card, so no bean family picks it automatically.
+- **When it is used:** automatically for coffees roasted by Leaves (they pack this card with every bag), and on request through Ruphus for any other coffee. No bean family picks it.
 
 The two-kettle competition routine (`leaves-two-kettle`, 95°C then 78°C, 12g/180g, pull at 1:30) was the app's Leaves recipe from 2026-11-29 to 2026-12-09. It was replaced because it is not what Leaves gives customers and needs two kettles.
 

@@ -3,7 +3,7 @@ import { buildTimerSteps } from './brewTimerSteps.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v8-card-timings';
+export const V60_RULES_VERSION = 'v60-hot-rules-v9-roaster-cards';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -51,7 +51,8 @@ function executableSourceRecipe(recipe) {
     || !Number.isFinite(recipe.temperatureC) || !Number.isFinite(recipe.ratio)
     || !recipe.grind || !recipe.geometry || !recipe.cadence || !recipe.agitation) return null;
   if (!/v60\s*02|v60:02:standard-paper/i.test(String(recipe.configuration || ''))) return null;
-  if (recipe.temperatureC < 92 || recipe.temperatureC > 100) return null;
+  // Same floor as every V60 recipe: Japanese roaster cards often say 90C.
+  if (recipe.temperatureC < V60_REVIEWED_TEMPERATURE_BOUNDS[0] || recipe.temperatureC > 100) return null;
   if (!Array.isArray(recipe.steps) || recipe.steps.length < 2 || recipe.steps[0].timeSeconds !== 0) return null;
   let lastTime = -1; let lastWater = -1;
   for (const step of recipe.steps) {
@@ -79,6 +80,11 @@ export function isMameyaV60Family(intent = {}) {
   return lightRoast && priors.process === 'washed' && MAMEYA_CUP_FAMILIES.has(intentValue(intent, 'family', ''));
 }
 
+export function roasterCardTechnique(roaster) {
+  const name = String(roaster || '');
+  return name ? Object.values(V60_TECHNIQUES).find((technique) => technique.roasterPattern?.test(name)) || null : null;
+}
+
 export function selectV60Technique(intent = {}, configuration = {}, evidence = null) {
   const config = normalizeV60Configuration(configuration);
   const structuredRecipes = sourceRecipesFor(evidence);
@@ -86,6 +92,10 @@ export function selectV60Technique(intent = {}, configuration = {}, evidence = n
   const structured = structuredRecipes[0] || null;
   if (exact) return { ...V60_TECHNIQUES.smallPulse, id: 'direct-roaster-v60', sourceIds: [exact.id], sourceRecipe: exact, reasonCode: 'EXACT_STRUCTURED_SOURCE' };
   if (structured) return { ...V60_TECHNIQUES.smallPulse, structuredSource: structured, reasonCode: 'PARTIAL_STRUCTURED_SOURCE_ADAPTED' };
+  // A roaster that packs one recipe card with every coffee (Leaves, Glitch)
+  // gets that card for its own beans, at any dose.
+  const roasterCard = roasterCardTechnique(evidence?.roaster);
+  if (roasterCard) return { ...roasterCard, reasonCode: 'ROASTER_OWN_CARD' };
   const finesRisk = intentValue(intent, 'finesRisk', 'unknown');
   const energy = intentValue(intent, 'energyTendency', 'conservative');
   const cupDirection = intentValue(intent, 'cupDirection', {});
@@ -108,6 +118,8 @@ export function v60TechniqueGrindBaselineMicrons(techniqueOrId) {
       // read about 850. Leaves: the top of its 500-800 micron Pinn range,
       // because the V60 drains slower than the Pinn.
       : id === 'mameya-three-pour' || id === 'leaves-v60-card' ? 800
+      // Glitch's card names no grind; a little finer than its flat-bottom Origami needs.
+      : id === 'glitch-card' ? 700
       : id === 'rao-two-stage' ? 610
         : id === 'gentle-main-pour' ? 720 : 660;
 }
@@ -216,6 +228,36 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
       [pullBy - 5, water, `Finish: lift the dripper off the server by ${timeLabel(pullBy)}, even if coffee is still on the bed. Leaves lifts the dripper before it drains, to keep the cup clear. If it drained well before ${timeLabel(pullBy - 30)}, grind finer next time; if a lot of water is still on the bed, grind coarser.`, 'Lift the dripper'],
     ];
   }
+  if (technique.id === 'glitch-card') {
+    // Glitch's card: 40g, to 140g and to 240g in pours starting 0:00, 0:35
+    // and 1:20 (10, 15 and 15 s long), then the dripper comes off at
+    // 2:20-2:30 once the server holds 185-190g. Grams and the yield scale
+    // with the water; a bigger pour keeps the card's flow, so it runs longer
+    // and starts later only when the one before it needs the time. The pull
+    // window moves 2 s per gram from 15g for the deeper bed (the app's V60
+    // dose rule): 20g pulls at 2:30-2:40.
+    const [first, middle, last] = source.pourTargets;
+    const scale = (grams) => round((water * grams) / last.grams);
+    const ceilToFive = (seconds) => Math.ceil(seconds / 5) * 5;
+    // The card's own flow for each pour (grams poured over its window).
+    const lengthFor = (target, previousTarget, grams) => Math.max(target.pourSeconds,
+      round((grams * target.pourSeconds) / (target.grams - (previousTarget?.grams || 0))));
+    const bloom = scale(first.grams);
+    const second = scale(middle.grams);
+    const firstSeconds = lengthFor(first, null, bloom);
+    const secondStart = Math.max(middle.seconds, ceilToFive(firstSeconds + 20));
+    const secondSeconds = lengthFor(middle, first, second - bloom);
+    const lastStart = Math.max(last.seconds, ceilToFive(secondStart + secondSeconds + 10));
+    const lastSeconds = lengthFor(last, middle, water - second);
+    const pullStart = Math.max(roundToFive(source.guideRangeSeconds[0] + (dose - source.doseGrams) * 2), ceilToFive(lastStart + lastSeconds + 40));
+    const [lowYield, highYield] = source.yieldGrams.map((grams) => round((water * grams) / last.grams));
+    return [
+      [0, bloom, `Pour ${bloom}g by ${timeLabel(firstSeconds)}, gently, in small circles from the center so every ground is wet. Do not stir or swirl.`, 'First pour'],
+      [secondStart, second, `Pour ${second - bloom}g, to ${second}g total, by ${timeLabel(secondStart + secondSeconds)}, in the same small circles.`, 'Second pour'],
+      [lastStart, water, `Pour the last ${water - second}g, to ${water}g total, by ${timeLabel(lastStart + lastSeconds)}, in the same small circles. Then leave it alone.`, 'Third pour'],
+      [pullStart, water, `Finish between ${timeLabel(pullStart)} and ${timeLabel(pullStart + source.pullWindowSeconds)}: lift the dripper off once the server holds ${lowYield}-${highYield}g, even if coffee is still on the bed (lift it to read the server). If it gets there well before ${timeLabel(pullStart)}, grind finer next time; if it is far short at ${timeLabel(pullStart + source.pullWindowSeconds)}, grind coarser.`, 'Lift the dripper'],
+    ];
+  }
   if (technique.id === 'rao-two-stage') return [
     [0, source.bloomGrams || bloom, `Bloom with ${source.bloomGrams || bloom}g and immediately spin the brewer firmly to wet the entire bed.`, 'Bloom & spin'],
     [40, round(water * (200 / 330)), `Pour low and steadily in a center-to-outward spiral to ${round(water * (200 / 330))}g, then give one very gentle spin. Wait until the slurry is about 70% drained.`, 'First pour'],
@@ -271,6 +313,8 @@ function reasonForTechnique(technique, config) {
     case 'CENTER_SPIRAL_PULSE_PROFILE': return 'This coffee suits small, controlled spiral pulses that balance clarity and sweetness.';
     case 'FULLER_CONTROLLED_PULSE_PROFILE': return 'This coffee benefits from controlled pulses that support body while keeping the pour repeatable.';
     case 'LIGHT_WASHED_MAMEYA_PROFILE': return 'A delicate light washed coffee like this is what Koffee Mameya brews on the V60: three gentle spiral pours 35 seconds apart with no stirring, and the dripper comes off early for a clean, light cup.';
+    case 'GLITCH_CARD_PROFILE': return 'Glitch Coffee\'s own card, run on the V60: three pours at 0:00, 0:35 and 1:20 with no stirring, and the dripper comes off at 2:20-2:30 once the server holds about 78% of the water, for a clean, sweet cup.';
+    case 'ROASTER_OWN_CARD': return `This is the recipe ${technique.id === 'glitch-card' ? 'Glitch' : 'Leaves'} packs with every coffee, so the app follows their card for their own beans.`;
     case 'LEAVES_V60_CARD_PROFILE': return 'Leaves Coffee\'s own V60 card: three quick pours at 92°C, the last one in the center, no stirring, and the dripper comes off by 2:00 for a clear, sweet cup.';
     case 'MAMEYA_EARLY_PULL_PROFILE': return 'Koffee Mameya style: three gentle spiral pours 35 seconds apart with no stirring, and the dripper comes off early for a clean, light cup.';
     case 'LOW_ENERGY_GENTLE_PROFILE': return 'This coffee suits a calm continuous pour that keeps the slurry stable and extraction even.';
@@ -288,6 +332,7 @@ const EXPLICIT_REASON_CODES = Object.freeze({
   'gentle-main-pour': 'LOW_ENERGY_GENTLE_PROFILE',
   'mameya-three-pour': 'MAMEYA_EARLY_PULL_PROFILE',
   'leaves-v60-card': 'LEAVES_V60_CARD_PROFILE',
+  'glitch-card': 'GLITCH_CARD_PROFILE',
 });
 
 function buildRecipe(intent, config, technique, { fallback = false, preserveIntentOverrides = false } = {}) {
@@ -305,7 +350,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const temperature = source.fixedTemperature === true && Number.isFinite(source.temperatureC)
     ? clamp(source.temperatureC, V60_REVIEWED_TEMPERATURE_BOUNDS[0], 100)
     : technique.sourceRecipe && !preserveIntentOverrides
-    ? clamp(source.temperatureC, 92, 100)
+    ? clamp(source.temperatureC, V60_REVIEWED_TEMPERATURE_BOUNDS[0], 100)
     : clamp(preserveIntentOverrides && Number.isFinite(requestedTemperature)
       ? requestedTemperature
       : Number(intentValue(intent, 'targetTemperatureC', source.temperatureC || 96)) || 96, 92, 100);
@@ -341,7 +386,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const contactGuideAdjustment = clamp(round(Number(intentValue(intent, 'contactTimeAdjustmentSeconds', 0)) || 0), -15, 15);
   // Early-pull methods end on the clock at the pull step, not at drawdown.
   const guide = cadenceGuide
-    ? finalAt + 5
+    ? finalAt + (source.pullWindowSeconds ?? 5)
     : exactSourceProfile
     ? sourceGuide
     : clamp(sourceGuide + doseGuideAdjustment + contactGuideAdjustment, Math.max(120, finalAt + 30), 360);

@@ -46,7 +46,7 @@ for (const dose of [12, 15, 20, 30]) {
   pours.slice(0, 2).forEach((step) => assert.match(step.action, /spiral/, step.action));
   assert.match(pours[2].action, /holding the stream in the center/);
 }
-for (const technique of ['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'mameya-three-pour']) {
+for (const technique of ['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'mameya-three-pour', 'glitch-card']) {
   for (const dose of [12, 15, 20, 30]) pathRecipes.push(generateV60RecipeForTechnique(technique, {}, { dose }));
 }
 for (const recipe of pathRecipes) {

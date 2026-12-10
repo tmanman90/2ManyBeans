@@ -64,6 +64,7 @@ const TECHNIQUE_NAMES = Object.freeze({
   'heart-continuous-v1': 'Heart Continuous Pour',
   'mameya-three-pour-observed-v1': 'Koffee Mameya Three-Pour',
   'leaves-v60-card-v1': 'Leaves Coffee V60 Card',
+  'glitch-card-v1': 'Glitch Coffee Card',
 });
 
 // These are deliberately descriptive app-facing differences, assembled only
@@ -95,6 +96,11 @@ const DIFFERENCES = Object.freeze({
     'Leaves Coffee Roasters\' own V60 card, the one they packed with every bag: 13g to 200g at 92C; 30g in a spiral at 0:00, to 130g at 0:30 with a faster stream, then to 200g at 0:45 in the center.',
     'No stir or swirl. Leaves lifts the dripper before it drains (their current Origami Pinn card says around 1:30); on the V60 the app lifts it by the card\'s 2:00 limit.',
     'One kettle. Written for the V60 01; the app runs it on the V60 02.',
+  ],
+  'glitch-card-v1': [
+    'Glitch Coffee\'s own brew card, packed with their beans: 15g to 240g (1:16), pours 0:00-0:10 to 40g, 0:35-0:50 to 140g, 1:20-1:35 to 240g.',
+    'No stir or swirl. The dripper comes off at 2:20-2:30 once the server holds 185-190g, even with coffee still on the bed.',
+    'Water 90C (the card says 86-92C). Written for an Origami Dripper S with a Kalita Wave 155 filter; the app runs it on the V60 02.',
   ],
 });
 

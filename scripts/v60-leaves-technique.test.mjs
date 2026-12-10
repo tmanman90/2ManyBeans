@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateV60Recipe, generateV60RecipeForTechnique, validateV60Candidate } from '../src/lib/v60Adapter.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
+import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
 import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
 import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 
@@ -61,14 +62,16 @@ for (const dose of [12, 15, 18, 20, 24, 30]) {
   assert.equal(recipe.waterTemp.celsius, 92);
 }
 
-// On request only: no intent picks it automatically.
+// No bean intent picks it; only Leaves' own beans (their card) and requests.
 const intents = [{}, { finesRisk: 'high' }, { finesRisk: 'low', energyTendency: 'higher' }, { energyTendency: 'lower' },
   { techniquePreference: 'bloom-led-pulse' }, { techniquePreference: 'low-agitation-center' }, { desiredStrength: 'stronger' }];
 for (const intent of intents) {
   for (const dose of [12, 15, 20, 30]) assert.notEqual(generateV60Recipe(intent, { dose }).technique, 'leaves-v60-card');
 }
 const laJoya = { name: 'Mexico La Joya', roaster: 'Leaves Coffee', origin: 'Mexico', process: 'Natural', roastLevel: 'light' };
-assert.notEqual(generateV60Recipe(buildExtractionIntent(laJoya, { cupStructureFamily: 'clean-natural-fruit' }), { dose: 13 }).technique, 'leaves-v60-card');
+const laJoyaIntent = buildExtractionIntent(laJoya, { cupStructureFamily: 'clean-natural-fruit' });
+assert.equal(generateV60Recipe(laJoyaIntent, { dose: 13 }, normalizeRecipeEvidence(laJoya, { cupStructureFamily: 'clean-natural-fruit' })).technique, 'leaves-v60-card', 'Leaves beans get Leaves\' card');
+assert.notEqual(generateV60Recipe(laJoyaIntent, { dose: 13 }, normalizeRecipeEvidence({ ...laJoya, roaster: 'Onyx' }, null)).technique, 'leaves-v60-card');
 
 const option = getV60TechniqueOption('leaves-v60-card');
 assert.equal(option.name, 'Leaves Coffee V60 Card');
