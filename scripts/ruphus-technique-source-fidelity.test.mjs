@@ -400,7 +400,7 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
     [[0, 40, 10], [35, 140, 15], [80, 240, 15], [140, null, null]]);
   assert.deepEqual(record.finish, { minSeconds: 140, maxSeconds: 150 });
   assert.equal(record.stages.at(-1).kind, 'finish');
-  assert.match(record.stages.at(-1).label, /lift the dripper off once the server holds 185–190g, even if coffee is still on the bed/);
+  assert.match(record.stages.at(-1).label, /lift the dripper off on the clock, even if coffee is still on the bed; the cup should weigh 185–190g/);
   assert.deepEqual(record.editorialChoices.map((choice) => [choice.path, choice.original, choice.value]), [['equipment.model', 'Origami Dripper S', 'Wave']]);
 
   const configuration = { device: 'kalita', variant: 'wave', size: '155', model: 'Wave', filter: 'wave-155', mode: 'hot' };
@@ -412,6 +412,6 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   // The finish label quotes the yield, so it scales like the pours (12g: 192g water).
   const smaller = projectManualSource(record, { ...configuration, dose: 12, allowDoseAdaptation: true });
   assert.equal(smaller.water.value, 192);
-  assert.match(smaller.stages.at(-1).label, /holds 148–152g/);
-  assert.match(projectManualSource(record, { ...configuration, dose: 18, allowDoseAdaptation: true }).stages.at(-1).label, /holds 222–228g/);
+  assert.match(smaller.stages.at(-1).label, /the cup should weigh 148–152g/);
+  assert.match(projectManualSource(record, { ...configuration, dose: 18, allowDoseAdaptation: true }).stages.at(-1).label, /the cup should weigh 222–228g/);
 });

@@ -231,7 +231,9 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
   if (technique.id === 'glitch-card') {
     // Glitch's card: 40g, to 140g and to 240g in pours starting 0:00, 0:35
     // and 1:20 (10, 15 and 15 s long), then the dripper comes off at
-    // 2:20-2:30 once the server holds 185-190g. Grams and the yield scale
+    // 2:20-2:30 with the server holding 185-190g. Glitch's stand weighs the
+    // server alone; a home scale sits under server and dripper, so the step
+    // lifts on the clock and checks the yield in the cup afterwards. Grams and the yield scale
     // with the water; a bigger pour keeps the card's flow, so it runs longer
     // and starts later only when the one before it needs the time. The pull
     // window moves 2 s per gram from 15g for the deeper bed (the app's V60
@@ -255,7 +257,7 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
       [0, bloom, `Pour ${bloom}g by ${timeLabel(firstSeconds)} with the spout low: start in the center and drift outward in small circles so every ground is wet. Do not stir or swirl.`, 'First pour'],
       [secondStart, second, `Pour ${second - bloom}g, to ${second}g total, by ${timeLabel(secondStart + secondSeconds)}, in small circles kept around the center.`, 'Second pour'],
       [lastStart, water, `Pour the last ${water - second}g, to ${water}g total, by ${timeLabel(lastStart + lastSeconds)}, in small circles kept around the center. Then leave it alone.`, 'Third pour'],
-      [pullStart, water, `Finish between ${timeLabel(pullStart)} and ${timeLabel(pullStart + source.pullWindowSeconds)}: lift the dripper off once the server holds ${lowYield}-${highYield}g, even if coffee is still on the bed (lift it to read the server). If it gets there well before ${timeLabel(pullStart)}, grind finer next time; if it is far short at ${timeLabel(pullStart + source.pullWindowSeconds)}, grind coarser.`, 'Lift the dripper'],
+      [pullStart, water, `Finish between ${timeLabel(pullStart)} and ${timeLabel(pullStart + source.pullWindowSeconds)}: lift the dripper off on the clock, even if coffee is still on the bed. To check the grind, pour the coffee into a cup on the zeroed scale: it should weigh about ${lowYield}-${highYield}g. Well under: grind coarser next time. Over: grind finer.`, 'Lift the dripper'],
     ];
   }
   if (technique.id === 'rao-two-stage') return [
@@ -313,7 +315,7 @@ function reasonForTechnique(technique, config) {
     case 'CENTER_SPIRAL_PULSE_PROFILE': return 'This coffee suits small, controlled spiral pulses that balance clarity and sweetness.';
     case 'FULLER_CONTROLLED_PULSE_PROFILE': return 'This coffee benefits from controlled pulses that support body while keeping the pour repeatable.';
     case 'LIGHT_WASHED_MAMEYA_PROFILE': return 'A delicate light washed coffee like this is what Koffee Mameya brews on the V60: three gentle spiral pours 35 seconds apart with no stirring, and the dripper comes off early for a clean, light cup.';
-    case 'GLITCH_CARD_PROFILE': return 'Glitch Coffee\'s own card, run on the V60: three pours at 0:00, 0:35 and 1:20 with no stirring, and the dripper comes off at 2:20-2:30 once the server holds about 78% of the water, for a clean, sweet cup.';
+    case 'GLITCH_CARD_PROFILE': return 'Glitch Coffee\'s own card, run on the V60: three pours at 0:00, 0:35 and 1:20 with no stirring, and the dripper comes off at 2:20-2:30 with coffee still on the bed, for a clean, sweet cup.';
     case 'ROASTER_OWN_CARD': return `This is the recipe ${technique.id === 'glitch-card' ? 'Glitch' : 'Leaves'} packs with every coffee, so the app follows their card for their own beans.`;
     case 'LEAVES_V60_CARD_PROFILE': return 'Leaves Coffee\'s own V60 card: three quick pours at 92°C, the last one in the center, no stirring, and the dripper comes off by 2:00 for a clear, sweet cup.';
     case 'MAMEYA_EARLY_PULL_PROFILE': return 'Koffee Mameya style: three gentle spiral pours 35 seconds apart with no stirring, and the dripper comes off early for a clean, light cup.';

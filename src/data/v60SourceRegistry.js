@@ -125,7 +125,7 @@ export const V60_SOURCES = Object.freeze([
     grind: 'not on the card; the app starts at 700 microns, a little finer than the flat-bottom Origami needs',
     guideSeconds: 150, guideRangeSeconds: [140, 150], earlyPull: true, pullWindowSeconds: 10, yieldGrams: [185, 190],
     pourTargets: [{ seconds: 0, grams: 40, pourSeconds: 10 }, { seconds: 35, grams: 140, pourSeconds: 15 }, { seconds: 80, grams: 240, pourSeconds: 15 }],
-    geometry: 'low spout; pour 1 starts in the center and drifts outward in small circles, pours 2 and 3 stay around the center (seen on video; the card gives no path)', agitation: 'no stir, no swirl, no tap (card and video); the dripper comes off at 2:20-2:30 once the server holds 185-190g', executableCadence: true,
+    geometry: 'low spout; pour 1 starts in the center and drifts outward in small circles, pours 2 and 3 stay around the center (seen on video; the card gives no path)', agitation: 'no stir, no swirl, no tap (card and video); the dripper comes off at 2:20-2:30 on the clock with coffee still on the bed; the cup should weigh 185-190g (Glitch reads it on a scale under the server alone)', executableCadence: true,
   },
 ]);
 

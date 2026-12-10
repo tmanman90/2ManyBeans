@@ -94,10 +94,10 @@ export const KALITA_SOURCES = [
       { id: 'first', kind: 'pour', label: '0:00–0:10 first pour to 40g', trigger: { type: 'elapsed', seconds: 0 }, waterToGrams: 40, geometry: null, agitation: null, valve: null, durationSeconds: 10 },
       { id: 'second', kind: 'pour', label: '0:35–0:50 second pour, 100g, to 140g', trigger: { type: 'elapsed', seconds: 35 }, waterToGrams: 140, geometry: null, agitation: null, valve: null, durationSeconds: 15 },
       { id: 'third', kind: 'pour', label: '1:20–1:35 third pour, 100g, to 240g', trigger: { type: 'elapsed', seconds: 80 }, waterToGrams: 240, geometry: null, agitation: null, valve: null, durationSeconds: 15 },
-      { id: 'finish', kind: 'finish', label: 'Finish at 2:20–2:30: lift the dripper off once the server holds 185–190g, even if coffee is still on the bed', trigger: { type: 'elapsed', seconds: 140 }, waterToGrams: null, geometry: null, agitation: null, valve: null, durationSeconds: null },
+      { id: 'finish', kind: 'finish', label: 'Finish at 2:20–2:30: lift the dripper off on the clock, even if coffee is still on the bed; the cup should weigh 185–190g', trigger: { type: 'elapsed', seconds: 140 }, waterToGrams: null, geometry: null, agitation: null, valve: null, durationSeconds: null },
     ],
     finish: { minSeconds: 140, maxSeconds: 150 },
-    unknowns: ['The card gives no grind, pour path or agitation.', 'The yield is read in the server, so with the dripper on the scale the reading stays at the water poured; lift the dripper at 2:20–2:30 and check the server.', 'The card is written for the Origami Dripper S; no measured drain comparison with the Kalita Wave 155 dripper was found.'],
+    unknowns: ['The card gives no grind, pour path or agitation.', 'The yield is read in the server, so with the dripper on the scale the reading stays at the water poured; lift the dripper at 2:20–2:30 and weigh the coffee in the cup.', 'The card is written for the Origami Dripper S; no measured drain comparison with the Kalita Wave 155 dripper was found.'],
     admission: { status: 'ready', blockers: [] },
   },
   {

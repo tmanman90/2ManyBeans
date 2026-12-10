@@ -27,7 +27,7 @@ assert.match(exact.steps[2].action, /^Pour the last 100g, to 240g total, by 1:35
 assert.match(exact.steps[0].action, /spout low: start in the center and drift outward in small circles/);
 assert.match(exact.steps[1].action, /small circles kept around the center/);
 assert.match(exact.steps[2].action, /small circles kept around the center/);
-assert.match(exact.steps[3].action, /^Finish between 2:20 and 2:30: lift the dripper off once the server holds 185-190g, even if coffee is still on the bed/);
+assert.match(exact.steps[3].action, /^Finish between 2:20 and 2:30: lift the dripper off on the clock, even if coffee is still on the bed\. To check the grind, pour the coffee into a cup on the zeroed scale: it should weigh about 185-190g\./);
 assert.equal(exact.guideTargetSeconds, 150);
 assert.deepEqual(exact.guideRangeSeconds, [140, 150]);
 assert.ok(exact.steps.every((step) => !/\b(?:swirl the|gentle swirl|give .* swirl|stir once|let it drain)\b/i.test(step.action)), 'no swirl, no stir, no full drain');
@@ -42,8 +42,8 @@ assert.match(exact.sourceLineage.adaptation, /Written for an Origami Dripper S w
 const twenty = generateV60RecipeForTechnique('glitch-card', {}, { dose: 20 });
 assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 35, 80, 150]);
 assert.deepEqual(twenty.steps.map((step) => step.waterTotal), [53, 187, 320, 320]);
-assert.match(twenty.steps[3].action, /between 2:30 and 2:40.*holds 247-253g/);
-assert.match(generateV60RecipeForTechnique('glitch-card', {}, { dose: 12 }).steps[3].action, /between 2:15 and 2:25.*holds 148-152g/);
+assert.match(twenty.steps[3].action, /between 2:30 and 2:40.*weigh about 247-253g/);
+assert.match(generateV60RecipeForTechnique('glitch-card', {}, { dose: 12 }).steps[3].action, /between 2:15 and 2:25.*weigh about 148-152g/);
 for (const dose of [12, 15, 18, 20, 24, 30]) {
   const recipe = generateV60RecipeForTechnique('glitch-card', {}, { dose });
   assert.equal(validateV60Candidate(recipe).valid, true, `${dose}g`);
@@ -77,7 +77,7 @@ assert.equal(scannedRecipe.waterTemp.celsius, 90);
 
 const option = getV60TechniqueOption('glitch-card');
 assert.equal(option.name, 'Glitch Coffee Card');
-assert.ok(option.differences.some((line) => /2:20-2:30 once the server holds 185-190g/.test(line)));
+assert.ok(option.differences.some((line) => /2:20-2:30 on the clock.*cup should weigh 185-190g/.test(line)));
 
 // The chat quotes the engine's own recipes, with the no-swirl rule, so its
 // cards and the Brew button say the same thing.

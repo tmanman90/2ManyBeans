@@ -551,7 +551,7 @@ function applyDoseAdaptation(execution, sourceDose, dose, changes, options = {})
         stage.label = label;
       }
     }
-    // A finish stage can quote the source's yield ("once the server holds
+    // A finish stage can quote the source's yield ("the cup should weigh
     // 185–190g"); that number scales with the yield, like a pour's water.
     if (stage.kind === 'finish' && typeof stage.label === 'string' && originalYieldGrams != null) {
       const label = scaledStageLabel(stage.label, { waterToGrams: originalYieldGrams }, originalYieldGrams, execution.water.yieldGrams);

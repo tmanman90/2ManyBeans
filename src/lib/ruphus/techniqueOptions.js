@@ -99,7 +99,7 @@ const DIFFERENCES = Object.freeze({
   ],
   'glitch-card-v1': [
     'Glitch Coffee\'s own brew card, packed with their beans: 15g to 240g (1:16), pours 0:00-0:10 to 40g, 0:35-0:50 to 140g, 1:20-1:35 to 240g.',
-    'No stir or swirl. The dripper comes off at 2:20-2:30 once the server holds 185-190g, even with coffee still on the bed.',
+    'No stir or swirl. The dripper comes off at 2:20-2:30 on the clock, even with coffee still on the bed; the cup should weigh 185-190g.',
     'Water 90C (the card says 86-92C). Written for an Origami Dripper S with a Kalita Wave 155 filter; the app runs it on the V60 02.',
   ],
 });
