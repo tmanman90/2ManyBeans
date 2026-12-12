@@ -17,6 +17,7 @@ Run from the project directory `/Users/talmeltzer/Documents/VIBE CODING/Coffee-A
 cd "/Users/talmeltzer/Documents/VIBE CODING/Coffee-App-Build" && npm run build && npx vercel 2>&1
 ```
 (Note: no `--prod` flag — this creates a preview URL, not production.)
+If Vercel refuses the upload for having over 15,000 files (`.worktrees/` and untracked research count), deploy a clean `git archive <commit>` export with `.vercel/project.json` copied in (lessons.md, "Vercel deploy file limit").
 
 Report the preview URL back to Tal. He can open it on his phone's Safari.
 
@@ -31,9 +32,13 @@ Uploading to `com.talmeltzer.coffeehub` will NOT reach the dev app.
 
 Dev deploys do not bump the package version, but they must use a unique dev bundle label so repeated dev deploys do not collide in Capgo:
 
+The dev build needs `VITE_RUPHUS_API_BASE`: the dev app's fixed backend address, `https://twomanybeans-swaps-api.vercel.app` (project `twomanybeans-swaps-dev`; a public URL, not a secret). The local env file does not hold it, so pass it in the shell. Never point it at a `2manybeans` preview: those sit behind Vercel login (302), and a different backend breaks sign-in (lessons.md, "Dev backend auth"). Keep every step joined with `&&`: if the build fails, nothing may upload (a failed build once uploaded a stale production `dist` to the dev channel, 2026-12-12).
+
 ```bash
-cd "/Users/talmeltzer/Documents/VIBE CODING/Coffee-App-Build" && VERSION=$(node -p "require('./package.json').version") && DEV_BUNDLE="${VERSION}-devapp.$(date -u +%Y%m%d%H%M%S)" && npm run build:ios:dev && npx @capgo/cli@latest bundle upload com.talmeltzer.coffeehub.dev --path ./dist --channel dev --bundle "$DEV_BUNDLE" 2>&1
+cd "/Users/talmeltzer/Documents/VIBE CODING/Coffee-App-Build" && VERSION=$(node -p "require('./package.json').version") && DEV_BUNDLE="${VERSION}-devapp.$(date -u +%Y%m%d%H%M%S)" && rm -rf dist && VITE_RUPHUS_API_BASE=https://twomanybeans-swaps-api.vercel.app npm run build:ios:dev && npx @capgo/cli@latest bundle upload com.talmeltzer.coffeehub.dev --path ./dist --channel dev --bundle "$DEV_BUNDLE" 2>&1
 ```
+
+To ship a branch that is checked out in another worktree, run this from the main checkout after `git checkout --detach <commit>` (the env files live there), then `git checkout main`. Right after a production ship, the social-login plugin files are in their production shape. If Capgo calls the dev channel incompatible, first run the podspec restore and `node scripts/patch-social-login.mjs` steps from `scripts/ship-dev-ios.mjs`.
 Report the bundle version and upload status.
 
 Confirm the dev channel pointer:
