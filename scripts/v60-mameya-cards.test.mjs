@@ -96,7 +96,7 @@ const leaves = generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 15 }
 assert.deepEqual(pullWindowSeconds(leaves), [120, 125]);
 assert.ok(leaves.guideRangeSeconds[0] < 120, 'the drawdown window opens before the lift');
 assert.match(leaves.steps.at(-1).action, /by 2:05/);
-assert.deepEqual(pullWindowSeconds(generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20 })), [150, 160]);
+assert.deepEqual(pullWindowSeconds(generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20 })), [155, 165]);
 assert.deepEqual(pullWindowSeconds(five), [135, 140]);
 assert.equal(pullWindowSeconds(generateV60RecipeForTechnique('hoffmann-small-pulses', {}, { dose: 15 })), null);
 {
@@ -106,6 +106,32 @@ assert.equal(pullWindowSeconds(generateV60RecipeForTechnique('hoffmann-small-pul
   assert.equal(pullTarget(sd1), 'paper filter');
   assert.deepEqual(sd1.sourceProjection.finish, { minSeconds: 240, maxSeconds: 255, cue: 'clock' }, 'the SD1 window does not move with the dose');
   assert.equal(recipeEndsWithPull(generateSd1Recipe({ sourceId: 'thecoffeeshop-sd1-10', dose: 10 })), false);
+}
+
+// At a bigger dose the drain after the last pour never gets shorter than the
+// card's, and the lift moves about 2 s per gram (2026-12-12): bigger pours end
+// later on a deeper bed. docs/data/v60-lift-drain-2026-12-12.md.
+{
+  const drainAfterLastPour = (recipe) => {
+    const timer = buildTimerSteps(recipe);
+    const lastPour = timer.at(-2);
+    const lift = pullWindowSeconds(recipe)[0];
+    return lift - (lastPour.startSeconds + Number(lastPour.step.action.match(/over about (\d+) seconds/)?.[1]
+      ?? (lastPour.step.action.match(/by (\d+):(\d+)/) ? Number(RegExp.$1) * 60 + Number(RegExp.$2) - lastPour.startSeconds : 0)));
+  };
+  for (const [id, cardDose] of [['mameya-three-pour', 12], ['mameya-card-five', 14], ['mameya-card-six', 14], ['glitch-v60-guide', 15.5]]) {
+    const card = drainAfterLastPour(generateV60RecipeForTechnique(id, {}, { dose: cardDose }));
+    for (const dose of [cardDose + 2, cardDose + 5, 20, 25].filter((value) => value > cardDose && value <= 30)) {
+      assert.ok(drainAfterLastPour(generateV60RecipeForTechnique(id, {}, { dose })) >= card, `${id} ${dose}g drains at least the card's ${card} s after the last pour`);
+    }
+  }
+  const lift = (id, dose) => generateV60RecipeForTechnique(id, {}, { dose }).steps.at(-1).action;
+  assert.match(lift('mameya-three-pour', 20), /by 1:45/);
+  assert.match(lift('mameya-card-five', 20), /by 2:30/);
+  assert.match(lift('mameya-card-six', 20), /by 3:10/);
+  assert.match(lift('glitch-v60-guide', 20), /between 2:35 and 2:45/);
+  assert.match(lift('glitch-v60-guide', 15.5), /between 2:20 and 2:30/, 'the card dose is the card');
+  assert.match(lift('leaves-v60-card', 20), /by 2:15/);
 }
 
 console.log('v60 Mameya card methods passed');

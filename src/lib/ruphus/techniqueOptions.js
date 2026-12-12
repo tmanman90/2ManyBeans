@@ -537,8 +537,8 @@ function retimeLabel(label, swaps) {
 // times (a slower pour is never harder). A pull on the clock that the record
 // says moves with the dose (`finish.cue === 'clock'` and `movesWithDose`, e.g.
 // Glitch lifts the dripper while coffee is still on the bed) moves 2 s per
-// gram, the V60 engine's rule, and starts at least 40 s after the last pour
-// ends. Every other finish keeps the card's window.
+// gram, the V60 engine's rule, and the drain after the last pour is never
+// shorter than the card's. Every other finish keeps the card's window.
 function scaledSourceTiming(projection) {
   const snapshot = projection.sourceSnapshot;
   const execution = projection.sourceExecution;
@@ -570,7 +570,13 @@ function scaledSourceTiming(projection) {
     const lastPourEnd = Math.max(0, ...stages.map((stage, index) => (
       stage.kind === 'pour' && Number.isFinite(elapsedStarts[index]) ? elapsedStarts[index] + (stage.durationSeconds || 0) : 0
     )));
-    const minSeconds = Math.max(roundToFive(finish.minSeconds + (dose - sourceDose) * 2), ceilToFive(lastPourEnd + 40));
+    // The card's own drain after its last pour, never shorter at a bigger
+    // dose (shrinking with the dose below it): the V60 shop recipes' rule.
+    const cardLastPourEnd = Math.max(0, ...snapshot.stages.map((stage) => (
+      stage.kind === 'pour' && stage.trigger?.type === 'elapsed' ? stage.trigger.seconds + (stage.durationSeconds || 0) : 0
+    )));
+    const drain = Math.max(0, finish.minSeconds - cardLastPourEnd) * Math.min(1, dose / sourceDose);
+    const minSeconds = Math.max(roundToFive(finish.minSeconds + (dose - sourceDose) * 2), ceilToFive(lastPourEnd + drain));
     const maxSeconds = minSeconds + (finish.maxSeconds - finish.minSeconds);
     if (minSeconds !== finish.minSeconds) {
       const last = stages.length - 1;

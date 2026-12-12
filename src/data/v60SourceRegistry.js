@@ -65,7 +65,9 @@ export const V60_SOURCES = Object.freeze([
     // 90 s total, grind "medium" on one and "medium fine" on the other. His two
     // counter videos show the same clock (pours at 0:00, 0:35 and 1:10) and the
     // dripper lifted at about 1:30 with coffee still on the bed. The staff also
-    // said 20g uses 100g pours and takes 95 s. ("A pour every 30 seconds", said
+    // said 20g uses 100g pours and takes 95 s (staffTotals, kept as a record;
+    // since 2026-12-12 the lift follows shopLiftSeconds in v60Adapter.js, 1:45
+    // at 20g, by Tal's call). ("A pour every 30 seconds", said
     // out loud, was rounded: the cards and both videos say 35.) Audit notes:
     // docs/data/mameya-v60-observation-2026-11-27.md.
     id: 'mameya-three-pour-observed-v1', author: 'Koffee Mameya, Tokyo',

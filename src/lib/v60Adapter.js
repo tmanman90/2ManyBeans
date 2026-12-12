@@ -3,7 +3,7 @@ import { buildTimerSteps } from './brewTimerSteps.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v10-shop-cards';
+export const V60_RULES_VERSION = 'v60-hot-rules-v11-lift-drain';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -19,6 +19,22 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 const round = (value) => Math.round(value);
 const roundToFive = (value) => Math.round(value / 5) * 5;
+
+// When a shop recipe that ends with a lift on the clock (Glitch, Leaves,
+// Koffee Mameya) is brewed at another dose (2026-12-12). The lift moves 2 s
+// per gram from the card's dose: Hoffmann's 15g one-cup ends about 3:00 and
+// his 30g recipe about 3:30, and Kurasu found doubling 13g to 26g "extended
+// the total brewing time by about 30 seconds". And at a bigger dose the drain
+// after the last pour is never shorter than on the card (below the card's
+// dose it shrinks with the dose), because bigger pours end later on a deeper
+// bed. Mameya's staff once said 20g takes 95 s; at 20g that left 8 s of drain
+// after a 17 s pour, so Tal chose the longer lift (2026-12-12; Gemini 4
+// Carbon independently said 1:45-1:50). docs/data/v60-lift-drain-2026-12-12.md.
+function shopLiftSeconds({ cardLift, cardDose, cardLastPourEnd, dose, lastPourEnd }) {
+  const cardDrain = Math.max(0, cardLift - cardLastPourEnd);
+  const drain = cardDrain * Math.min(1, dose / cardDose);
+  return Math.max(roundToFive(cardLift + (dose - cardDose) * 2), Math.ceil((lastPourEnd + drain) / 5) * 5);
+}
 const displayRatio = (value) => Math.round(value * 100) / 100;
 
 export function normalizeV60Configuration(config = {}) {
@@ -119,7 +135,7 @@ export function mameyaTechniqueFor(intent = {}) {
 // their own recipe, and so does a scanned roaster recipe.
 const V60_CARRY_OVER = Object.freeze({
   engine: 'v60-hot-engine-v3',
-  rules: new Set(['v60-hot-rules-v7-mameya-light-washed', 'v60-hot-rules-v8-card-timings', 'v60-hot-rules-v9-roaster-cards']),
+  rules: new Set(['v60-hot-rules-v7-mameya-light-washed', 'v60-hot-rules-v8-card-timings', 'v60-hot-rules-v9-roaster-cards', 'v60-hot-rules-v10-shop-cards']),
   registries: new Set(['v60-hot-sources-v4', 'v60-hot-sources-v5', 'v60-hot-sources-v6']),
   techniques: new Set(['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'rao-two-stage', 'gentle-main-pour', 'kurasu-controlled-pulses']),
 });
@@ -209,9 +225,7 @@ function grindFor(grinder, technique, intent, override = null) {
 // A shop card that gives each pour a start time and a window (Glitch). Grams
 // scale with the water; each pour keeps the card's flow, so a bigger pour runs
 // longer, and it starts later only when the one before it needs the time (at
-// least restSeconds after it ends). The lift moves 2 s per gram from the
-// card's dose (the app's V60 dose rule) and comes at least 40 s after the last
-// pour ends.
+// least restSeconds after it ends). The lift follows shopLiftSeconds.
 function timedCardSchedule(source, dose, water) {
   const targets = source.pourTargets;
   const last = targets.at(-1);
@@ -226,7 +240,10 @@ function timedCardSchedule(source, dose, water) {
     const start = previous ? Math.max(target.seconds, ceilToFive(previous.end + previousTarget.restSeconds)) : 0;
     pours.push({ start, end: start + length, total, amount });
   });
-  const pullStart = Math.max(roundToFive(source.guideRangeSeconds[0] + (dose - source.doseGrams) * 2), ceilToFive(pours.at(-1).end + 40));
+  const pullStart = shopLiftSeconds({
+    cardLift: source.guideRangeSeconds[0], cardDose: source.doseGrams, cardLastPourEnd: last.seconds + last.pourSeconds,
+    dose, lastPourEnd: pours.at(-1).end,
+  });
   return { pours, pullStart };
 }
 
@@ -256,21 +273,17 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
   ];
   if (technique.id === 'mameya-three-pour') {
     // Mameya's cards: three equal pours 35 s apart, and the brew is over
-    // (dripper off) at 90 s for 12g; the staff gave 95 s for 20g. Other doses
-    // interpolate those two totals. The slow observed flow (about 6 g/s) sets
-    // how long each pour lasts, capped inside the 35 s.
+    // (dripper off) at 90 s for 12g, 10 s after the last pour ends. The slow
+    // observed flow (about 6 g/s) sets how long each pour lasts, capped inside
+    // the 35 s. Other doses lift by shopLiftSeconds: 15g by 1:35, 20g by 1:45.
     const [first, second, third] = [round(water / 3), round((water * 2) / 3), water];
     const flowGramsPerSecond = source.pourTargets[0].grams / source.pourSeconds;
     const interval = source.intervalSeconds;
     const pourSeconds = Math.min(interval - 5, Math.max(source.pourSeconds, round(first / flowGramsPerSecond)));
-    const [small, large] = source.staffTotals;
-    // The staff's dripper comes off 8-10 s after the last pour ends (12g: 1:20
-    // to 1:30; 20g: 1:27 to 1:35), so a big dose's longer last pour never
-    // leaves less than 8 s.
-    const totalSeconds = Math.max(
-      round(small.totalSeconds + ((dose - small.doseGrams) * (large.totalSeconds - small.totalSeconds)) / (large.doseGrams - small.doseGrams)),
-      interval * 2 + pourSeconds + 8,
-    );
+    const totalSeconds = shopLiftSeconds({
+      cardLift: source.guideSeconds, cardDose: source.doseGrams, cardLastPourEnd: interval * 2 + source.pourSeconds,
+      dose, lastPourEnd: interval * 2 + pourSeconds,
+    });
     const pullAt = totalSeconds - 5;
     return [
       [0, first, `Pour ${first}g over about ${pourSeconds} seconds with the spout low, below the dripper rim, and a thin, slow stream (about ${round(flowGramsPerSecond)}g per second). Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across, staying well off the paper. Do not stir or swirl.`, 'First pour'],
@@ -283,9 +296,8 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     // Leaves' V60 card: 30g in a spiral, to 130g at 0:30, to 200g at 0:45 in
     // the center, each at the card's flow rate. Grams scale with the water and
     // pour lengths with the flow, so a bigger dose starts a pour later only
-    // when the one before it needs the time. The dripper comes off at the
-    // card's 2:00 limit plus 2 s per gram above 13g for the deeper bed (the
-    // app's V60 dose rule): 20g comes off at 2:15.
+    // when the one before it needs the time. The dripper comes off by the
+    // card's 2:00 at 13g, moved by shopLiftSeconds: 20g comes off at 2:15.
     const [first, middle, last] = source.pourTargets;
     const grams = (target) => round((water * target.grams) / last.grams);
     const pourLength = (amount, target) => Math.max(3, round(amount / target.gramsPerSecond));
@@ -297,7 +309,10 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     const secondSeconds = pourLength(second - bloom, middle);
     const lastStart = Math.max(last.seconds, ceilToFive(secondStart + secondSeconds + 3));
     const lastSeconds = pourLength(water - second, last);
-    const pullBy = Math.max(roundToFive(source.guideSeconds + (dose - source.doseGrams) * 2), ceilToFive(lastStart + lastSeconds + 45));
+    const pullBy = shopLiftSeconds({
+      cardLift: source.guideSeconds, cardDose: source.doseGrams, cardLastPourEnd: last.seconds + pourLength(last.grams - middle.grams, last),
+      dose, lastPourEnd: lastStart + lastSeconds,
+    });
     const rate = (target) => `about ${target.gramsPerSecond}g per second`;
     return [
       [0, bloom, `Pour ${bloom}g over about ${bloomSeconds} seconds (${rate(first)}), drawing an even spiral over the whole bed. Do not stir or swirl.`, 'First pour'],
@@ -333,15 +348,17 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
   if (technique.id === 'mameya-card-five' || technique.id === 'mameya-card-six') {
     // Mameya's per-bean cards: equal pours (5 light, 6 dark), the first a
     // 30 s bloom. A bigger dose keeps the pour count and clock with bigger
-    // pours, and finishes a little later (the staff's 12g and 20g totals
-    // differ by about 0.6 s per gram), never sooner than 25 s after the last
-    // pour ends.
+    // pours, and finishes later by shopLiftSeconds (five pours at 20g: 2:30).
     const plan = source.equalPours;
     const totals = Array.from({ length: plan.count }, (_, index) => index === plan.count - 1 ? water : round((water * (index + 1)) / plan.count));
     const pourLength = Math.max(5, round(totals[0] / plan.gramsPerSecond));
     const startOf = (index) => index === 0 ? 0 : plan.bloomRestSeconds + (index - 1) * plan.intervalSeconds;
     const lastEnd = startOf(plan.count - 1) + pourLength;
-    const finishBy = Math.max(roundToFive(plan.finishSeconds + (dose - source.doseGrams) * 0.6), Math.ceil((lastEnd + 25) / 5) * 5);
+    const cardPourLength = Math.max(5, round(round((source.doseGrams * source.ratio) / plan.count) / plan.gramsPerSecond));
+    const finishBy = shopLiftSeconds({
+      cardLift: plan.finishSeconds, cardDose: source.doseGrams, cardLastPourEnd: startOf(plan.count - 1) + cardPourLength,
+      dose, lastPourEnd: lastEnd,
+    });
     const steps = totals.map((total, index) => [startOf(index), total, index === 0
       ? `Pour ${total}g over the whole bed so every ground is wet, then let it bloom until ${timeLabel(plan.bloomRestSeconds)}. Do not stir or swirl.`
       : index === 1
