@@ -230,6 +230,36 @@ test('classic V60 and Switch use distinct options even with a classic recipe sav
   }
 });
 
+test('Glitch gives the same kettle setting in chat and the sheet without changing its printed range', async () => {
+  for (const size of ['155', '185']) {
+    const dose = size === '155' ? 12 : 20;
+    const userText = `Adapt the Glitch Origami card to Kalita ${size} for jar 2 at ${dose}g`;
+    const { run, context } = await scenario({ size, userText, dose, roastLevel: 'Light' });
+    const result = await run();
+    assert.ok(result.ok);
+    const recipe = result.artifacts[0].after;
+    const original = structuredClone(recipe);
+    for (const [roastLevel, expected] of [['Light', '90°C'], ['Medium', '89°C'], ['Dark', '88°C'], [null, '90°C']]) {
+      const view = manualSourceRecipeView(recipe, { roastLevel });
+      assert.equal(view.sourceTemperatureLabel, expected);
+      assert.equal(view.sourceTemperatureRange, '86–92°C');
+      assert.equal(view.sourceTemperatureRecommended, true);
+    }
+    assert.deepEqual(recipe, original);
+    const followup = await scenario({ size, userText: 'What temperature for that recipe?', prior: result.artifacts, roastLevel: 'Light',
+      ledger: context.ledger, conversation: [{ role: 'user', content: userText }, { role: 'assistant', content: result.text }] });
+    const coffeeRef = Object.keys(followup.context.__ruphusRefs).find(ref => followup.context.__ruphusRefs[ref] === 'bean2');
+    const read = await followup.tools.call('read_recipe', { coffeeRef, slot: 'kalita_hot' });
+    assert.deepEqual(read.temperatureGuidance, { setting: '90°C', publishedRange: '86–92°C', recommended: true }, JSON.stringify([read.code, read.summary, read.currentReview?.recipe?.sourceId, read.draft?.recipe?.sourceId]));
+    const edited = structuredClone(recipe);
+    edited.sourceProjection.temperature = { value: 91, unit: 'C' };
+    const pinned = manualSourceRecipeView(edited, { roastLevel: 'Dark' });
+    assert.equal(pinned.sourceTemperatureLabel, '91°C');
+    assert.equal(pinned.sourceTemperatureRange, '86–92°C');
+    assert.equal(pinned.sourceTemperatureRecommended, false);
+  }
+});
+
 test('both Origami cards are usable on each Wave without conflating their clocks or filters', async () => {
   for (const size of ['155', '185']) for (const shop of ['Glitch', 'Leaves']) {
     const userText = `Adapt the ${shop} Origami card to Kalita ${size} for jar 2 at 20g`;

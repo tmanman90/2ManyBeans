@@ -5,6 +5,7 @@
 
 import { adaptedDoseBounds } from './ruphus/techniqueOptions.js';
 import { manualSourceDisplay } from './manualSourceProjection.js';
+import { brewRoastBand } from './recipeEvidence.js';
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -46,6 +47,28 @@ function temperatureLabel(temperature) {
   if (value && finite(value.min) && finite(value.max)) return `${value.min}–${value.max}°${unit}`;
   if (temperature.description) return temperature.description;
   return null;
+}
+
+// A kettle setting is advice, not a change to the original card, its
+// execution snapshot or its recipe hash. Respect single-temperature edits.
+export function sourceTemperatureGuidance(projection, roastLevel) {
+  const source = projection?.sourceSnapshot;
+  const execution = projection?.sourceExecution || projection;
+  const published = source?.temperature;
+  const range = published?.value;
+  if (source?.admission?.status !== 'ready' || source.mode !== 'hot'
+      || !['C', 'F'].includes(published?.unit) || !finite(range?.min) || !finite(range?.max)
+      || range.min >= range.max || execution.stages?.some(s => s.temperature != null || s.temperatureC != null)) return null;
+  const current = projection.temperature || execution.temperature || published;
+  if (finite(current.value)) return { setting: temperatureLabel(current), publishedRange: temperatureLabel(published), recommended: false };
+  if (current.unit !== published.unit || current.value?.min !== range.min || current.value?.max !== range.max) return null;
+  // Use the upper, middle or lower part of the published range. Glitch's
+  // card is for light roasts, so an unclassified Glitch starts at 90°C too.
+  const roast = brewRoastBand(roastLevel) || (source.id?.startsWith('glitch-origami-') ? 'light' : 'medium');
+  const fraction = roast === 'light' ? 2 / 3 : roast === 'dark' ? 1 / 3 : 1 / 2;
+  const target = Math.round(range.min + (range.max - range.min) * fraction);
+  const value = Math.max(range.min, Math.min(range.max, target));
+  return { setting: temperatureLabel({ value, unit: published.unit }), publishedRange: temperatureLabel(published), recommended: true };
 }
 
 function sourceDoseBounds(projection) {
@@ -96,7 +119,7 @@ function scaledReasoning(projection) {
   return `Scaled to your dose, ${pours}. ${end}`;
 }
 
-export function manualSourceRecipeView(recipe, { dose = null } = {}) {
+export function manualSourceRecipeView(recipe, { dose = null, roastLevel = null } = {}) {
   const projection = recipe?.sourceProjection;
   if (!projection) return recipe || null;
   const execution = projection.sourceExecution || projection;
@@ -135,6 +158,7 @@ export function manualSourceRecipeView(recipe, { dose = null } = {}) {
   const range = finishRange(projection);
   const prepSteps = (projection.preparation || execution.preparation || []).map((step) => ({ action: typeof step === 'string' ? step : step.action }));
   const postBrewSteps = (projection.aftercare || execution.aftercare || []).map((step) => ({ action: typeof step === 'string' ? step : step.action }));
+  const guidance = sourceTemperatureGuidance(projection, roastLevel);
   const sourceGrind = recipe.grindSize || projection.grind || source.grind || null;
 
   return {
@@ -159,7 +183,9 @@ export function manualSourceRecipeView(recipe, { dose = null } = {}) {
     waterMilliliters: water?.unit === 'mL' && finite(water.value) ? water.value : undefined,
     ratio: water?.unit === 'g' && finite(water.value) && finite(displayedDose) ? `1:${(water.value / displayedDose).toFixed(1)}` : null,
     waterTemp: undefined,
-    sourceTemperatureLabel: temperatureLabel(projection.temperature || execution.temperature || source.temperature),
+    sourceTemperatureLabel: guidance?.setting || temperatureLabel(projection.temperature || execution.temperature || source.temperature),
+    sourceTemperatureRange: guidance?.publishedRange,
+    sourceTemperatureRecommended: guidance?.recommended,
     grindSize: sourceGrind,
     prepSteps,
     steps,

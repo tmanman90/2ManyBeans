@@ -706,11 +706,12 @@ export const HandBrewModal = ({
       : timerRecipeForMode({ recipe, attemptId, effectiveDose }))),
     [recipe, attemptId, effectiveDose, sourceProjection]
   );
+  const roastLevel = bean?.roastLevel || bean?.beanResearch?.roastLevel;
   const displayRecipe = useMemo(
     () => sourceProjection
-      ? manualSourceRecipeView(recipe, { dose: effectiveDose })
+      ? manualSourceRecipeView(recipe, { dose: effectiveDose, roastLevel })
       : normalizeRecipePhases(scaledRecipe),
-    [recipe, effectiveDose, scaledRecipe, sourceProjection]
+    [recipe, effectiveDose, scaledRecipe, sourceProjection, roastLevel]
   );
   // Chat and persisted attempts open their exact recipe directly, including
   // iced recipes. They do not enter the optional hot-to-iced browsing flow.
@@ -1079,12 +1080,18 @@ export const HandBrewModal = ({
             }}>
               <Thermometer size={18} color={C.accent} />
               <div>
-                <SectionLabel>{displayRecipe.waterTemp2 ? 'Water Temperature (percolation → immersion)' : 'Water Temperature'}</SectionLabel>
+                <SectionLabel>{displayRecipe.sourceTemperatureRecommended ? 'Recommended water temperature'
+                  : displayRecipe.waterTemp2 ? 'Water Temperature (percolation → immersion)' : 'Water Temperature'}</SectionLabel>
                 <div style={{ fontFamily: fonts.heading, fontSize: 16, fontWeight: 600, color: C.text, marginTop: 2 }}>
                   {displayRecipe.sourceTemperatureLabel || (displayRecipe.waterTemp2
                     ? `${renderTemp(displayRecipe.waterTemp)} → ${renderTemp(displayRecipe.waterTemp2)}`
                     : renderTemp(displayRecipe.waterTemp))}
                 </div>
+                {displayRecipe.sourceTemperatureRange && (
+                  <div style={{ ...type.caption, color: C.textMuted, marginTop: 4 }}>
+                    Published range {displayRecipe.sourceTemperatureRange}
+                  </div>
+                )}
               </div>
             </div>
           )}

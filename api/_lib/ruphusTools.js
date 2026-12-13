@@ -36,6 +36,7 @@ import { ODE_GEN2_STEPS, isOdeStep, grinderSettingToMicrons, descriptorForMicron
 import { RUPHUS_OPENAI_MODEL } from './ruphusProviders/openai.js';
 import { V60_ICED_RULES } from '../../src/data/v60IcedSourceRegistry.js';
 import { KALITA_ICED_RULES } from '../../src/data/kalitaIcedSourceRegistry.js';
+import { sourceTemperatureGuidance } from '../../src/lib/manualSourceRecipeView.js';
 import { manualSourceGrindGuidance } from '../../src/lib/manualSourceProjection.js';
 import { normalizeRecipeEvidence } from '../../src/lib/recipeEvidence.js';
 import { buildExtractionIntent } from '../../src/lib/extractionIntent.js';
@@ -1286,6 +1287,14 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     const evidence = normalizeRecipeEvidence(bean, bean.beanResearch || null);
     return { evidence, intent: buildExtractionIntent(evidence) };
   };
+  const temperatureForRead = async (recipe, coffeeId, coffeeRef) => {
+    const projection = recipe?.sourceProjection;
+    if (!projection?.sourceSnapshot?.temperature?.value?.min) return {};
+    const coffee = snapshot.coffees?.find(item => item.refKey === coffeeRef);
+    const roast = coffee?.roastLevel || (await trustedExtraction(coffeeId, coffeeRef)).intent.softPriors.roast;
+    const temperatureGuidance = sourceTemperatureGuidance(projection, roast);
+    return temperatureGuidance ? { temperatureGuidance } : {};
+  };
   const espressoRecipeForCommand = (recipe) => {
     const next = clone(recipe || {});
     // Reader provenance paths are authority metadata, not editable recipe
@@ -2176,6 +2185,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
           ...(absentCreation ? { sourceState: 'absent' } : {}),
           ...(absentCreation && !compatibleDraft && !currentReview ? { creation: absentCreation } : {}),
           ...(compatibleDraft ? { draft: { sourceState: 'absent', recipe: modelRecipe(compatibleDraft.after) } } : {}),
+          ...await temperatureForRead(currentReview?.after || compatibleDraft?.after, coffeeId, args.coffeeRef),
           ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}),
           summary: recipe?.code && recipe.code !== 'recipe_missing' ? `I could not load the saved ${displaySlot(slotKey)} recipe right now. Your recipe is unchanged; try again to review it.` : missingRecipeSummary(slotKey, snapshot.coffees?.find((coffee) => coffee.refKey === args.coffeeRef)?.recipes || []),
           recipe: null,
@@ -2209,7 +2219,9 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
         return { ok: true, coffeeRef: args.coffeeRef, slot: slotKey, displayName, sourceState: 'present', recipe: modelRecipe(recipe), creation: firstRecipeCreation(slotKey), preparingNewConfiguration: true,
           summary: `The saved recipe is for ${methodDisplayForRecipe(slotKey, recipe)}. If the user wants a recipe, the requested ${displayName} can be prepared here with propose_recipe_change, intent recipe_preview and servingDoseGrams. For an informational question, answer without proposing. The saved recipe remains unchanged until confirmation.` };
       }
-      return { ok: true, coffeeRef: args.coffeeRef, slot: slotKey, displayName, recentBrews, ...(recipe.setupMismatch ? { setupMismatch: true, previousRecipe: modelRecipe(recipe.previousRecipe), equipmentMessage: 'The prior saved recipe belongs to different equipment and remains unchanged. This is a new starting point for the current equipment.' } : {}), ...(grinderGuidance ? { grinderGuidance } : {}), ...(availableSourceControls ? { sourceControls: availableSourceControls } : {}), ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}), ...(reversibleReceipt ? { undoAvailable: true, reversibleAction: { action: 'undo_espresso_recipe', message: 'An authenticated current espresso save receipt is available. If the user explicitly asks to undo or put this save back, call undo_espresso_recipe for this coffee and setup.' } } : {}), summary: slotKey === 'aiden' ? `Aiden profile at 1:${recipe.ratio}; serving size is chosen on Aiden. The complete bloom and pulse settings are included.` : `${displayName} recipe: ${recipeSummary}.${reversibleReceipt ? ' An authenticated current espresso save receipt is available; an explicit undo request can use undo_espresso_recipe.' : ''}`, recipe: modelRecipe(recipe) };
+      return { ok: true, coffeeRef: args.coffeeRef, slot: slotKey, displayName, recentBrews,
+        ...await temperatureForRead(currentReview?.after || recipe, coffeeId, args.coffeeRef),
+        ...(recipe.setupMismatch ? { setupMismatch: true, previousRecipe: modelRecipe(recipe.previousRecipe), equipmentMessage: 'The prior saved recipe belongs to different equipment and remains unchanged. This is a new starting point for the current equipment.' } : {}), ...(grinderGuidance ? { grinderGuidance } : {}), ...(availableSourceControls ? { sourceControls: availableSourceControls } : {}), ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}), ...(reversibleReceipt ? { undoAvailable: true, reversibleAction: { action: 'undo_espresso_recipe', message: 'An authenticated current espresso save receipt is available. If the user explicitly asks to undo or put this save back, call undo_espresso_recipe for this coffee and setup.' } } : {}), summary: slotKey === 'aiden' ? `Aiden profile at 1:${recipe.ratio}; serving size is chosen on Aiden. The complete bloom and pulse settings are included.` : `${displayName} recipe: ${recipeSummary}.${reversibleReceipt ? ' An authenticated current espresso save receipt is available; an explicit undo request can use undo_espresso_recipe.' : ''}`, recipe: modelRecipe(recipe) };
     }
     const experiment = args.experiment && typeof args.experiment === 'object' && !Array.isArray(args.experiment) ? args.experiment : null;
     const experimentHasSelection = Boolean(experiment?.techniqueId || experiment?.familyId || experiment?.sourceId);

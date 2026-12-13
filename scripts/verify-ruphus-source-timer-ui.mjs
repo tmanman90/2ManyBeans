@@ -40,6 +40,20 @@ const createHarnessContext = async () => {
 };
 try {
   const context = await createHarnessContext();
+  const glitch = await context.newPage();
+  await glitch.goto(`${baseUrl}/scripts/ruphus-source-timer-ui-fixture.html?glitch12`, { waitUntil: 'domcontentloaded' });
+  await waitForRenderedRecipeModal(glitch);
+  const kettle = glitch.getByText('90°C', { exact: true });
+  const published = glitch.getByText('Published range 86–92°C', { exact: true });
+  await kettle.waitFor();
+  await published.waitFor();
+  assert.ok((await kettle.boundingBox()).y < (await published.boundingBox()).y);
+  await glitch.getByText('12g', { exact: true }).waitFor();
+  await glitch.getByText('192g', { exact: true }).waitFor();
+  await glitch.getByRole('button', { name: 'Increase coffee dose' }).click();
+  await glitch.getByText('13g', { exact: true }).waitFor();
+  assert.ok(await kettle.isVisible() && await published.isVisible());
+  await glitch.close();
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -203,7 +217,8 @@ try {
   assert.equal(ordinaryTiming.device, 'kalita');
   assert.equal(ordinaryTiming.mode, 'hot');
   assert.equal(ordinaryTiming.doseGrams, 12);
-  assert.equal(ordinaryTiming.targetMs, 240000);
+  // The ordinary fixture used the 12g Wave 155 schedule, due at 2:45.
+  assert.equal(ordinaryTiming.targetMs, 165000);
   assert.equal(ordinaryTiming.completionKind, 'userFinished');
   assert.ok(Number.isFinite(ordinaryTiming.actualElapsedMs));
   await ordinaryPage.getByRole('button', { name: 'Start Tasting Session', exact: true }).click();
