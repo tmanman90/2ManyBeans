@@ -4,7 +4,7 @@
 // recipe renderer already understands.
 
 import { adaptedDoseBounds } from './ruphus/techniqueOptions.js';
-import { glitchDrawdownCheck, manualSourceDisplay } from './manualSourceProjection.js';
+import { glitchLiftWindow, manualSourceDisplay } from './manualSourceProjection.js';
 import { brewRoastBand } from './recipeEvidence.js';
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -83,7 +83,7 @@ function sourceDoseBounds(projection) {
 }
 
 function finishRange(projection) {
-  const finish = projection?.finish;
+  const finish = glitchLiftWindow(projection) || projection?.finish;
   if (!finite(finish?.minSeconds) || !finite(finish?.maxSeconds)) return null;
   return [finish.minSeconds, finish.maxSeconds];
 }
@@ -93,8 +93,7 @@ function finishLabel(projection, range) {
   const [min, max] = range;
   const clockOrigin = projection?.clock?.origin;
   const format = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  const check = glitchDrawdownCheck(projection);
-  if (check) return `Check drawdown at ${format(check)}. Lift when the stream turns to drips, or by ${format(min)} if still flowing.`;
+  if (glitchLiftWindow(projection)) return `Lift at ${format(min)}–${format(max)} while a shallow pool still covers the grounds.`;
   const target = min === max ? format(min) : `${format(min)}–${format(max)}`;
   const origin = clockOrigin === 'first-water' ? 'from first water' : clockOrigin ? `from ${String(clockOrigin).replaceAll('-', ' ')}` : 'on the source clock';
   // A pull on the clock (Glitch lifts the dripper, Mameya lifts the SD1's
@@ -110,7 +109,7 @@ function finishLabel(projection, range) {
 
 function scaledReasoning(projection) {
   const longerPours = (projection.adaptation?.changes || []).some((change) => /\.durationSeconds$/.test(change?.path || '') && change.value > change.original);
-  if (glitchDrawdownCheck(projection)) return 'A shallow bed can drain quickly. If it finishes early, lift the dripper and finish the brew right away.';
+  if (glitchLiftWindow(projection)) return 'This 12g adaptation can drain quickly. Try lifting 5–8 seconds after the final pour, before the grounds are exposed.';
   if (projection.sourceId?.startsWith('leaves-pinn-wave-')) return 'Keep the middle pour quick and finish in the center. Lift at the time shown, even if water remains.';
   if (projection.sourceId === 'japan-switch-03-hybrid') return 'Let the water fall to the grounds before closing. If the bed is still flooded, wait and shift the release by the same delay.';
   const pours = longerPours

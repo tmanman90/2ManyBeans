@@ -3,7 +3,7 @@
 // deterministic comparison contract.
 
 import { MANUAL_SOURCE_CLOCK_EVENTS, MANUAL_SOURCE_RECORD_VERSION } from './manualRecipeContract.js';
-import { MANUAL_SOURCE_PROJECTION_VERSION, manualSourceConfigurationKey } from './manualSourceProjection.js';
+import { MANUAL_SOURCE_PROJECTION_VERSION, glitchLiftWindow, manualSourceConfigurationKey } from './manualSourceProjection.js';
 import { normalizeScaleSummary } from './scale/scaleSession.js';
 import { HAND_BREW_SLOT_KEYS, slotDevice, slotForDevice } from './brewSlots.js';
 
@@ -331,7 +331,7 @@ export function timingContextFromRecipe({ beanId, recipe, mode = 'hot' } = {}) {
       && finiteNonNegative(sourceProjection.finish.minSeconds)
       && finiteNonNegative(sourceProjection.finish.maxSeconds)
       && sourceProjection.finish.maxSeconds >= sourceProjection.finish.minSeconds
-      ? clone(sourceProjection.finish) : null;
+      ? { ...clone(sourceProjection.finish), ...glitchLiftWindow(sourceProjection) } : null;
     const sourceTargetMs = sourceFinish && finitePositive(sourceFinish.maxSeconds * 1000)
       ? sourceFinish.maxSeconds * 1000 : null;
     const sourceLineage = sourceId && Number.isInteger(sourceRevision) && sourceRevision > 0

@@ -28,6 +28,7 @@ import {
   MANUAL_SOURCE_PROJECTION_VERSION,
   ManualSourceProjectionError,
   buildManualSourceGrindEnvelope,
+  glitchLiftWindow,
   projectManualSource,
   validateManualSourceProjection,
 } from '../manualSourceProjection.js';
@@ -542,7 +543,8 @@ function retimeLabel(label, swaps) {
 // says moves with the dose (`finish.cue === 'clock'` and `movesWithDose`, e.g.
 // Glitch lifts the dripper while coffee is still on the bed) moves 2 s per
 // gram, the V60 engine's rule, and the drain after the last pour is never
-// shorter than the card's. Every other finish keeps the card's window.
+// shorter at larger doses. The 12g Glitch Wave has a tested fast drain
+// and an experimental lift window. Every other finish keeps the card's window.
 function scaledSourceTiming(projection) {
   const snapshot = projection.sourceSnapshot;
   const execution = projection.sourceExecution;
@@ -608,22 +610,27 @@ function scaledSourceTiming(projection) {
       stage.kind === 'pour' && stage.trigger?.type === 'elapsed' ? stage.trigger.seconds + (stage.durationSeconds || 0) : 0
     )));
     const drain = Math.max(0, finish.minSeconds - cardLastPourEnd) * Math.min(1, dose / sourceDose);
-    const minSeconds = pinn
+    const lift = glitchLiftWindow(projection);
+    const minSeconds = lift ? lift.minSeconds : pinn
       ? Math.max(roundToFive(90 + (dose - 13) * 2), ceilToFive(lastPourEnd + 35))
       : Math.max(roundToFive(finish.minSeconds + (dose - sourceDose) * 2), ceilToFive(lastPourEnd + drain));
-    const maxSeconds = minSeconds + (finish.maxSeconds - finish.minSeconds);
+    const maxSeconds = lift?.maxSeconds ?? minSeconds + (finish.maxSeconds - finish.minSeconds);
+    const reason = lift ? 'Lift 5–8 seconds after the last pour while water still covers the grounds.'
+      : 'A pull on the clock moves 2 s per gram of dose: more coffee drains slower.';
     if (minSeconds !== finish.minSeconds) {
       const last = stages.length - 1;
       const stage = stages[last];
       if (stage.kind === 'finish') {
         const trigger = stage.trigger?.type === 'elapsed' && stage.trigger.seconds === finish.minSeconds
           ? { ...stage.trigger, seconds: minSeconds } : stage.trigger;
-        const label = retimeLabel(stage.label, [[finish.minSeconds, minSeconds], [finish.maxSeconds, maxSeconds]]);
-        if (trigger !== stage.trigger) changes.push({ path: `stages.${last}.trigger.seconds`, original: stage.trigger.seconds, value: minSeconds, reason: 'A pull on the clock moves with the dose: more coffee drains slower.' });
+        const label = lift
+          ? `Lift at ${clockLabel(minSeconds)}–${clockLabel(maxSeconds)} while a shallow pool still covers the grounds.`
+          : retimeLabel(stage.label, [[finish.minSeconds, minSeconds], [finish.maxSeconds, maxSeconds]]);
+        if (trigger !== stage.trigger) changes.push({ path: `stages.${last}.trigger.seconds`, original: stage.trigger.seconds, value: minSeconds, reason: lift ? reason : 'A pull on the clock moves with the dose: more coffee drains slower.' });
         if (label !== stage.label) changes.push({ path: `stages.${last}.label`, original: stage.label, value: label, reason: 'Keep the finish wording aligned with the moved pull.' });
         stages[last] = { ...stage, trigger, label };
       }
-      changes.push({ path: 'finish', original: { ...execution.finish }, value: { ...finish, minSeconds, maxSeconds }, reason: 'A pull on the clock moves 2 s per gram of dose: more coffee drains slower.' });
+      changes.push({ path: 'finish', original: { ...execution.finish }, value: { ...finish, minSeconds, maxSeconds }, reason });
       finish = { ...finish, minSeconds, maxSeconds };
     }
   }
@@ -645,6 +652,7 @@ export function applyManualSourceDosePolicy(projection) {
   const timing = scaledSourceTiming(projection);
   const longerPours = timing.changes.some((change) => /\.durationSeconds$/.test(change.path));
   const movedFinish = timing.finish?.cue === 'clock' && timing.changes.some((change) => change.path === 'finish');
+  const lift = glitchLiftWindow(projection);
   const adaptedClock = projection.sourceId.startsWith('leaves-pinn-wave-') || projection.sourceId === 'japan-switch-03-hybrid';
   const adaptation = {
     ...projection.adaptation,
@@ -658,7 +666,8 @@ export function applyManualSourceDosePolicy(projection) {
       ...(projection.adaptation.notes || []),
       adaptedClock ? 'Use the app clock for this dose.' : `The app keeps the source's start times at ${projection.coffeeGrams}g; this is an app guide, not an author-timed validation.`,
       ...(longerPours && !adaptedClock ? ['Each timed pour keeps the source\'s pour speed, so the bigger pours run a few seconds longer.'] : []),
-      ...(movedFinish ? [`The pull moves to ${clockLabel(timing.finish.minSeconds)}–${clockLabel(timing.finish.maxSeconds)}: the app moves a pull on the clock 2 s per gram, since more coffee drains slower.`] : []),
+      ...(lift ? ['Try lifting with a shallow pool still covering the grounds, 5–8 seconds after the last pour.']
+        : movedFinish ? [`The pull moves to ${clockLabel(timing.finish.minSeconds)}–${clockLabel(timing.finish.maxSeconds)}: the app moves a pull on the clock 2 s per gram, since more coffee drains slower.`] : []),
     ],
     disclosure: adaptedClock ? projection.sourceSnapshot.guideNote : `Water amounts and step wording are adjusted for this coffee dose while keeping the source's units and start times${longerPours ? '; the bigger pours keep the source\'s pour speed and run longer' : ''}${movedFinish ? '; the pull on the clock moves with the dose' : ''}. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.`,
   };

@@ -50,8 +50,11 @@ Check whether the finish stays sweet as the cup cools.
 For a light Glitch coffee on Wave 155, keep the separate Origami adaptation.
 At 12g use 32g, 112g and 192g cumulative. Skip the spoon stir.
 Start with low circles, use steady circles inside the paper, then move from small circles to a straight center pour.
-A home brew on December 13 drained fully by 1:50. Check at 1:45 and lift as the stream turns to drips.
-If still flowing, lift by 2:15. Finish sooner if dry. These pour and finish cues are app recommendations.
+The [Origami Wave guide](https://origami-kai.com/en/blogs/special-feature/howtochoose_filter) supports a gentle center finish and allows a full drain.
+A home brew on December 13 drained fully by 1:50. For the next trial, finish pouring at 1:35.
+Lift at 1:40–1:43 with a shallow pool still covering the grounds. Use the clock and the visible water level.
+The timing is an experiment informed by the [Mameya V60 clips](mameya-v60-observation-2026-11-27.md), where the barista lifted about eight seconds after pouring.
+[Glitch's Origami guide](https://shop.glitchcoffee.com/pages/brew-guide) specifies yield and pour times. It gives no lift time for a 12g Kalita.
 
 ## A Wave experiment that can be brewed
 

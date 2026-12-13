@@ -110,7 +110,7 @@ try {
   await glitch.getByRole('button', { name: 'Tare', exact: true }).click();
   await glitch.getByText('Timer started on your first pour').waitFor();
   await glitch.getByText(/Wet the whole bed in low, small circles/).waitFor();
-  await glitch.getByText('Check drawdown at 1:45').waitFor();
+  await glitch.getByText('Lift at 1:40–1:43').waitFor();
   const advance = async (seconds) => {
     await glitch.clock.fastForward(seconds * 1000 - 200);
     await glitch.clock.runFor(200);
@@ -125,35 +125,40 @@ try {
   await advance(14);
   await glitch.getByText(/straight down the center/).waitFor();
   if (shots) await glitch.screenshot({ path: shots + '/glitch-pour.png', animations: 'disabled' });
-  await advance(16);
+  await advance(15);
   await glitch.getByText('Drawdown', { exact: true }).waitFor();
-  await glitch.getByText('Check drawdown at 1:45').waitFor();
-  await advance(10);
-  await glitch.getByText('Check drawdown now').waitFor();
-  await glitch.getByText(/0:1\d since target/).waitFor();
-  await glitch.getByText('Lift by 2:15').waitFor();
-  await glitch.getByText(/If the bed is dry, finish now/).waitFor();
+  await glitch.getByText('Lift at 1:40–1:43').waitFor();
+  await glitch.getByText('Lift by 1:43').waitFor();
+  await glitch.getByText(/Lift while a shallow pool/).waitFor();
   for (const grams of [32, 112, 192]) await glitch.getByText(grams + ' g', { exact: true }).waitFor();
   if (shots) await glitch.screenshot({ path: shots + '/glitch-drawdown.png', animations: 'disabled' });
+  await advance(4);
+  await glitch.getByRole('status').filter({ hasText: 'Lift the dripper now' }).waitFor();
+  await glitch.getByText(/0:0\d since target/).waitFor();
+  await glitch.getByText(/Lift the dripper while a shallow pool/).waitFor();
+  if (shots) await glitch.screenshot({ path: shots + '/glitch-lift.png', animations: 'disabled' });
   await glitch.setViewportSize({ width: 375, height: 667 });
   if (shots) await glitch.screenshot({ path: shots + '/glitch-compact.png', animations: 'disabled' });
   const pause = glitch.getByRole('button', { name: 'Pause', exact: true });
   const pauseBounds = await pause.boundingBox();
   assert.ok(pauseBounds.y + pauseBounds.height <= 667, 'pause stays on screen at compact height');
-  await advance(28);
+  await advance(5);
   await glitch.getByRole('status').filter({ hasText: 'Lift the dripper now' }).waitFor();
   const plain = await browser.newPage({ viewport: { width: 375, height: 667 } });
   plain.setDefaultTimeout(6000);
   await plain.clock.install();
   await plain.goto(url + '?glitch12');
   await plain.getByText('BREWING', { exact: true }).waitFor();
-  await plain.getByText('Check drawdown at 1:45').waitFor();
-  for (const seconds of [36, 45, 27]) {
+  await plain.getByText('Lift at 1:40–1:43').waitFor();
+  for (const seconds of [36, 45, 16]) {
     await plain.clock.fastForward(seconds * 1000 - 200);
     await plain.clock.runFor(200);
   }
-  await plain.getByText(/Drawdown · 0:1\d/).waitFor();
-  await plain.getByText('Check drawdown now').waitFor();
+  await plain.getByText(/Drawdown · 0:0\d/).waitFor();
+  await plain.clock.fastForward(4000);
+  await plain.clock.runFor(200);
+  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
+  await plain.getByText(/Lift the dripper while a shallow pool/).waitFor();
   if (shots) await plain.screenshot({ path: shots + '/glitch-plain.png', animations: 'disabled' });
   console.log('Scale UI flow passed');
 } catch (error) {

@@ -414,11 +414,14 @@ const GLITCH_WAVE_PATH = {
   third: 'Start with small circles, then pour straight down the center.',
 };
 
-// A 12g Wave 155 drained by 1:50 in a home brew. Prompt a visual check
-// before that, without claiming the scale can measure drainage.
-export function glitchDrawdownCheck(projection) {
-  return projection?.sourceId === 'glitch-origami-wave-155-2026' && projection.coffeeGrams === 12
-    ? 105 : null;
+// Home adaptation for a shallow bed that drained completely by 1:50.
+// The final pour ends at 1:35. Lift 5–8 seconds later with water still visible.
+// Apply the same window when displaying previously saved 12g recipes.
+const GLITCH_12G_LIFT = Object.freeze({ minSeconds: 100, maxSeconds: 103 });
+export function glitchLiftWindow(projection) {
+  return projection?.sourceId === 'glitch-origami-wave-155-2026'
+    && projection.coffeeGrams === 12 && projection.water?.value === 192
+    ? GLITCH_12G_LIFT : null;
 }
 
 function recordWater(record) {
@@ -444,11 +447,18 @@ export function manualSourceDisplay(projection) {
   return {
     water: displayWater,
     stages: consumerDisplayStages(execution, waterChanged).map(stage => {
-      if (stage.kind === 'finish' && glitchDrawdownCheck(projection)) {
-        return { ...stage, label: 'Lift the dripper by this time, even if water remains.' };
+      const lift = glitchLiftWindow(projection);
+      if (lift && stage.kind === 'finish') {
+        return {
+          ...stage,
+          trigger: { ...stage.trigger, seconds: lift.minSeconds },
+          label: 'Lift the dripper while a shallow pool still covers the grounds.',
+        };
       }
       if (projection?.sourceId?.startsWith('glitch-origami-wave-') && stage.kind === 'pour') {
-        const pourPath = GLITCH_WAVE_PATH[stage.id];
+        const pourPath = lift && stage.id === 'third'
+          ? 'Start with small circles, then pour gently straight down the center.'
+          : GLITCH_WAVE_PATH[stage.id];
         if (pourPath) return { ...stage, pourPath, label: `${stage.label}. ${pourPath}` };
       }
       if (!execution?.showPourDuration || stage.kind !== 'pour' || !stage.durationSeconds) return stage;

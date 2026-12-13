@@ -29,7 +29,7 @@ import {
 } from '../hooks/useManualSourceBrewTimer';
 import { acquireWakeLock, releaseWakeLock } from '../lib/wakeLock';
 import { timingContextFromRecipe } from '../lib/brewTimingMemory';
-import { glitchDrawdownCheck } from '../lib/manualSourceProjection';
+import { glitchLiftWindow } from '../lib/manualSourceProjection';
 import { useScaleBrew } from '../hooks/useScaleBrew';
 import { holdForPour, lastScaleCurve, pourProgress, stepAfterLastPour, targetState } from '../lib/scale/scaleSession';
 import { ScalePairSheet } from './scale/ScalePairSheet';
@@ -564,7 +564,8 @@ const BrewTimerShell = ({
   const reportedRef = useRef(restoredSession?.phase === 'done');
   const isFinalStep = !!timerSteps && stepIndex + 1 >= timerSteps.length;
   const guideState = resolveGuideState(globalElapsedMs, totalMs);
-  const guideRangeSeconds = Array.isArray(recipe?.guideRangeSeconds)
+  const earlyLift = glitchLiftWindow(sourceProjection);
+  const guideRangeSeconds = earlyLift ? [earlyLift.minSeconds, earlyLift.maxSeconds] : Array.isArray(recipe?.guideRangeSeconds)
     && recipe.guideRangeSeconds.length === 2
     && recipe.guideRangeSeconds.every(Number.isFinite)
     ? recipe.guideRangeSeconds
@@ -584,11 +585,10 @@ const BrewTimerShell = ({
     ? formatMMSS(timerSteps.at(-1).startSeconds * 1000)
     : guideWindowText;
   const liftNow = finishIsPull && isFinalStep;
-  const checkSeconds = glitchDrawdownCheck(sourceProjection);
-  const drawdownHint = checkSeconds && !liftNow
-    ? globalElapsedMs >= checkSeconds * 1000 ? 'Check drawdown now' : `Check drawdown at ${formatMMSS(checkSeconds * 1000)}`
+  const drawdownHint = earlyLift
+    ? liftNow ? 'Lift the dripper now' : `Lift at ${guideWindowText}`
     : null;
-  const scaleFinishHint = drawdownHint || (finishIsPull
+  const scaleFinishHint = earlyLift ? `Lift at ${guideWindowText}` : (finishIsPull
     ? liftNow ? `Lift the ${pullNoun} now` : `Lift the ${pullNoun} at ${liftAtText}`
     : guideWindowText && !isConfirmedSource ? `Expected drawdown ${guideWindowText}` : null);
 
@@ -920,7 +920,7 @@ const BrewTimerShell = ({
   const scalePourAction = scaleLive && pourStep?.pourPath && !timedCue?.name
     ? `${formatMMSS(currentStep.startSeconds * 1000)}–${formatMMSS((currentStep.startSeconds + pourStep.durationSeconds) * 1000)} · ${pourStep.pourPath}`
     : null;
-  const sinceTarget = timedCue?.name === 'Drawdown' && scaleLive && scaleBrew.lastTargetMs != null
+  const sinceTarget = (timedCue?.name === 'Drawdown' || (earlyLift && liftNow)) && scaleLive && scaleBrew.lastTargetMs != null
     ? `${formatMMSS(globalElapsedMs - scaleBrew.lastTargetMs)} since target` : null;
   const currentStepRemainingMs = resolveStepTiming({
     isFinalStep,
@@ -1278,12 +1278,13 @@ const BrewTimerShell = ({
             {stepAfterPours ? (
               <div style={{ ...scaleBannerStyle, background: C.accent }}>
                 <span role="status">{liftNow ? `Lift the ${pullNoun} now` : stepAfterPours}</span>
+                {sinceTarget && <span style={{ marginLeft: 'auto', fontSize: 13 }}>{sinceTarget}</span>}
                 {!liftNow && currentStepRemainingMs > 0 && <span style={{ marginLeft: 'auto', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{formatMMSS(currentStepRemainingMs)} left</span>}
               </div>
             ) : scalePourDone ? (
               <div role="status" style={{ ...scaleBannerStyle, background: scaleState === 'over' ? C.amber : C.green }}>
                 <span>{scaleState === 'over' ? `Over by ${Math.round(scaleGrams - scaleTarget.targetG)} g` : isLastPour ? sinceTarget || 'Last pour done' : 'Stop pouring'}</span>
-                {isLastPour && drawdownHint && <span style={{ marginLeft: 'auto', fontWeight: 600, fontSize: 13 }}>Lift by {liftAtText}</span>}
+                {isLastPour && earlyLift && <span style={{ marginLeft: 'auto', fontWeight: 600, fontSize: 13 }}>Lift by {formatMMSS(guideWindowMs[1])}</span>}
                 {nextPour && <span style={{ marginLeft: 'auto', fontWeight: 600, fontSize: 13, opacity: 0.9 }}>Next pour at {formatMMSS(nextPour.startSeconds * 1000)}</span>}
               </div>
             ) : (
@@ -1318,7 +1319,7 @@ const BrewTimerShell = ({
                     : sourceTriggerLabel(ts.step)
                 : status === 'current'
               ? (timedCue?.name === 'Drawdown' && drawdownHint
-                  ? `lift by ${liftAtText}`
+                  ? `lift by ${formatMMSS(guideWindowMs[1])}`
                   : isFinalStep && guideRangeSeconds
                   ? guideWindowPassed
                     ? `+${formatMMSS(globalElapsedMs - guideWindowMs[1])} past window`

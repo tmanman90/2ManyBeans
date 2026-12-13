@@ -1,4 +1,4 @@
-import { glitchDrawdownCheck, manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
+import { glitchLiftWindow, manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
 import { validateManualBrewState } from './ruphus/sourceTimerState.js';
 
 export const PHASE_CONTRACT_VERSION = 1;
@@ -71,11 +71,11 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
     if (!(scaleReached ?? (remainingMs <= 0))) return { remainingMs };
     if (stage.id === 'first') return { name: 'Wait', action: 'Let it bloom. Next, pour in steady circles inside the paper.' };
     if (stage.id === 'second') return { name: 'Wait', action: 'Let it drain. Next, start in small circles and finish with a straight center pour.' };
-    const check = glitchDrawdownCheck(recipe.sourceProjection);
+    const lift = glitchLiftWindow(recipe.sourceProjection);
     return {
       name: 'Drawdown',
-      action: check
-        ? 'Lift when the stream turns to drips. If the bed is dry, finish now.'
+      action: lift
+        ? 'Watch the water level. Lift while a shallow pool still covers the grounds.'
         : 'Let it drain without swirling. Lift at the cue or sooner if the bed is dry.',
     };
   }
@@ -93,7 +93,7 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
 
 export function sourceTimerTotalSeconds(recipe) {
   const projection = sourceProjectionFor(recipe);
-  const maxSeconds = projection?.finish?.maxSeconds;
+  const maxSeconds = (glitchLiftWindow(projection) || projection?.finish)?.maxSeconds;
   return Number.isFinite(maxSeconds) && maxSeconds > 0 ? maxSeconds : null;
 }
 
@@ -176,7 +176,8 @@ function buildSourceTimerSteps(recipe) {
       openEnded: !Number.isFinite(nextStart) || nextStart === start,
       step: {
         ...stage,
-        name: stage.kind === 'pour' ? 'Pour' : stage.kind === 'valve' ? 'Valve' : 'Step',
+        name: stage.kind === 'finish' && glitchLiftWindow(recipe.sourceProjection) ? 'Lift'
+          : stage.kind === 'pour' ? 'Pour' : stage.kind === 'valve' ? 'Valve' : 'Step',
         action: stage.label,
         ...(water ? { water, waterTotal: water.value, waterUnit: water.unit } : {}),
       },
