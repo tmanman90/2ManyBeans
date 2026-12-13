@@ -1,3 +1,6 @@
+import { resizeSwitchHybrid, switchResizeRatio } from './v60SwitchAdapter.js';
+import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration.js';
+
 // Pure helpers for rescaling a hand-brew recipe when the user adjusts the
 // coffee dose. No React, no Firestore, no side effects — fully testable.
 //
@@ -52,6 +55,7 @@ function scaleActionGrams(action, scaleFactor) {
 // steps[n].waterTotal and explicit gram quantities in step actions scaled for
 // `newDose`. Everything else (steps[n].time, grind, temp, technique,
 // totalBrewTime, totalBrewTimeSeconds, timerReady) is copied through unchanged.
+// Switch hybrids rebuild their valve schedule as well as the pour weights.
 //
 // Rounding: nearest whole gram for water and every step's waterTotal.
 // Fractional grams never escape this function.
@@ -70,6 +74,10 @@ export function scaleRecipeForDose(recipe, newDose) {
 
   const divisor = parseRatioDivisor(recipe.ratio);
   if (divisor == null) return recipe;
+  if (recipe.variant === 'switch' && !recipe.sourceProjection && recipe.reasonCodes?.includes('SWITCH_HYBRID_DEFAULT')) {
+    if (newDose < V60_SWITCH_DOSE_BOUNDS.minDose || newDose > V60_SWITCH_DOSE_BOUNDS.maxDose) return recipe;
+    try { return resizeSwitchHybrid(recipe, newDose, switchResizeRatio(recipe, divisor)); } catch { return recipe; }
+  }
 
   const scaleFactor = newDose / originalDose;
   const newWaterGrams = Math.round(newDose * divisor);

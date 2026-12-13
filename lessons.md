@@ -4,6 +4,14 @@ Lessons learned during development. Review at the start of each session.
 
 Format: `- **[Topic]**: [What went wrong] → [What to do instead]`
 
+- **[Ruphus output budget, 2026-12-12]** Reasoning and the visible answer share the output cap. A 900-token limit cut off a Switch diagnosis inside a successful HTTP stream. Verify the configured limit and provider completion status with a real follow-up.
+
+- **[Recipe preview drafts, 2026-12-12]** Opening a recipe wrote a draft and intercepted “Save that”. Write the draft on an edit or when preparing a command. Replay View, Close, Save and Undo together.
+
+- **[Switch hybrid capacity, 2026-12-12]** Capping total water at 340g turned a 30g light roast into a 1:11.33 brew. Limit the closed addition and check drainage before closing. Compare fresh recipes, resized previews and timer cues at both ends of the dose range.
+
+- **[Named shop brews, 2026-12-12]** The Mameya Wave comparison was in the research, but chat only had an incomplete older card. Check the exact dripper, filter and dose. Replay a real jar request after another brewer through the active agent, timer and save path. Keep inferred pour times separate from observed ones.
+
 - **[WKWebView IndexedDB]**: IndexedDB is unreliable in Capacitor WKWebView. It causes Firebase Auth persistence and Firestore persistent cache to hang silently. → Use `initializeAuth` with `browserLocalPersistence` (localStorage) on native. Use empty `{}` Firestore settings on native (no persistent cache).
 - **[WKWebView WebSockets]**: Firestore `onSnapshot` real-time listeners (WebSocket-based) are unreliable in WKWebView, causing "Loading" hang on app reopen. → Use `getDocs` (HTTP fetch) on native with polling interval. Keep `onSnapshot` for web only.
 - **[Firebase Auth WKWebView]**: `getRedirectResult(auth)` triggers iframe setup to authDomain which interferes with WKWebView auth state. → Skip it on native with `Capacitor.isNativePlatform()` check. Always add a 3s safety timeout on `onAuthStateChanged`.

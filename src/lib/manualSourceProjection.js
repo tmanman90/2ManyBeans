@@ -13,6 +13,7 @@ import {
 } from './manualRecipeContract.js';
 import { manualGuidanceReadiness } from './manualGuidance.js';
 import { SD1_CONFIGURATION } from '../data/sd1Configuration.js';
+import { SWITCH_MAX_HYBRID_WATER } from '../data/v60SwitchConfiguration.js';
 import {
   GRINDER_LABELS,
   GRINDER_MICRON_SCALES,
@@ -427,7 +428,10 @@ export function manualSourceDisplay(projection) {
     : water;
   return {
     water: displayWater,
-    stages: consumerDisplayStages(execution, waterChanged),
+    stages: consumerDisplayStages(execution, waterChanged).map(stage => {
+      if (!execution?.showPourDuration || stage.kind !== 'pour' || !stage.durationSeconds) return stage;
+      return { ...stage, label: `${stage.label.replace(/\.$/, '')}. Aim for a ${stage.durationSeconds}-second pour.` };
+    }),
   };
 }
 
@@ -503,6 +507,24 @@ function addChange(changes, path, original, value, reason) {
   changes.push({ path, original: clone(original), value: clone(value), reason });
 }
 
+// An equal-pour guide must divide the new total before rounding. Scaling
+// a rounded 107g checkpoint by 1.5 would give 161g instead of 160g.
+function scaledCheckpoint(execution, index, key, original, factor) {
+  if (execution.id.startsWith('leaves-pinn-wave-') && key === 'waterToGrams') {
+    return Math.round(execution.water.brewGrams * [0.15, 0.65, 1][index]);
+  }
+  if (execution.id === 'japan-switch-03-hybrid' && key === 'waterToGrams') {
+    const total = execution.water.brewGrams;
+    if (total > SWITCH_MAX_HYBRID_WATER) throw new ManualSourceProjectionError('source-capacity-exceeded', 'Use at most 510g total for the Switch 03 hybrid.');
+    const open = Math.max(Math.round(total / 3), total - 240);
+    return index === 0 ? Math.round(open / 2) : index === 1 ? open : total;
+  }
+  if (key === 'waterToGrams' && execution.equalPourCount === execution.stages.length && finite(execution.water.brewGrams)) {
+    return Math.round(execution.water.brewGrams * (index + 1) / execution.equalPourCount);
+  }
+  return scaleQuantity(original, factor);
+}
+
 function applyDoseAdaptation(execution, sourceDose, dose, changes, options = {}) {
   const originalDose = options.originalDose ?? sourceDose;
   const rangeSelection = options.rangeSelection === true;
@@ -526,7 +548,8 @@ function applyDoseAdaptation(execution, sourceDose, dose, changes, options = {})
   for (const key of ['brewGrams', 'brewMilliliters', 'bypassGrams', 'iceGrams', 'servingIceGrams', 'yieldGrams']) {
     if (execution.water?.[key] == null) continue;
     const original = execution.water[key];
-    const value = scaleQuantity(original, factor);
+    const value = execution.id.startsWith('leaves-pinn-wave-') && key === 'brewGrams'
+      ? Math.round(dose * 200 / 13) : scaleQuantity(original, factor);
     addChange(changes, `water.${key}`, original, value, 'Scale the source quantity with the explicit dose adaptation; preserve native units.');
     execution.water[key] = value;
   }
@@ -539,7 +562,7 @@ function applyDoseAdaptation(execution, sourceDose, dose, changes, options = {})
     for (const key of ['waterToGrams', 'waterToMilliliters']) {
       if (stage[key] == null) continue;
       const original = stage[key];
-      const value = scaleQuantity(original, factor);
+      const value = scaledCheckpoint(execution, index, key, original, factor);
       addChange(changes, `stages.${index}.${key}`, original, value, 'Scale the source stage quantity; do not convert its unit.');
       stage[key] = value;
     }
@@ -636,7 +659,7 @@ function applySourceControls(execution, dose, changes, controls = {}, options = 
       const originalWater = stageWater(originalStage);
       if (originalWater?.unit !== nativeWater.unit) return;
       const previous = previousByUnit.get(nativeWater.unit) || null;
-      const nextValue = scaleQuantity(originalWater.value, factor);
+      const nextValue = scaledCheckpoint(execution, index, stageKey, originalWater.value, factor);
       if (stage[stageKey] != null) {
         stage[stageKey] = nextValue;
         addChange(changes, `stages.${index}.${stageKey}`, originalWater.value, nextValue, `Apply the explicit ratio control without changing stage timing or units.`);
@@ -677,7 +700,8 @@ function applySourceControls(execution, dose, changes, controls = {}, options = 
     const sourceMicrons = finite(execution.grind?.microns) ? execution.grind.microns : null;
     // No SD1 source gives microns. Its grind control moves from the app's own
     // SD1 estimate, recorded as the app's, never as the source's.
-    const appEstimate = sourceMicrons == null && execution.equipment?.brewer === 'sd1' ? SD1_CONFIGURATION.grindBaselineMicrons : null;
+    const appEstimate = sourceMicrons != null ? null : execution.equipment?.brewer === 'sd1'
+      ? SD1_CONFIGURATION.grindBaselineMicrons : execution.appGrindMicrons ?? null;
     const originalMicrons = sourceMicrons ?? appEstimate;
     const targetMicrons = sourceControlNumber(controls.grindMicrons ?? controls.grind);
     if (originalMicrons == null || !finite(targetMicrons) || targetMicrons < 300 || targetMicrons > 1200) {
@@ -686,7 +710,7 @@ function applySourceControls(execution, dose, changes, controls = {}, options = 
     execution.grind = { ...execution.grind, microns: targetMicrons };
     accepted.grindMicrons = targetMicrons;
     addChange(changes, 'grind.microns', originalMicrons, targetMicrons, appEstimate != null
-      ? `Explicit physical grind control from the app's SD1 estimate (${appEstimate} microns); the source gives no microns.`
+      ? `Explicit physical grind control from the app's ${execution.equipment.brewer.toUpperCase()} estimate (${appEstimate} microns); the source gives no microns.`
       : 'Explicit physical grind control retains micron units; no grinder calibration is invented.');
   }
 

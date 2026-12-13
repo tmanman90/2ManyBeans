@@ -43,7 +43,7 @@ for (const roast of ROASTS) {
         const edits = [...new Set([
           recipe.coffeeGrams - 2, recipe.coffeeGrams + 1, recipe.coffeeGrams + 5,
           15, 30,
-        ])].filter((d) => d > 0 && d !== recipe.coffeeGrams);
+        ])].filter((d) => d >= 15 && d <= 30 && d !== recipe.coffeeGrams);
 
         for (const newDose of edits) {
           const scaled = scaleRecipeForDose(recipe, newDose);
@@ -57,14 +57,10 @@ for (const roast of ROASTS) {
             assert.ok(allowedPhases.has(step.phase), `${label}->${newDose}g: phase label ${step.phase} did not survive scaling`);
           }
 
-          // Water totals stay monotonic after dose scaling. (Not asserted
-          // exactly-equal to scaled.waterGrams: scaleActionGrams/waterTotal
-          // scaling rounds each step independently from the original dose's
-          // waterTotal, while scaled.waterGrams is recomputed directly from
-          // the ratio — the two can differ by a gram of independent
-          // rounding. That is a pre-existing, shared scaleRecipeForDose
-          // property across every device, not a Switch-specific defect, so
-          // this gate only holds it to a small tolerance.)
+          // Timer and scale use the exact same checkpoints as a fresh brew.
+          const fresh = generateV60SwitchRecipe({}, { dose: newDose, grinder, roast, process: anaerobic ? 'anaerobic' : 'washed' });
+          assert.deepEqual(scaled.steps, fresh.steps);
+          assert.equal(scaled.steps.at(-1).waterTotal, scaled.waterGrams);
           let lastWater = -1;
           for (const step of scaled.steps) {
             assert.ok(step.waterTotal >= lastWater, `${label}->${newDose}g: water totals not monotonic after scaling`);

@@ -50,6 +50,7 @@ import { reconcileUndoneProposalArtifacts, reconcileUndoneProposalMessages, reco
 import { recoveryForAgentFrame } from '../lib/ruphus/recovery';
 import { RUPHUS_CLIENT_COMMAND_CAPABILITIES, ruphusClientVersion } from '../lib/ruphus/census';
 import { continuePrevious, restoreChatMessage, sessionPresentation, retainActionReceipt } from '../lib/ruphus/session';
+import { latestBrewAction } from '../lib/ruphusActionIdentity';
 
 const MAX_API_MESSAGES = 20;
 const MAX_DISPLAY_MESSAGES = 50;
@@ -503,6 +504,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     && (hydrationState === 'loading' || (hydrationState === 'local' && hydratedMessages.length === 0));
   const agentEnabled = isRuphusAgentV3Enabled({ uid, isDemo });
   const mutationEnabled = isRuphusMutationEnabled({ uid, isDemo });
+  const liveBrewTurn = useRef(null);
   const { pending: ruphusActionPending, run: runRuphusAction } = useRuphusAction({ uid, onReceipt: (result) => {
     if (!result?.receipt) return;
     const artifact = { id: result.receipt.id, type: result.receipt.mode === 'undo_revision' ? 'undo_receipt' : result.receipt.mode === 'prepare_attempt' ? 'fellow_handoff_result' : 'action_receipt', ...result.receipt, title: result.receipt.mode === 'brew_once' ? 'Brew once ready' : undefined, state: result.receipt.preparation || undefined };
@@ -510,7 +512,19 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     const settledProposalStatus = result.receipt.mode === 'undo_revision' && result.receipt.status === 'succeeded'
       ? 'undone'
       : result.proposal?.status || (['apply_proposal', 'promote_attempt'].includes(result.receipt.mode) ? 'applied' : result.receipt.mode === 'keep_current' ? 'kept' : result.receipt.mode === 'brew_once' ? 'attempt_created' : null);
-    const updated = reconcileUndoneProposalMessages(retainActionReceipt(messages, artifact, settledProposalStatus), artifact);
+    const direct = liveBrewTurn.current;
+    const exchange = direct?.command && direct.uid === uid && artifact.status === 'succeeded'
+      && direct.proposalId === artifact.proposalId && direct.mode === artifact.mode ? {
+        command: newMessage({ role: 'user', content: direct.command }),
+        reply: newMessage({ role: 'assistant', turnId: `action-${artifact.id}`, content: artifact.mode === 'apply_proposal'
+          ? 'Saved that recipe.'
+          : 'Ready for one brew. Your saved recipe is unchanged.' }),
+      } : null;
+    const updated = reconcileUndoneProposalMessages(retainActionReceipt(messages, artifact, settledProposalStatus, exchange), artifact);
+    if (exchange) {
+      apiMessages.current = [...apiMessages.current, ...messagesForApi(updated.slice(-2))].slice(-MAX_API_MESSAGES);
+      liveBrewTurn.current = null;
+    }
     // Persist before navigation can unmount Chat; React updaters must stay pure.
     persist(threadForPersistence(updated), { protocolVersion: 1 });
     setMessages(updated);
@@ -748,7 +762,8 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       setRecipePreviewError(null);
       setRecipePreviewDoseError(null);
       setRecipePreview(next);
-      writeRecipePreviewDraft({ uid, proposalId: artifact.id, coffeeId: artifact.coffeeId, slotKey: artifact.slotKey, dose: preview.coffeeGrams, configuration, sourceRevisionId: artifact.sourceRevisionId, sourceHash: artifact.sourceHash, requestId: next.requestId, ...(preparedProposal ? { preparedProposalId: preparedProposal.id, preparedSourceRevisionId: preparedProposal.sourceRevisionId, preparedSourceHash: preparedProposal.sourceHash, pendingAction: preparedProposal.mode, actionId: preparedProposal.actionId } : {}) });
+      // Viewing a card doesn't change it. Only edits or pending actions need
+      // a recovery draft, otherwise "save that" reopens an untouched sheet.
     } catch (error) {
       setToast(error.message || 'This recipe preview is unavailable.');
     }
@@ -1203,6 +1218,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       if (!isCurrentTurn()) return;
       if (!result.ok) throw result.error || new Error('Agent turn failed');
       const assistant = newMessage({ role: 'assistant', content: agentTextRef.current || result.text || '', turnId, artifacts: agentArtifactsRef.current });
+      liveBrewTurn.current = { turnId, uid };
       commitAssistantMessage(assistant);
       apiMessages.current = [...apiMessages.current, { role: 'assistant', content: assistant.content }].slice(-MAX_API_MESSAGES);
       persist(threadForPersistence([...messages, displayMsg, assistant]), {
@@ -1514,6 +1530,31 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       return;
     }
 
+    const live = liveBrewTurn.current;
+    const action = agentEnabled && mutationEnabled && !legacyChatOverride && !photos.length && live?.uid === uid
+      ? latestBrewAction(text, messages.at(-1), live?.turnId) : null;
+    if (action) {
+      if (ruphusActionPending || recipePreviewActionPendingRef.current) return;
+      const { mode, artifact } = action;
+      // A locally edited sheet can differ from the chat card. Reopen the
+      // actual draft for confirmation instead of saving the old version.
+      if (readRecipePreviewDraft({ uid, proposalId: artifact.id })) {
+        openRecipePreview(artifact);
+        return;
+      }
+      sendingRef.current = true;
+      liveBrewTurn.current = { ...live, command: text, mode, proposalId: artifact.id };
+      if (mode === 'brew_once') previewStartRef.current = { proposalId: artifact.id };
+      try {
+        await handleRuphusAction(action);
+      } finally {
+        if (liveBrewTurn.current?.turnId === live.turnId) liveBrewTurn.current = live;
+        previewStartRef.current = null;
+        sendingRef.current = false;
+      }
+      return;
+    }
+    liveBrewTurn.current = null;
     await sendTurn({ text, turnPhotos: [...photos], appendUser: true });
   };
 
@@ -1534,8 +1575,9 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
   };
 
   const handleNewChat = () => {
-    if (isDemo || messages.length <= 1) return;
+    if (isDemo || messages.length <= 1 || ruphusActionPending || liveBrewTurn.current?.command) return;
     if (!window.confirm('Start a fresh conversation?')) return;
+    liveBrewTurn.current = null;
     turnEpochRef.current += 1;
     turnAbortRef.current?.abort();
     turnAbortRef.current = null;

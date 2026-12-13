@@ -4,7 +4,7 @@ import { RATE_LIMIT } from './_lib/claudeShared.js';
 import { buildRuphusContext } from './_lib/ruphusContext.js';
 import { createRuphusTools } from './_lib/ruphusTools.js';
 import { runRuphusTurn } from './_lib/ruphusOrchestrator.js';
-import { createOpenAIProvider, RUPHUS_OPENAI_MODEL } from './_lib/ruphusProviders/openai.js';
+import { createOpenAIProvider, RUPHUS_OPENAI_MODEL, ruphusOutputLimit } from './_lib/ruphusProviders/openai.js';
 import { persistProposal } from './_lib/ruphusRepository.js';
 import { RUPHUS_SYSTEM_PROMPT } from './_lib/ruphusPrompt.js';
 import { resolveLegacyRecipe, validateExecutableRecipe } from '../src/lib/ruphus/legacyRecipeResolver.js';
@@ -428,7 +428,13 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     // E5: retry the unavailable active-topic read before allowing a prose-only turn.
     await retryUnavailableEvidence({ session: activeSession, context, tools, force: replay.resumed });
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' });
-    const turnResult = await runRuphusTurn({ turnId, context, userText: context.userText, tools, provider: createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: Number(process.env.RUPHUS_AGENT_MAX_OUTPUT_TOKENS) }), signal: req.signal, emit: (frame) => { if (!firstFrameAt) firstFrameAt = Date.now(); writeFrame(res, frame); } });
+    const turnResult = await runRuphusTurn({ turnId, context, userText: context.userText, tools, provider: createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: ruphusOutputLimit() }), signal: req.signal, emit: (frame) => { if (!firstFrameAt) firstFrameAt = Date.now(); writeFrame(res, frame); } });
+    // Streaming failures share HTTP 200 with successful turns. Keep logs
+    // useful without copying any coffee, user, provider or message data.
+    if (!turnResult.ok && turnResult.code !== 'turn_cancelled') {
+      const code = /^[a-z_]{3,60}$/.test(turnResult.code || '') ? turnResult.code : 'turn_failed';
+      console.warn('Ruphus stream interrupted', { code });
+    }
     const priorMessages = activeSession?.messages || [];
     const suppliedMessages = (replay.resumed || priorMessages.length ? [] : suppliedConversation).filter((message) => message?.role === 'user' || message?.role === 'assistant').map((message) => ({ id: message.id || `replay-${priorMessages.length}`, role: message.role, text: String(message.content || message.text || ''), createdAt: Number(message.createdAt) || startedAt })).filter((message) => message.text);
     const nextMessages = persistedMessagesForTurn({ priorMessages, suppliedMessages, turnId, userText: context.userText, contextRef: effectiveContextRef, startedAt, turnResult });

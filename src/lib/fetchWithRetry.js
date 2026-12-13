@@ -40,6 +40,7 @@ export function chatErrorMessage(error, { agent = false } = {}) {
     ? error.message
     : agent
       ? ({
+        provider_incomplete: 'My reply was cut short. Your message is still here. Tap retry to finish it.',
         provider_timeout: 'The coffee coach took too long to finish. Your message is kept—tap retry.',
         provider_transport: 'The coffee coach is temporarily unavailable. Your message is kept—tap retry.',
         provider_unavailable: 'The coffee coach is temporarily unavailable. Your message is kept—tap retry.',
@@ -47,6 +48,10 @@ export function chatErrorMessage(error, { agent = false } = {}) {
         stream_incomplete: 'The coffee coach stopped before finishing. Your message is kept—tap retry.',
         malformed_stream: 'The coffee coach returned an incomplete answer. Your message is kept—tap retry.',
         recipe_artifact_required: 'I couldn’t finish the recipe card. Your message is kept—tap retry.',
+        recipe_subject_required: 'I couldn’t confirm the coffee and brewer for this card. Please tell me the jar and brewer.',
+        recipe_subject_mismatch: 'That card pointed to a different coffee or brewer. Please repeat the jar and brewer so I can rebuild it.',
+        response_validation_failed: 'I couldn’t verify my reply. Your message is still here. Tap retry to check it again.',
+        read_budget_exceeded: 'I ran out of time checking the details. Try asking for one coffee and brewer at a time.',
         proposal_target_stale: 'That recipe changed while I was checking it. Your message is kept—tap retry to refresh.',
         read_timeout: 'I couldn’t check that coffee’s records right now. Your message is kept—tap retry.',
       }[error?.code] || 'I couldn’t finish that response. Your message is kept—try again.')

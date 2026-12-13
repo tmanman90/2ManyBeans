@@ -138,11 +138,12 @@ function PreviewCard({ proposal, after, before, status, onPreview, onInspect }) 
         : null;
   const viewRecipe = status === 'proposed' ? onPreview : status === 'undone' ? null : onInspect;
   const disabled = typeof viewRecipe !== 'function' || status === 'applying';
-  const differentBrewer = proposal.before && brewerName(proposal.slotKey, before) !== brewerName(proposal.slotKey, after);
+  const savedBrewer = proposal.savedBrewer || (proposal.before && brewerName(proposal.slotKey, before));
+  const differentBrewer = savedBrewer && savedBrewer !== brewerName(proposal.slotKey, after);
   const stateCopy = status === 'proposed' && proposal.sourceState === 'absent'
     ? 'Try it first, or save it as your recipe.'
     : status === 'proposed' && differentBrewer
-      ? `Your saved ${brewerName(proposal.slotKey, before)} stays unchanged. Save replaces it with this recipe.`
+      ? `Your saved ${savedBrewer} stays unchanged. Save replaces it with this recipe.`
       : previewCopy[status] || 'This suggestion is no longer open.';
 
   return <section aria-label={`${coffeeName} recipe preview`} data-artifact="recipe_proposal" data-preview="true" data-preview-card="true" data-preview-id={proposal.id || undefined} data-status={status} style={{ width: '100%', boxSizing: 'border-box', padding: 18, border: `1px solid ${C.hairline}`, borderRadius: radius.lg, boxShadow: shadows.e1, background: C.cream }}>

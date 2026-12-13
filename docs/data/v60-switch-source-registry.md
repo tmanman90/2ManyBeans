@@ -1,5 +1,8 @@
 # V60 Switch source registry (audited 2026-08-15)
 
+For the December 12 revision, see [Switch 03 scaling and timer checks](japan-brewing-audit-2026-12-12.md#scaling-the-switch-03).
+The hybrid now accounts for drainage during the open phase. That revision supersedes earlier limits on total water.
+
 Companion to `docs/data/v60-source-registry.md` (classic V60). Every row of the plan's external-source checklist (`docs/plans/2026-08-15-001-feat-v60-switch-recipes-plan.md`) is represented. Aggregators are marked explicitly as not-independent-corroboration. "Resolved" rows carry the timing this registry treats as authoritative for U2; "outlier/unused" rows are kept for the record but excluded from parameter derivation.
 
 | Source | Relationship | Brewer/size | Evidence tier | Notes |

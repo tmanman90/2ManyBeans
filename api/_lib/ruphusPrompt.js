@@ -1,4 +1,5 @@
 import { TECHNIQUE_SLOT_KEYS } from '../../src/lib/brewSlots.js';
+import { SHOP_COACHING } from '../../src/lib/ruphus/shopCoaching.js';
 
 // Base agent prompt. Since 2026-12-08 the production agent model (gpt-6-luna)
 // reads api/_lib/ruphusPromptGpt6Luna.js instead; this text is sent only by the
@@ -81,7 +82,11 @@ export function buildDynamicEvidenceBlock(evidence = {}) {
   const activeReview = currentReview
     ? `\n<CURRENT_RECIPE_REVIEW>\nAn authenticated, unsaved recipe review is active for the exact ${currentReview.mode || 'current'} ${currentReview.slot || 'recipe'}${currentReview.variant ? ` (${currentReview.variant})` : ''}${currentReview.size ? ` size ${currentReview.size}` : ''}. It is status ${currentReview.status}; it is review-only and has not been saved. This review has not necessarily been brewed. For tasted-cup feedback read fresh brew evidence and use the identified completed brew baseline. For an ordinary bounded draft edit (including a serving-dose-only follow-up), call read_recipe for this exact target and then propose_recipe_change with intent recipe_preview. Do not call read_technique_options unless the user explicitly requests a different named technique or brewer. Information-only replies create no card. Reviews marked stale, kept, applied, or undone are not editable.\n</CURRENT_RECIPE_REVIEW>`
     : '';
-  const proposalReadiness = reviews + activeReview + (proposalReady
+  const coaching = /\b(?:mameya|glitch|leaves|pinn|origami|switch)\b/i.test(evidence.userText || '') || evidence.equipmentAnswer
+    ? `\n<BREWER_COACHING>\n${SHOP_COACHING}
+For a requested shop recipe, read_technique_options for the user's actual brewer takes priority over creating a first recipe. If already provided, use those options directly. Select only a matching executable option and copy its identifiers into experiment. Use manual_source_technique for sourceOptions, v60_technique for classic V60. Preserve the requested servingDoseGrams. If size is missing, ask only that question. If nothing matches, explain the gap and offer a compatible alternative in text. Do not silently substitute a different method. For a comparison or question, answer without a proposal.\n</BREWER_COACHING>`
+    : '';
+  const proposalReadiness = coaching + reviews + activeReview + (proposalReady
     ? '\n<RECIPE_REVIEW_REQUEST>\nTrusted coffee, exact recipe, and a resolved recommendation support a review card now. Prepare the bounded change or explicitly selected technique experiment without asking for another yes. If the target is genuinely unclear, ask one discriminating question; if preparation fails, explain that nothing was saved. The native card Start or Save control, not this request, authorizes a change.\n</RECIPE_REVIEW_REQUEST>'
     : '') + (techniqueReady && !proposalReady
       ? '\n<TECHNIQUE_REVIEW_REQUEST>\nThe user explicitly asked to explore or reuse a named source-backed hot V60, Kalita Wave, or ribbed Switch technique, and the trusted reader returned eligible alternatives. Choose one exact named alternative from that reader and prepare its review card now without asking for another yes. Inspection or comparison alone does not authorize a new card; explicit reuse must verify the current saved state (including an empty slot) and current-session source reference, never an old action or proposal id. Do not choose a method from general prose, call another read, or claim a card unless the proposal tool returns one.\n</TECHNIQUE_REVIEW_REQUEST>'

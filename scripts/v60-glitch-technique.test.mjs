@@ -122,6 +122,6 @@ assert.match(SHOP_RECIPE_KNOWLEDGE, /Never write a "style" version/);
 const bundled = await build({ entryPoints: [fileURLToPath(new URL('../src/lib/claude.js', import.meta.url))], bundle: true, write: false, format: 'esm', platform: 'browser', define: { 'import.meta.env': '{}' }, logLevel: 'error' });
 const { buildChatContext } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 const [staticBlock] = buildChatContext([], [], { brewMethod: 'aiden' }, 'Tal');
-assert.ok(JSON.stringify(staticBlock).includes('SHOP RECIPES (exact'), 'the chat prompt carries the shop recipes');
+assert.ok(JSON.stringify(staticBlock).includes(JSON.stringify(SHOP_RECIPE_KNOWLEDGE).slice(1, -1)), 'the chat prompt carries the complete shop recipes and adaptation notes');
 
 console.log('v60 Glitch technique passed');

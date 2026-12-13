@@ -1,3 +1,7 @@
+export function kalitaGrindBaselineMicrons(size) {
+  return 700 + (String(size) === '185' ? 35 : 0);
+}
+
 export const KALITA_CONFIGURATION = Object.freeze({
   '155': Object.freeze({ size: '155', minDose: 12, maxDose: 20, defaultDose: 15 }),
   '185': Object.freeze({ size: '185', minDose: 15, maxDose: 36, defaultDose: 20 }),

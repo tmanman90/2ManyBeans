@@ -6,7 +6,7 @@
 // validation) per the plan's Key Technical Decisions.
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
 import {
-  V60_SWITCH_SIZE, V60_SWITCH_CONFIGURATION_KEY, V60_SWITCH_DOSE_BOUNDS, V60_SWITCH_WATER_CAP_GRAMS,
+  V60_SWITCH_SIZE, V60_SWITCH_CONFIGURATION_KEY, V60_SWITCH_DOSE_BOUNDS, V60_SWITCH_WATER_CAP_GRAMS, SWITCH_MAX_HYBRID_WATER, SWITCH_MAX_CLOSED_POUR,
   V60_SWITCH_CLASSIC_BASELINE_MICRONS, V60_SWITCH_ROAST_PRESETS, V60_SWITCH_PROCESS_OVERRIDE, V60_SWITCH_GUARDRAILS,
   V60_SWITCH_VALVE_MODULATION_BOUNDS,
   normalizeSwitchDose, normalizeSwitchRoast, resolveSwitchWater,
@@ -21,7 +21,7 @@ export const V60_SWITCH_ENGINE_VERSION = 'v60-switch-engine-v1';
 // single-temp + bean-driven-valve-timing rules on next read (R8).
 // v3 (2026-11-22) adds the timed closed-valve steep step after pour 2, so
 // cached v2 recipes (no steep step) regenerate on next read.
-export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v4-spiral-copy';
+export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v5-hybrid-dose';
 export const V60_SWITCH_PHASE_CONTRACT_VERSION = 1;
 
 const GRINDER_RANGES = {
@@ -86,7 +86,7 @@ function isAnaerobicProcess(config, intent) {
 // Quan's steep-time dial), not a mid-brew temperature drop.
 function reasonForPreset(preset, isAnaerobic, valveTimingReasonCodes = []) {
   const timingNote = valveTimingReasonCodes.includes('SWITCH_CHRONICLER_TIMING_CLARITY')
-    ? ' This bean\'s clarity leans forward, so it follows Coffee Chronicler\'s published timing: the valve stays open until 0:45 for a brighter, more percolation-driven start, then a full 75 s closed before it opens.'
+    ? ' The longer open phase favors clarity. Follow the valve times for this dose.'
     : valveTimingReasonCodes.includes('SWITCH_EARLY_CLOSE_SWEETNESS')
       ? ' This bean leans toward body and sweetness, so the valve closes a little earlier for a fuller, rounder immersion phase.'
       : '';
@@ -167,7 +167,7 @@ export function validateV60SwitchCandidate(recipe) {
   if (!recipe || recipe.device !== 'v60' || recipe.variant !== 'switch' || recipe.mode !== 'hot' || recipe.isIced) errors.push('wrong-mode-or-device');
   if (recipe?.configurationKey !== V60_SWITCH_CONFIGURATION_KEY || recipe?.v60Size !== V60_SWITCH_SIZE) errors.push('invalid-configuration');
   if (!Number.isFinite(recipe?.coffeeGrams) || recipe.coffeeGrams < V60_SWITCH_DOSE_BOUNDS.minDose || recipe.coffeeGrams > V60_SWITCH_DOSE_BOUNDS.maxDose) errors.push('invalid-dose');
-  if (!Number.isFinite(recipe?.waterGrams) || recipe.waterGrams <= 0 || recipe.waterGrams > V60_SWITCH_WATER_CAP_GRAMS) errors.push('invalid-water');
+  if (!Number.isFinite(recipe?.waterGrams) || recipe.waterGrams <= 0 || recipe.waterGrams > SWITCH_MAX_HYBRID_WATER) errors.push('invalid-water');
   if (!Number.isFinite(recipe?.waterTemp?.celsius) || recipe.waterTemp.celsius < 80 || recipe.waterTemp.celsius > 100) errors.push('invalid-temperature-phase1');
   if (recipe?.waterTemp2 != null && (!Number.isFinite(recipe.waterTemp2.celsius) || recipe.waterTemp2.celsius < 60 || recipe.waterTemp2.celsius > 100)) errors.push('invalid-temperature-phase2');
   if (!recipe?.grindSize?.setting || !Number.isFinite(recipe?.grindSize?.microns)) errors.push('invalid-grind');
@@ -183,10 +183,34 @@ export function validateV60SwitchCandidate(recipe) {
   }
   if (!Array.isArray(recipe?.steps) || !recipe.steps.length || !Number.isFinite(recipe.totalBrewTimeSeconds) || recipe.totalBrewTimeSeconds <= lastTime) errors.push('invalid-total-duration');
   if (recipe?.steps?.length && recipe.steps.at(-1).waterTotal !== recipe.waterGrams) errors.push('final-water-mismatch');
+  if (recipe?.waterGrams > V60_SWITCH_WATER_CAP_GRAMS) {
+    const open = recipe.steps?.findIndex(step => step.phase === 'percolation');
+    const first = recipe.steps?.[open];
+    const close = recipe.steps?.[open + 1];
+    if (!first || !(first.waterTotal > 0) || !/open/i.test(first.action) || close?.phase !== 'immersion'
+      || !/close the valve/i.test(close.action) || first.waterTotal > V60_SWITCH_WATER_CAP_GRAMS
+      || close.waterTotal !== recipe.waterGrams || recipe.waterGrams - first.waterTotal > SWITCH_MAX_CLOSED_POUR) errors.push('invalid-hybrid-capacity');
+  }
   const hasClose = (recipe?.steps || []).some((step) => /close the valve/i.test(step.action || ''));
   const hasOpen = (recipe?.steps || []).some((step) => /open the valve/i.test(step.action || ''));
   if (!hasClose || !hasOpen) errors.push('missing-valve-action-step');
   return { valid: errors.length === 0, errors };
+}
+
+function switchPresetRatio(preset, isAnaerobic) {
+  return isAnaerobic
+    ? clamp(preset.ratio, V60_SWITCH_PROCESS_OVERRIDE.anaerobicRatioMin, V60_SWITCH_PROCESS_OVERRIDE.anaerobicRatioMax)
+    : preset.ratio;
+}
+
+// The old 340g cap wrote a computed ratio into the recipe. Recover the
+// intended ratio only on a resize, never for an explicit ratio or fixed water.
+export function switchResizeRatio(recipe, ratio) {
+  const preset = V60_SWITCH_ROAST_PRESETS[recipe.roastPreset];
+  if (!preset || !recipe.reasonCodes?.includes('SWITCH_WATER_CAP_APPLIED')
+    || recipe.waterGrams !== V60_SWITCH_WATER_CAP_GRAMS
+    || displayRatio(recipe.waterGrams / recipe.coffeeGrams) !== ratio) return ratio;
+  return switchPresetRatio(preset, isAnaerobicProcess(recipe));
 }
 
 export function generateV60SwitchRecipe(intent = {}, configuration = {}) {
@@ -194,37 +218,36 @@ export function generateV60SwitchRecipe(intent = {}, configuration = {}) {
   const preset = V60_SWITCH_ROAST_PRESETS[config.roast];
   const isAnaerobic = isAnaerobicProcess(config, intent);
 
-  // Ratio + water: anaerobic process override lengthens ratio regardless of
-  // roast (brief §5), then the 340g Switch 03 capacity cap resolves any
-  // remaining conflict by clamping water and recomputing the effective
-  // ratio (see resolveSwitchWater doc comment for why this approach was
-  // chosen over capping dose).
-  const presetRatio = isAnaerobic
-    ? clamp(Math.max(preset.ratio, V60_SWITCH_PROCESS_OVERRIDE.anaerobicRatioMin), V60_SWITCH_PROCESS_OVERRIDE.anaerobicRatioMin, V60_SWITCH_PROCESS_OVERRIDE.anaerobicRatioMax)
-    : preset.ratio;
-  const { waterGrams, effectiveRatio, capped: waterCapped } = resolveSwitchWater(config.dose, presetRatio);
+  // A reviewed ratio belongs to this specific recipe, unlike a general bean preference.
+  const presetRatio = switchPresetRatio(preset, isAnaerobic);
+  const { waterGrams, effectiveRatio } = resolveSwitchWater(config.dose, configuration.reviewedRatio ?? presetRatio);
 
   // Temperature: single kettle temperature throughout (Revision 2026-08-16 —
   // temp_phase2 removed entirely; the Kasuya-style temperature drop is
   // unrealistic without a second kettle at home). Anaerobic still caps the
   // one temperature into the 88-91C band regardless of roast preset (brief
   // §5, unaffected by the revision).
-  const temp = isAnaerobic
+  const temp = configuration.reviewedTemperatureC ?? (isAnaerobic
     ? clamp(preset.tempC, V60_SWITCH_PROCESS_OVERRIDE.anaerobicTempCapMinC, V60_SWITCH_PROCESS_OVERRIDE.anaerobicTempCapMaxC)
-    : preset.tempC;
+    : preset.tempC);
 
   // Bean-driven valve-timing modulation (Revision 2026-08-16 — the
   // differentiation fix): close time + steep duration move from the
   // extraction-intent signals, bounded and reason-coded. Low-confidence
   // intent falls through to the preset baseline unchanged.
   const modulation = modulateSwitchValveTiming(preset, intent);
-  const valveCloseTimeSeconds = modulation.valveCloseTimeSeconds;
+  // Chronicler's 20g -> 30g hybrid adds 15s open and 15s closed.
+  // Interpolate above 20g. Smaller beds keep the standard contact window.
+  const extension = Math.round(Math.max(0, config.dose - 20) * 1.5);
+  const phase1WaterGrams = Math.max(round(waterGrams * preset.phase1WaterPct), waterGrams - SWITCH_MAX_CLOSED_POUR);
+  const valveCloseTimeSeconds = Math.max(modulation.valveCloseTimeSeconds + extension,
+    Math.ceil(phase1WaterGrams / 7) + 5);
 
   // Guardrail: closed-valve dwell at >= the hot-steep threshold is capped
   // hard (brief §6 astringency guardrail, adjusted for the single-temp world
   // — there is no temperature-drop escape valve anymore, so this binds
   // directly on the modulated steep duration).
-  let steepDuration = config.forcedSteepDurationSeconds ?? modulation.steepDurationSeconds;
+  let steepDuration = config.forcedSteepDurationSeconds ?? modulation.steepDurationSeconds + extension;
   let hotSteepCapped = false;
   if (temp >= V60_SWITCH_GUARDRAILS.hotSteepThresholdC && steepDuration > V60_SWITCH_GUARDRAILS.hotSteepMaxSecondsAtFullTemp) {
     steepDuration = V60_SWITCH_GUARDRAILS.hotSteepMaxSecondsAtFullTemp;
@@ -253,7 +276,7 @@ export function generateV60SwitchRecipe(intent = {}, configuration = {}) {
   const grindSize = buildGrind(config.grinder, targetMicrons);
 
   // Timeline.
-  const phase1WaterGrams = round(waterGrams * preset.phase1WaterPct);
+
   const bloomGrams = round(config.dose * 2);
   const timeOffset = closedBloomSeconds > 0 ? closedBloomSeconds : 0;
   const valveCloseAt = timeOffset + valveCloseTimeSeconds;
@@ -270,11 +293,11 @@ export function generateV60SwitchRecipe(intent = {}, configuration = {}) {
       action: `Open the valve. Pour to ${phase1WaterGrams}g in slow, steady circles from the center, keeping the stream off the paper.`, waterTotal: phase1WaterGrams, phase: 'percolation',
     });
   } else {
-    steps.push({ time: '0:00', timeSeconds: 0, name: 'Open pour', action: `Pour to ${phase1WaterGrams}g with the valve open.`, waterTotal: phase1WaterGrams, phase: 'percolation' });
+    steps.push({ time: '0:00', timeSeconds: 0, name: 'Open pour', action: `With the valve open, pour to ${phase1WaterGrams}g in steady circles. Wet the whole bed and keep the stream off the paper.`, waterTotal: phase1WaterGrams, phase: 'percolation' });
   }
   steps.push({
     time: timeLabel(valveCloseAt), timeSeconds: valveCloseAt, name: 'Close and pour',
-    action: `Close the valve. Pour to ${waterGrams}g.`,
+    action: `${waterGrams > V60_SWITCH_WATER_CAP_GRAMS ? 'Let the water fall to the bed first. ' : ''}Close the valve. Pour to ${waterGrams}g.${waterGrams > V60_SWITCH_WATER_CAP_GRAMS ? ' Pause if water approaches the rim.' : ''}`,
     waterTotal: waterGrams, phase: 'immersion',
   });
   // waitForPour: with a scale, this step starts only once pour 2 reaches its
@@ -291,7 +314,7 @@ export function generateV60SwitchRecipe(intent = {}, configuration = {}) {
 
   // Single kettle only (Revision 2026-08-16) — no second-kettle prep step.
   const prepSteps = [
-    { action: `Rinse and preheat the V60 03 Switch filter and server; discard rinse water. Confirm the valve lever is OPEN before you start. Heat water to ${temp}°C — one kettle temperature runs the whole brew.`, phase: 'prep' },
+    { action: `Rinse the Switch 03 filter and preheat the server. Drain and discard the rinse water. Start with the valve ${closedBloomSeconds > 0 ? 'CLOSED' : 'OPEN'}. Keep one kettle at ${temp}°C throughout.`, phase: 'prep' },
     { action: `Add ${config.dose}g coffee and level the bed.`, phase: 'prep' },
   ];
 
@@ -302,7 +325,7 @@ export function generateV60SwitchRecipe(intent = {}, configuration = {}) {
     ...modulation.reasonCodes,
     preset.grindOffsetMicrons > 0 && 'SWITCH_IMMERSION_COARSENED',
     isAnaerobic && 'SWITCH_ANAEROBIC_OVERRIDE',
-    waterCapped && 'SWITCH_WATER_CAP_APPLIED',
+    extension > 0 && 'SWITCH_LARGE_HYBRID',
     closedBloomCapped && 'SWITCH_CLOSED_BLOOM_CAPPED',
     hotSteepCapped && 'SWITCH_HOT_STEEP_CAPPED',
     config.defaultedDose && 'DEFAULTED_V60_SWITCH_DOSE',
@@ -329,12 +352,29 @@ export function generateV60SwitchRecipe(intent = {}, configuration = {}) {
     reasonCodes, confidence: intent.confidence || 'low', evidenceHash: intent.evidenceHash || null,
     sourceRegistryVersion: V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceIds,
     reasoning: reasonForPreset(preset, isAnaerobic, modulation.reasonCodes),
-    tips: 'The valve-close timestamp and closed-valve steep length are the strength/clarity dial here, not the pour or the temperature. If it tastes thin, extend the steep in small (10-15s) steps before touching grind; if it tastes harsh or muddled, close the valve a little earlier before shortening the steep.',
+    tips: 'The open pour brings brightness. Holding water over the grounds rounds out the cup. If it drains quickly and tastes thin, try 10 seconds more steep time next brew. If it tastes heavy and dull, try 10 seconds less. Keep the grind steady for that comparison.',
     title: 'V60 Switch 03 recipe',
   };
   const validation = validateV60SwitchCandidate(recipe);
   if (!validation.valid) throw new Error(`V60 Switch candidate contract failed: ${validation.errors.join(', ')}`);
   return recipe;
+}
+
+// Preserve the reviewed cup, including the bean's valve bias and user grind,
+// while rebuilding pour, steep and drain cues together at the new dose.
+export function resizeSwitchHybrid(recipe, dose, ratio, temperatureC = recipe.waterTemp?.celsius) {
+  const codes = recipe.reasonCodes || [];
+  const intent = codes.includes('SWITCH_CHRONICLER_TIMING_CLARITY')
+    ? { confidence: 'high', cupDirection: { clarity: 'high' } }
+    : codes.includes('SWITCH_EARLY_CLOSE_SWEETNESS')
+      ? { confidence: 'high', cupDirection: { sweetness: 'high' }, finesRisk: codes.includes('SWITCH_STEEP_EXTENDED_BODY') ? 'high' : 'low' }
+      : {};
+  const next = generateV60SwitchRecipe(intent, {
+    dose, roast: recipe.roastPreset, process: recipe.process,
+    reviewedRatio: ratio, reviewedTemperatureC: temperatureC,
+    closedBloomSeconds: recipe.steps[0]?.phase === 'immersion' ? recipe.steps[1]?.timeSeconds : 0,
+  });
+  return { ...recipe, ...next, grindSize: recipe.grindSize, evidenceHash: recipe.evidenceHash, confidence: recipe.confidence };
 }
 
 export function generateV60SwitchFallback(configuration = {}, reason = 'candidate-failed') {

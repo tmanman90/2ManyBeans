@@ -15,7 +15,9 @@ export function validateV60SwitchRecipeShape(recipe) {
   if (recipe.configurationKey !== 'v60:03:standard-paper:switch:hot') failures.push('configurationKey must be Switch 03-specific');
   finite(recipe.coffeeGrams, 'coffeeGrams');
   finite(recipe.waterGrams, 'waterGrams');
-  if (recipe.waterGrams > 340) failures.push('waterGrams must respect the 340g Switch 03 cap');
+  const open = recipe.steps?.find(s => s.phase === 'percolation');
+  if (recipe.waterGrams > 510 || recipe.waterGrams - (open?.waterTotal || 0) > 255) failures.push('Switch closed pour exceeds working volume');
+  if (recipe.steps?.at(-1)?.waterTotal !== recipe.waterGrams) failures.push('final water mismatch');
   finite(recipe.waterTemp?.celsius, 'waterTemp.celsius');
   // Single kettle temperature only (Revision 2026-08-16) — waterTemp2 must
   // never be emitted by a freshly generated candidate. A stray waterTemp2 on

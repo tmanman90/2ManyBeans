@@ -17,6 +17,12 @@ import {
 // "Best setup"). Each supported model has a profile below; this constant picks
 // the one production uses. To roll back, set it to 'gpt-5.6-luna'.
 export const RUPHUS_OPENAI_MODEL = 'gpt-6-luna';
+// Reasoning and visible text share this allowance. A measured Switch
+// diagnosis used 1,497 tokens. Preserve a lower operator limit if set.
+export function ruphusOutputLimit(configured = process.env.RUPHUS_AGENT_MAX_OUTPUT_TOKENS) {
+  const limit = Number(configured);
+  return Number.isSafeInteger(limit) && limit > 0 ? Math.min(4000, limit) : 4000;
+}
 // Effort of the gpt-5.6-luna profile.
 export const RUPHUS_REASONING_EFFORT = 'medium';
 

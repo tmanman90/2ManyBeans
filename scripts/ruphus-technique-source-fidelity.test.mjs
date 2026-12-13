@@ -304,6 +304,9 @@ test('choice listing separates timer-ready choices from readable references', ()
     device: 'kalita', size: '185', model: 'Wave', filter: 'wave-185', mode: 'hot',
   });
   assert.deepEqual(hot185.map((source) => source.id), [
+    'mameya-wave-185-six-pour-guide',
+    'leaves-pinn-wave-185-guide',
+    'glitch-origami-wave-185-guide',
     'onyx-monarch-wave-185',
     'onyx-eu-la-soledad-sidra-wave-185',
     'ozone-wave-185-2026',
@@ -318,6 +321,8 @@ test('choice listing separates timer-ready choices from readable references', ()
     'fuglen-wave-155',
     'glitch-origami-wave-155-2026',
     'mameya-kalita-wave-2021',
+    'mameya-wave-155-six-pour-guide',
+    'leaves-pinn-wave-155-guide',
     'foundation-wave-155',
     'art-of-brew-wave-155-pulse-2024',
     'drop-wave-155',
@@ -333,6 +338,8 @@ test('choice listing separates timer-ready choices from readable references', ()
     'kurasu-wave-155-2023',
     'fuglen-wave-155',
     'glitch-origami-wave-155-2026',
+    'mameya-wave-155-six-pour-guide',
+    'leaves-pinn-wave-155-guide',
     'foundation-wave-155',
     'art-of-brew-wave-155-pulse-2024',
   ]);
@@ -355,7 +362,7 @@ test('choice listing separates timer-ready choices from readable references', ()
   assert.equal(artOfBrew155.temperature, null);
   assert.equal(listManualSourceRecords(records, {
     device: 'v60', variant: 'switch', size: '03', model: 'V60 Switch', filter: 'v60-03-paper', material: 'glass', mode: 'hot',
-  }).map((source) => source.id).join(','), 'hario-switch-03-matt-winton-hybrid-24-2022,hario-switch-03-instruction-manual-36-2023');
+  }).map((source) => source.id).join(','), 'hario-switch-03-matt-winton-hybrid-24-2022,hario-switch-03-instruction-manual-36-2023,japan-switch-03-hybrid');
 });
 
 test('source clock keeps absolute checkpoints and waits anchored to confirmed events', () => {

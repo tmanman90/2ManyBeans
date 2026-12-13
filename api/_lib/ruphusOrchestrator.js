@@ -1,10 +1,12 @@
 import { hasUnsupportedSensoryInference, SENSORY_UNCERTAINTY_CORRECTION } from './ruphusSensoryConsistency.js';
 import { canonicalHash, createLifecycleFrame, RUPHUS_CONTRACT_VERSION, SLOT_KEYS } from '../../src/lib/ruphus/contracts.js';
-import { gradeReply, isTechniqueExplorationRequest, runtimeTriggers } from '../../src/lib/ruphus/conversationContract.js';
+import { gradeReply, isTechniqueExplorationRequest, runtimeTriggers, shopForTurn } from '../../src/lib/ruphus/conversationContract.js';
 import { isContextualTechniqueFollowupRequest, isExplicitEspressoUndoRequest, isExplicitTechniqueReuseRequest, isHistoricalTechniqueInspectionRequest, RUPHUS_ESPRESSO_TOOL_NAMES, RUPHUS_FORBIDDEN_TOOL_NAMES } from './ruphusTools.js';
 import { aggregateProviderRetryCount, aggregateProviderUsage } from './ruphusRollout.js';
 import { MAX_READS_PER_TURN, MAX_TOOL_ROUNDS } from './ruphusEvidence.js';
+import { clockLabel } from '../../src/lib/ruphus/techniqueOptions.js';
 import { mentionedMethodSlots } from '../../src/lib/ruphus/methodResolver.js';
+import { TECHNIQUE_SLOT_KEYS } from '../../src/lib/brewSlots.js';
 import { isOdeStep } from '../../src/lib/brewMethods.js';
 import { espressoSetupKey } from '../../src/lib/espressoRecipes.js';
 
@@ -236,6 +238,14 @@ export function proposalHandoff(artifact = {}, { includeDifference = true } = {}
     // difference often describe the same technique in slightly different words.
     const rationale = safeProposalExplanation(artifact.explanation)
       || (includeDifference && Array.isArray(technique.differences) ? technique.differences[0] : null);
+    const introduction = artifact.after?.sourceProjection?.sourceSnapshot?.coaching?.introduction;
+    if (introduction) {
+      // A complete shop recommendation already introduces its source. Don't
+      // repeat it with a second, generic introduction from the guide.
+      if (rationale && /\badapt(?:ed|ations?|s|ing)?\b/i.test(rationale)
+        && /\b(?:Mameya|Glitch|Leaves|THE COFFEESHOP)\b/i.test(rationale)) return rationale;
+      return [introduction, rationale].filter(Boolean).join(' ');
+    }
     return `Try ${name}.${rationale ? ` ${rationale}` : ''} Here’s the recipe to review.`;
   }
   if (artifact.sourceState === 'absent' && artifact.before == null) {
@@ -255,7 +265,19 @@ export function proposalHandoff(artifact = {}, { includeDifference = true } = {}
     const afterRatio = recipeRatio(artifact.after);
     if (beforeRatio != null && afterRatio != null) {
       if (control === 'dose' && Math.abs(beforeRatio - afterRatio) < 0.01) {
-        return withExplanation(`Scaled to ${after} g coffee at the same 1:${displayRatio(afterRatio)} ratio. Water and any recipe ice scale with the dose. Review the recipe below; nothing is saved yet.`);
+        const recipe = artifact.after;
+        if (recipe.sourceId === 'japan-switch-03-hybrid') {
+          const stages = recipe.sourceProjection?.sourceExecution?.stages || [];
+          const release = stages.find(stage => stage.id === 'release')?.trigger?.seconds;
+          const flow = stages.find(stage => stage.id === 'flow')?.waterToGrams;
+          if (Number.isFinite(release) && Number.isFinite(flow)) {
+            return `For ${after} g on the Switch 03, use ${recipe.waterGrams} g of water at 1:${displayRatio(afterRatio)}. Keep the valve open through ${flow} g. Let the water fall to the bed before closing, then release at ${clockLabel(release)}. Nothing is saved yet.`;
+          }
+        }
+        const water = recipe.isIced || recipe.mode === 'iced'
+          ? 'Water and any recipe ice scale with the dose.'
+          : Number.isFinite(recipe.waterGrams) ? `Use ${recipe.waterGrams} g of water.` : '';
+        return withExplanation(`Scaled to ${after} g coffee at the same 1:${displayRatio(afterRatio)} ratio. ${water} Review the recipe below. Nothing is saved yet.`.replace(/  +/g, ' '));
       }
       const detail = control === 'dose'
         ? ` That changes your dose from ${before} g to ${after} g for the same water.`
@@ -553,8 +575,15 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
   };
   try {
     throwIfCancelled();
-    if (context?.equipmentAnswer?.slot && context?.turnBinding?.status === 'locked') {
-      const request = { callId: 'answered-equipment-options', name: 'read_technique_options', args: { coffeeRef: context.turnBinding.coffeeRef, slot: context.equipmentAnswer.slot } };
+    const shop = shopForTurn(context);
+    const shopSlot = shop && ['M1', 'M1-correction'].includes(context.methodBinding?.source)
+      && TECHNIQUE_SLOT_KEYS.includes(context.methodBinding.slot) && context.methodBinding.slot !== 'sd1_hot'
+      && tools.names?.includes('read_technique_options') ? context.methodBinding.slot : null;
+    if ((context?.equipmentAnswer?.slot || shopSlot) && context?.turnBinding?.status === 'locked') {
+      const request = { callId: shopSlot ? 'named-shop-options' : 'answered-equipment-options', name: 'read_technique_options', args: {
+        coffeeRef: context.turnBinding.coffeeRef, slot: context.equipmentAnswer?.slot || shopSlot,
+        ...(shop ? { intent: 'recipe_preview' } : {}),
+      } };
       response = { toolCalls: [request], outputItems: [{ type: 'function_call', call_id: request.callId, name: request.name, arguments: JSON.stringify(request.args) }] };
     } else {
       response = await runProvider({ turnId, context, userText, conversation: context?.conversation || [], tools: tools.definitions, signal }); throwIfCancelled();
@@ -840,6 +869,12 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       const rejected = settled.find((item) => item.status === 'rejected');
       if (rejected) throw rejected.reason;
       const results = [...(justInTimeRead ? [justInTimeRead] : []), ...settled.map((item) => item.value)];
+      const sizeQuestion = shop && results.find(item => item.name === 'read_technique_options' && item.result?.needsSize)?.result;
+      if (sizeQuestion && !artifacts.length) {
+        text = sizeQuestion.message;
+        responseEnvelope = { intent: 'recipe_preview', state: 'clarification', coffeeRef: sizeQuestion.coffeeRef, slot: sizeQuestion.slot };
+        break;
+      }
       const ambiguous = results.find((item) => item.name === 'resolve_coffee' && item.result?.ok === false && item.result?.reason === 'ambiguous');
       if (ambiguous) { text += ambiguityClarification(ambiguous.result.candidates); break; }
       // Once the authenticated espresso command has returned its receipt, the

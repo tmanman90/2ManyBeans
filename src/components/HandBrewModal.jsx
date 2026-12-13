@@ -917,8 +917,8 @@ export const HandBrewModal = ({
                 ? (directIcedRecipe
                   ? `V60 ${recipe.v60Size || '02'} · Iced`
                   : (recipe.variant === 'switch' ? 'V60 03 Switch · Hot' : 'V60 02 · Hot'))
-                : (directIcedRecipe && recipe.device === 'kalita'
-                  ? `Wave ${recipe.kalitaSize || '185'} · Iced`
+                : (recipe.device === 'kalita'
+                  ? `Wave ${recipe.kalitaSize || '185'} · ${directIcedRecipe ? 'Iced' : 'Hot'}`
                   : recipe.device === 'sd1' ? 'Suprima SD1 · Hot' : 'Hand brew recipe')}
             </SectionLabel>
             <div style={{
@@ -931,7 +931,7 @@ export const HandBrewModal = ({
             }}>
               {displayRecipe.title || 'Pour-Over Recipe'}
             </div>
-            {(displayRecipe.techniqueLabel || (displayRecipe.technique && TECHNIQUE_LABELS[displayRecipe.technique])) && (
+            {displayRecipe.techniqueLabel !== displayRecipe.title && (displayRecipe.techniqueLabel || (displayRecipe.technique && TECHNIQUE_LABELS[displayRecipe.technique])) && (
               <div style={{ ...type.caption, color: C.textMuted, marginTop: 4 }}>
               {displayRecipe.techniqueLabel || TECHNIQUE_LABELS[displayRecipe.technique]} method
               </div>

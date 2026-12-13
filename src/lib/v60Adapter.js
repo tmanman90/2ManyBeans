@@ -418,7 +418,7 @@ function yieldTip(source, waterGrams) {
   return ` Optional: if you are curious, weigh the coffee in your cup once. Glitch aims for about ${low}-${high}g; well under means grind a little coarser next time, more means a little finer.`;
 }
 
-function reasonForTechnique(technique, config) {
+function reasonForTechnique(technique, config, guide) {
   switch (technique.reasonCode) {
     case 'EXACT_STRUCTURED_SOURCE': return 'This coffee includes a complete roaster recipe, so the app follows that published V60 02 method directly.';
     case 'PARTIAL_STRUCTURED_SOURCE_ADAPTED': return 'The roaster supplied useful V60 guidance but not a complete timed recipe, so the app keeps those details inside a tested V60 02 profile.';
@@ -431,17 +431,17 @@ function reasonForTechnique(technique, config) {
     case 'CENTER_SPIRAL_PULSE_PROFILE': return 'This coffee suits small, controlled spiral pulses that balance clarity and sweetness.';
     case 'FULLER_CONTROLLED_PULSE_PROFILE': return 'This coffee benefits from controlled pulses that support body while keeping the pour repeatable.';
     case 'LIGHT_WASHED_MAMEYA_PROFILE': return 'A delicate light washed coffee like this is what Koffee Mameya brews on the V60: three gentle spiral pours 35 seconds apart with no stirring, and the dripper comes off early for a clean, light cup.';
-    case 'GLITCH_CARD_PROFILE': return 'Glitch Coffee\'s printed Origami card, run on the V60: three pours at 0:00, 0:35 and 1:20 with no stirring, and the dripper comes off at 2:20-2:30 with coffee still on the bed, for a clean, sweet cup.';
-    case 'GLITCH_V60_GUIDE_PROFILE': return 'Glitch Coffee\'s own V60 recipe from their brew guide: 60g and a short stir, two more timed pours, and the dripper comes off at 2:20-2:30 before it drains, for a clean, sweet cup.';
+    case 'GLITCH_CARD_PROFILE': return 'Glitch’s printed Origami recipe adapted to the V60. Use three gentle pours without stirring. Lift before the bed drains for a clean finish.';
+    case 'GLITCH_V60_GUIDE_PROFILE':
     case 'ROASTER_OWN_CARD': return technique.id === 'glitch-v60-guide'
-      ? 'This coffee is from Glitch, so the app follows Glitch\'s own V60 recipe from their brew guide: 60g and a short stir, two more timed pours, and the dripper comes off at 2:20-2:30 before it drains.'
-      : 'This is the recipe Leaves packs with every coffee, so the app follows their card for their own beans.';
+      ? 'Glitch’s V60 guide starts with five spoon strokes to wet the bed. Pour twice more, then lift before it drains.'
+      : 'This coffee is from Leaves. Use their V60 guide with a quick second spiral and a steady center finish.';
     case 'MAMEYA_OWN_COFFEE_THREE_POUR': return 'This coffee is from Koffee Mameya. For a delicate light washed coffee like this they brew three gentle pours 35 seconds apart on the V60 and lift the dripper early, for a clean, light cup.';
-    case 'MAMEYA_OWN_COFFEE_FIVE_POUR': return 'This coffee is from Koffee Mameya. For light roasts their bean cards use five equal pours at 90°C with a 30-second bloom, done by 2:20.';
-    case 'MAMEYA_OWN_COFFEE_SIX_POUR': return 'This coffee is from Koffee Mameya. For medium and darker roasts their bean cards use six equal pours at 90°C, done by about 3:00, for a fuller cup.';
-    case 'MAMEYA_CARD_LIGHT_PROFILE': return 'Koffee Mameya\'s bean-card method for light roasts: five equal pours at 90°C with a 30-second bloom, done by 2:20.';
-    case 'MAMEYA_CARD_DARK_PROFILE': return 'Koffee Mameya\'s bean-card method for medium and darker roasts: six equal pours at 90°C, done by about 3:00, for a fuller cup.';
-    case 'LEAVES_V60_CARD_PROFILE': return 'Leaves Coffee\'s own V60 card: three quick pours at 92°C, the last one in the center, no stirring, and the dripper comes off by 2:00 for a clear, sweet cup.';
+    case 'MAMEYA_OWN_COFFEE_FIVE_POUR':
+    case 'MAMEYA_CARD_LIGHT_PROFILE': return `${technique.reasonCode === 'MAMEYA_OWN_COFFEE_FIVE_POUR' ? 'This coffee is from Koffee Mameya. ' : ''}For light roasts, try five pours based on Mameya’s bean cards. The app sets the spacing. Lift by ${timeLabel(guide)}.`;
+    case 'MAMEYA_OWN_COFFEE_SIX_POUR':
+    case 'MAMEYA_CARD_DARK_PROFILE': return `${technique.reasonCode === 'MAMEYA_OWN_COFFEE_SIX_POUR' ? 'This coffee is from Koffee Mameya. ' : ''}For medium and darker roasts, try six pours for a fuller cup. The app sets the spacing for Mameya’s method. Lift by ${timeLabel(guide)}.`;
+    case 'LEAVES_V60_CARD_PROFILE': return `Leaves’ V60 guide uses three quick pours. Finish in the center without stirring, then lift by ${timeLabel(guide)} for clarity.`;
     case 'MAMEYA_EARLY_PULL_PROFILE': return 'Koffee Mameya style: three gentle spiral pours 35 seconds apart with no stirring, and the dripper comes off early for a clean, light cup.';
     case 'LOW_ENERGY_GENTLE_PROFILE': return 'This coffee suits a calm continuous pour that keeps the slurry stable and extraction even.';
     default: return 'This coffee suits a balanced small-dose pulse pattern for clarity, sweetness, and repeatability.';
@@ -565,7 +565,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, sourceLineage: lineage, timingProfile: `v60:hot:${technique.id}`,
     reasonCodes: [...(intent.reasonCodes || []), technique.reasonCode, technique.explicitSelection && 'EXPLICIT_TECHNIQUE_SELECTION', fallback && 'V60_CONSERVATIVE_BASELINE'].filter(Boolean),
     fallback: Boolean(fallback), generationStatus: fallback ? 'fallback' : 'candidate',
-    reasoning: reasonForTechnique(technique, config),
+    reasoning: reasonForTechnique(technique, config, guide),
     tips: cadenceGuide
       ? `Lift the dripper on time even if it is still dripping. After brewing, give the server (not the dripper) a gentle swirl before you pour your cup: the first drips are much stronger than the last. If the cup tastes thin or sour, grind a little finer next time instead of letting it drain longer.${yieldTip(source, waterGrams)}`
       : 'Finish when the steady stream slows to occasional drips. Save the actual drawdown; taste decides what to change next time.',

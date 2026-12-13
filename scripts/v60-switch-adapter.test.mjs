@@ -63,6 +63,8 @@ for (const recipe of [light, medium, dark]) {
 const clampedBloom = generateV60SwitchRecipe({}, { dose: 20, roast: 'medium', closedBloomSeconds: 200 });
 assert.ok(clampedBloom.reasonCodes.includes('SWITCH_CLOSED_BLOOM_CAPPED'));
 const bloomStep = clampedBloom.steps[0];
+assert.match(clampedBloom.prepSteps[0].action, /valve CLOSED/);
+assert.match(medium.prepSteps[0].action, /valve OPEN/);
 assert.ok(/close the valve/i.test(bloomStep.action));
 const percolationStep = clampedBloom.steps[1];
 assert.ok(percolationStep.timeSeconds <= 60, `closed bloom not capped at 60s: ${percolationStep.timeSeconds}`);
@@ -170,13 +172,14 @@ assert.throws(() => generateV60SwitchRecipe({}, { dose: 31 }), RangeError);
 assert.doesNotThrow(() => generateV60SwitchRecipe({}, { dose: 15 }));
 assert.doesNotThrow(() => generateV60SwitchRecipe({}, { dose: 30 }));
 
-// --- Water cap 340g respected: 30g x 1:16.5 (light) would be 495g --------
-const capped = generateV60SwitchRecipe({}, { dose: 30, roast: 'light' });
-assert.ok(capped.waterGrams <= 340, `water exceeded the 340g cap: ${capped.waterGrams}`);
-assert.equal(capped.waterGrams, 340);
-assert.ok(capped.reasonCodes.includes('SWITCH_WATER_CAP_APPLIED'));
-const uncappedRatio = 16.5;
-assert.ok(Number(capped.ratio.split(':')[1]) < uncappedRatio, 'effective ratio must be tighter than the requested ratio once capped');
+// A full 30g hybrid still uses 1:16.5. Only the closed addition stays in the cone.
+const large = generateV60SwitchRecipe({}, { dose: 30, roast: 'light' });
+assert.equal(large.waterGrams, 495);
+assert.equal(large.ratio, '1:16.5');
+assert.deepEqual(large.steps.map(s => s.timeSeconds), [0, 60, 110, 150]);
+assert.equal(large.steps[0].waterTotal, 248);
+assert.equal(large.steps[1].waterTotal, 495);
+assert.equal(validateV60SwitchCandidate({ ...large, steps: large.steps.map((s, i) => i ? s : { ...s, waterTotal: 75 }) }).valid, false);
 
 // --- Non-finite / malformed input rejected --------------------------------
 assert.throws(() => generateV60SwitchRecipe({}, { dose: NaN }));

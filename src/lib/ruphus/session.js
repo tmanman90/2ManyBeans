@@ -82,7 +82,7 @@ function settleUndoneReceipts(messages) {
   });
 }
 
-export function retainActionReceipt(messages, receipt, proposalStatus) {
+export function retainActionReceipt(messages, receipt, proposalStatus, exchange = null) {
   receipt = Object.fromEntries(Object.entries(receipt).filter(([, value]) => value !== undefined));
   let attached = false;
   const latestTrialMessage = receipt.mode === 'promote_attempt' && receipt.status === 'succeeded'
@@ -95,20 +95,24 @@ export function retainActionReceipt(messages, receipt, proposalStatus) {
       && message.artifacts.some(item => item.attemptId === receipt.attemptId);
     if (!ownsProposal && !ownsReceipt && !ownsSavedTrial) return message;
     const artifacts = message.artifacts.filter(item => item.id !== receipt.id).map(item => {
-      if (ownsProposal && item.id === receipt.proposalId && proposalStatus) return { ...item, status: proposalStatus };
+      if (ownsProposal && item.id === receipt.proposalId && proposalStatus) {
+        const saved = receipt.mode === 'apply_proposal' && receipt.status === 'succeeded' && receipt.revisionId;
+        return { ...item, status: proposalStatus, ...(saved ? { revisionId: receipt.revisionId } : {}) };
+      }
       if (receipt.mode === 'promote_attempt' && receipt.status === 'succeeded' && item.attemptId === receipt.attemptId) return {
         ...item, promoteAvailable: false,
         ...(item.mode === 'brew_once' ? { title: 'Trial selected', message: 'You chose this version for one brew. See the recipe update below.' } : {}),
       };
       return item;
     });
-    if (!attached && (latestTrialMessage < 0 || index === latestTrialMessage)) {
+    if (!exchange && !attached && (latestTrialMessage < 0 || index === latestTrialMessage)) {
       artifacts.push(receipt);
       attached = true;
     }
     return { ...message, artifacts };
   });
-  if (!attached) updated.push({ id: `receipt-${receipt.id}`, role: 'assistant', content: 'Recipe action result', turnId: `action-${receipt.id}`, createdAt: Date.now(), artifacts: [receipt] });
+  if (exchange) updated.push(exchange.command, { ...exchange.reply, artifacts: [receipt] });
+  else if (!attached) updated.push({ id: `receipt-${receipt.id}`, role: 'assistant', content: 'Recipe action result', turnId: `action-${receipt.id}`, createdAt: Date.now(), artifacts: [receipt] });
   return settleUndoneReceipts(updated);
 }
 

@@ -7,11 +7,11 @@
 
 import { generateKalitaRecipe } from '../kalitaAdapter.js';
 import { createV60RatioExperiment, generateV60RecipeForTechnique } from '../v60Adapter.js';
-import { generateV60SwitchRecipe } from '../v60SwitchAdapter.js';
+import { generateV60SwitchRecipe, resizeSwitchHybrid, switchResizeRatio } from '../v60SwitchAdapter.js';
 import { generateV60IcedRecipe } from '../v60IcedAdapter.js';
 import { generateKalitaIcedRecipe } from '../kalitaIcedAdapter.js';
 import { kalitaDoseBounds } from '../../data/kalitaConfiguration.js';
-import { V60_SWITCH_DOSE_BOUNDS, V60_SWITCH_WATER_CAP_GRAMS } from '../../data/v60SwitchConfiguration.js';
+import { V60_SWITCH_DOSE_BOUNDS, V60_SWITCH_WATER_CAP_GRAMS, SWITCH_MAX_HYBRID_WATER } from '../../data/v60SwitchConfiguration.js';
 import { hasManualSourceProjection, isManualSourceRecipe, validateManualSourceRecipeSnapshot } from './contracts.js';
 import { MANUAL_SOURCE_PROJECTION_VERSION, manualSourceGrindSize } from '../manualSourceProjection.js';
 import {
@@ -430,6 +430,7 @@ function regeneratedPreview(recipe, route, dose, ratio, options) {
     return reconcileGeneratedRatio(generated, ratio);
   }
   if (route === 'v60-switch-hot') {
+    if (recipe.reasonCodes?.includes('SWITCH_HYBRID_DEFAULT')) return resizeSwitchHybrid(recipe, dose, ratio, intent.targetTemperatureC);
     configuration.roast = configuration.roast || recipe.roastPreset;
     configuration.process = configuration.process || recipe.process;
     const generated = withSavedGrind((grams) => generateV60SwitchRecipe(intent, { ...configuration, dose: grams }), recipe, route, dose);
@@ -497,11 +498,15 @@ export function validateRecipePreview(recipe, options = {}) {
   const bounds = route ? doseBounds(recipe, route) : null;
   if (bounds && finitePositive(dose) && (dose < bounds.minDose || dose > bounds.maxDose)) errors.push('unsupported-dose');
   const suppliedRatio = options.targetRatio ?? options.ratio;
-  const ratio = suppliedRatio == null ? baseRatio(recipe, route || '') : ratioNumber(suppliedRatio);
+  let ratio = suppliedRatio == null ? baseRatio(recipe, route || '') : ratioNumber(suppliedRatio);
+  if (route === 'v60-switch-hot' && suppliedRatio == null && dose !== recipe.coffeeGrams) ratio = switchResizeRatio(recipe, ratio);
   const ratiolessKalitaIced = route === 'kalita-iced' && recipe?.requiresCompleteMelt !== true && suppliedRatio == null;
   if (route === 'kalita-iced' && recipe?.requiresCompleteMelt !== true && suppliedRatio != null) errors.push('ratio-unsupported-for-iced-kalita');
   if (ratio == null && !ratiolessKalitaIced) errors.push('invalid-target-ratio');
-  if (route === 'v60-switch-hot' && finitePositive(dose) && finitePositive(ratio) && dose * ratio > V60_SWITCH_WATER_CAP_GRAMS) errors.push('water-cap-conflict');
+  if (route === 'v60-switch-hot' && finitePositive(dose) && finitePositive(ratio)) {
+    const limit = recipe.reasonCodes?.includes('SWITCH_HYBRID_DEFAULT') ? SWITCH_MAX_HYBRID_WATER : V60_SWITCH_WATER_CAP_GRAMS;
+    if (dose * ratio > limit) errors.push('water-cap-conflict');
+  }
   return { valid: errors.length === 0, errors, route, dose, ratio, bounds };
 }
 
@@ -535,7 +540,9 @@ export function createRecipePreview({ recipe, dose, requestedDose, ratio, target
     throw new RecipePreviewError('unsupported-dose-profile', 'I cannot safely prepare that larger dose from this saved recipe yet. Choose the same source-backed V60 technique in recipe options, or keep the dose between 12 and 24g; nothing was saved.', { sourceProfile, targetProfile });
   }
   const ratiolessIcedDoseChange = route === 'kalita-iced' && targetRatioValue == null && targetDose !== recipe.coffeeGrams;
-  if (profileChanged || ratioChanged || ratiolessIcedDoseChange || (canRegenerate && optionsRequireRegeneration({ intent, configuration }))) {
+  const hybridEdit = route === 'v60-switch-hot' && recipe.reasonCodes?.includes('SWITCH_HYBRID_DEFAULT')
+    && (targetDose !== recipe.coffeeGrams || targetRatioValue !== baseRatio(recipe, route));
+  if (hybridEdit || profileChanged || ratioChanged || ratiolessIcedDoseChange || (canRegenerate && optionsRequireRegeneration({ intent, configuration }))) {
     if (recognizedSource?.customizedSchedule) {
       throw new RecipePreviewError('technique-conflict', 'This saved V60 has customized pours, so I cannot safely resize it without replacing that schedule. Keep the current dose or choose the saved source-backed technique explicitly.');
     }

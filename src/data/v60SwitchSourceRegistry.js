@@ -30,7 +30,7 @@ export const V60_SWITCH_SOURCES = Object.freeze([
     evidenceType: 'adapted-primary', evidenceTier: 'adapted-primary', status: 'adapted', brewer: 'Switch 02',
     doseGrams: 20, ratio: 16, temperaturePhase1C: null, temperaturePhase2C: null,
     valveCloseTimeSeconds: 45, valveOpenTimeSeconds: 120, structure: 'percolation-first-hybrid',
-    notes: 'Closest published match to the owner-preferred default structure: pour 50% valve open at 0:00, pour remaining 50% valve closed at 0:45, open+drain at 2:00, total 2:45-3:15. Temperature not stated on the fetched page — never cited numerically for temp fields. 2026-08-16 addition (single-temp revision): 92C constant, 20g:300g (1:15) variant documented on timer.coffee; a "sweet version" closes the valve at 0:25 instead of 0:45 to reduce acidity, with no temperature change — direct evidence that valve-close timing is the acidity/smoothness lever, source for SWITCH_EARLY_CLOSE_SWEETNESS.',
+    notes: 'Closest published match to the owner-preferred default structure: pour 50% valve open at 0:00, pour remaining 50% valve closed at 0:45, open+drain at 2:00, total 2:45-3:15. Large recipe at 30g and 480mL closes at 1:00 and opens at 2:30. Temperature not stated on the fetched page — never cited numerically for temp fields. 2026-08-16 addition (single-temp revision): 92C constant, 20g:300g (1:15) variant documented on timer.coffee; a "sweet version" closes the valve at 0:25 instead of 0:45 to reduce acidity, with no temperature change — direct evidence that valve-close timing is the acidity/smoothness lever, source for SWITCH_EARLY_CLOSE_SWEETNESS.',
   },
   {
     id: 'hoffmann-hybrid-secondary', author: 'James Hoffmann (transcribed by Raymond Brigleb)',
@@ -60,7 +60,7 @@ export const V60_SWITCH_SOURCES = Object.freeze([
     id: 'hario-primary', author: 'Hario (official product pages)',
     canonicalUrl: 'https://www.hario-usa.com', publication: 'Switch hardware specs',
     evidenceType: 'manufacturer', evidenceTier: 'manufacturer', status: 'original', brewer: 'Switch 02 / 03',
-    notes: 'Switch ships in 02 (200ml) and 03 (360ml, flagship/common size). This engine targets 03. No manufacturer-published dose range; dose bounds and the 340g water cap are derived from physical capacity, not a Hario spec.',
+    notes: 'Switch ships in 02 (200ml) and 03 (360ml, flagship/common size). This engine targets 03. The 340g standing water limit is an app estimate. Hybrids can pass more water through the open valve before immersion.',
   },
   {
     id: 'hario-booklet-manufacturer', author: 'Hario (global.hario.com recipe booklet)',

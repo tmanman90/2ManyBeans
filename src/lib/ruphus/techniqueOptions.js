@@ -99,8 +99,8 @@ const DIFFERENCES = Object.freeze({
     'Vigorous bloom stir and final stir, with a 93–96C source range.',
   ],
   'mameya-three-pour-observed-v1': [
-    'From the recipe cards Koffee Mameya, Tokyo wrote for Tal (2026-11-27) and his videos at the counter, not a published recipe: 12g to 180g (1:15), three equal pours of small circles 35 seconds apart (0:00, 0:35, 1:10), done at 1:30. For 20g the staff use 100g pours and finish at 1:35.',
-    'Spout held low with a thin stream, no stir or swirl; the last pour is one spiral, then the center. The dripper is lifted off at 1:30 with coffee still on the bed.',
+    'Koffee Mameya uses three low, gentle pours 35 seconds apart (0:00, 0:35, 1:10). Finish with a steady stream in the center.',
+    'Observed at the counter, not a published recipe. The 12g card uses 180g and a 1:30 lift. Follow the timer at other doses. No stir or swirl.',
     'Water at 90C, the house temperature, and a medium to medium-fine grind.',
   ],
   'leaves-v60-card-v1': [
@@ -119,14 +119,14 @@ const DIFFERENCES = Object.freeze({
     'Water 90C (the guide says 86-90C). Written for the V60 01; the app runs it on the V60 02.',
   ],
   'mameya-card-five-v1': [
-    'Koffee Mameya\'s per-bean card method for light roasts: 14g to 210g (1:15) at 90C in five equal pours of 42g, the first a 30-second bloom, done by 2:20.',
+    'For a light roast, try five gentle pours. The 14g card uses 210g at 90°C over about 2:20.',
     'The second pour circles to stir the grounds a little; the rest are a thin, quiet stream on the center. No spoon, no swirl.',
     'Medium-fine grind. The cards do not time each pour after the bloom; the app spaces them 25 seconds apart.',
   ],
   'mameya-card-six-v1': [
-    'Koffee Mameya\'s per-bean card method for medium and dark roasts: 14g to 210g (1:15) at 90C in six equal pours of 35g, the first a 30-second bloom, done by about 3:00.',
+    'For a fuller cup, this adaptation splits the water into six gentle pours. The 14g card uses 210g at 90°C over about 3:00.',
     'The second pour circles to stir the grounds a little; the rest are a thin, quiet stream on the center. No spoon, no swirl.',
-    'Medium grind. The cards do not time each pour after the bloom; the app spaces them 25 seconds apart.',
+    'Medium grind. The equal split, bloom and spacing are app choices. Follow the timer for this dose.',
   ],
 });
 
@@ -418,6 +418,9 @@ function compatibleMethodEstimate(record) {
 }
 
 function manualSourceGrindBaseline(record) {
+  if (Number.isFinite(record.appGrindMicrons)) {
+    return { baselineMicrons: record.appGrindMicrons, baselineKind: 'app-estimate', baselineLabel: record.title };
+  }
   if (Number.isFinite(record?.grind?.microns)) {
     return { baselineMicrons: record.grind.microns, baselineKind: 'source-microns', baselineLabel: record.title };
   }
@@ -472,6 +475,7 @@ export function adaptedDoseBounds(record) {
     return bounds ? [bounds.minDose, bounds.maxDose] : null;
   }
   if (equipment.brewer === 'switch' && String(equipment.size) === '03') {
+    if (record.id === 'japan-switch-03-hybrid') return [V60_SWITCH_DOSE_BOUNDS.minDose, V60_SWITCH_DOSE_BOUNDS.maxDose];
     // Downscaling every source quantity cannot increase any retained phase
     // load or coffee bed. The source's original load, not finished capacity
     // or total throughput, is the conservative upper bound for this policy.
@@ -512,7 +516,7 @@ export function validateManualSourceDoseAdaptation(projection) {
   return { valid: errors.length === 0, errors: [...new Set(errors)], bounds };
 }
 
-const clockLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+export const clockLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 const ceilToFive = (seconds) => Math.ceil(seconds / 5) * 5;
 const roundToFive = (seconds) => Math.round(seconds / 5) * 5;
 
@@ -550,7 +554,24 @@ function scaledSourceTiming(projection) {
   }));
   const changes = [];
   const elapsedStarts = stages.map((stage) => (stage.trigger?.type === 'elapsed' ? stage.trigger.seconds : null));
-  if (Number.isFinite(factor) && factor > 1) {
+  const pinn = snapshot.id.startsWith('leaves-pinn-wave-');
+  if (pinn) {
+    // Leave a few seconds to settle after the faster middle pour, even
+    // when a larger Wave needs more time than the Pinn card allows.
+    for (let index = 0; index < 3; index++) {
+      const grams = stages[index].waterToGrams - (stages[index - 1]?.waterToGrams || 0);
+      const duration = Math.round(grams / [5, 10, 7][index]);
+      const stage = stages[index];
+      if (duration !== stage.durationSeconds) changes.push({ path: `stages.${index}.durationSeconds`, original: stage.durationSeconds, value: duration, reason: 'Keep Pinn flow rates.' });
+      stage.durationSeconds = duration;
+    }
+    const centerStart = Math.max(45, ceilToFive(30 + stages[1].durationSeconds + 3));
+    if (centerStart !== elapsedStarts[2]) {
+      changes.push({ path: 'stages.2.trigger.seconds', original: elapsedStarts[2], value: centerStart, reason: 'Leave room for the middle pour.' });
+      stages[2].trigger = { ...stages[2].trigger, seconds: centerStart };
+      elapsedStarts[2] = centerStart;
+    }
+  } else if (Number.isFinite(factor) && factor > 1) {
     stages.forEach((stage, index) => {
       const duration = stage.durationSeconds;
       const start = elapsedStarts[index];
@@ -566,6 +587,17 @@ function scaledSourceTiming(projection) {
     });
   }
   let finish = execution.finish == null ? null : { ...execution.finish };
+  if (snapshot.id === 'japan-switch-03-hybrid') {
+    // Match THE COFFEESHOP's 2:00 release at 15g and the larger
+    // Chronicler hybrid's 2:30 at 30g. The intermediate clocks are ours.
+    const extension = roundToFive((dose - 15) * 2);
+    const release = stages.at(-1);
+    const seconds = 120 + extension;
+    changes.push({ path: 'stages.4.trigger.seconds', original: release.trigger.seconds, value: seconds, reason: 'Allow more contact time on a larger Switch brew.' });
+    release.trigger = { ...release.trigger, seconds };
+    finish = { ...finish, minSeconds: seconds + 60, maxSeconds: seconds + 60 };
+    changes.push({ path: 'finish', original: execution.finish, value: finish, reason: 'Allow a minute for drainage after releasing the valve.' });
+  }
   if (finish?.cue === 'clock' && finish.movesWithDose === true && Number.isFinite(sourceDose) && Number.isFinite(dose) && dose !== sourceDose) {
     const lastPourEnd = Math.max(0, ...stages.map((stage, index) => (
       stage.kind === 'pour' && Number.isFinite(elapsedStarts[index]) ? elapsedStarts[index] + (stage.durationSeconds || 0) : 0
@@ -576,7 +608,9 @@ function scaledSourceTiming(projection) {
       stage.kind === 'pour' && stage.trigger?.type === 'elapsed' ? stage.trigger.seconds + (stage.durationSeconds || 0) : 0
     )));
     const drain = Math.max(0, finish.minSeconds - cardLastPourEnd) * Math.min(1, dose / sourceDose);
-    const minSeconds = Math.max(roundToFive(finish.minSeconds + (dose - sourceDose) * 2), ceilToFive(lastPourEnd + drain));
+    const minSeconds = pinn
+      ? Math.max(roundToFive(90 + (dose - 13) * 2), ceilToFive(lastPourEnd + 35))
+      : Math.max(roundToFive(finish.minSeconds + (dose - sourceDose) * 2), ceilToFive(lastPourEnd + drain));
     const maxSeconds = minSeconds + (finish.maxSeconds - finish.minSeconds);
     if (minSeconds !== finish.minSeconds) {
       const last = stages.length - 1;
@@ -610,7 +644,8 @@ export function applyManualSourceDosePolicy(projection) {
   const blockers = (projection.readiness.blockers || []).filter((blocker) => blocker !== 'dose-adaptation-timing-unvalidated');
   const timing = scaledSourceTiming(projection);
   const longerPours = timing.changes.some((change) => /\.durationSeconds$/.test(change.path));
-  const movedFinish = timing.changes.some((change) => change.path === 'finish');
+  const movedFinish = timing.finish?.cue === 'clock' && timing.changes.some((change) => change.path === 'finish');
+  const adaptedClock = projection.sourceId.startsWith('leaves-pinn-wave-') || projection.sourceId === 'japan-switch-03-hybrid';
   const adaptation = {
     ...projection.adaptation,
     timing: 'app-source-checkpoints',
@@ -621,11 +656,11 @@ export function applyManualSourceDosePolicy(projection) {
     ],
     notes: [
       ...(projection.adaptation.notes || []),
-      `The app keeps the source's start times at ${projection.coffeeGrams}g; this is an app guide, not an author-timed validation.`,
-      ...(longerPours ? ['Each timed pour keeps the source\'s pour speed, so the bigger pours run a few seconds longer.'] : []),
+      adaptedClock ? 'Use the app clock for this dose.' : `The app keeps the source's start times at ${projection.coffeeGrams}g; this is an app guide, not an author-timed validation.`,
+      ...(longerPours && !adaptedClock ? ['Each timed pour keeps the source\'s pour speed, so the bigger pours run a few seconds longer.'] : []),
       ...(movedFinish ? [`The pull moves to ${clockLabel(timing.finish.minSeconds)}–${clockLabel(timing.finish.maxSeconds)}: the app moves a pull on the clock 2 s per gram, since more coffee drains slower.`] : []),
     ],
-    disclosure: `Water amounts and step wording are adjusted for this coffee dose while keeping the source's units and start times${longerPours ? '; the bigger pours keep the source\'s pour speed and run longer' : ''}${movedFinish ? '; the pull on the clock moves with the dose' : ''}. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.`,
+    disclosure: adaptedClock ? projection.sourceSnapshot.guideNote : `Water amounts and step wording are adjusted for this coffee dose while keeping the source's units and start times${longerPours ? '; the bigger pours keep the source\'s pour speed and run longer' : ''}${movedFinish ? '; the pull on the clock moves with the dose' : ''}. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.`,
   };
   const typed = (stage, index) => ({
     ...projection.stages[index],
@@ -719,7 +754,7 @@ export function recipeFromManualSourceProjection(projection, { techniqueId = nul
     familyId,
     technique: familyId,
     status: projection.adaptation?.status || 'original',
-    adaptation: projection.adaptation?.disclosure || null,
+    adaptation: projection.sourceSnapshot?.guideNote || projection.adaptation?.disclosure || null,
     changedFields: (projection.adaptation?.changes || []).map((change) => change.path),
     title: projection.sourceLineage?.title || null,
     author: projection.sourceLineage?.author || null,
@@ -842,7 +877,7 @@ function sourceOption(record, projection) {
   const exact = projection.adaptation?.status === 'original';
   const blockers = projection.readiness?.blockers || [];
   const targetDose = sourceDoseNumber(projection);
-  const structuralDifference = sourceStructuralDifference(record, projection);
+  const structuralDifference = record.coaching?.technique || sourceStructuralDifference(record, projection);
   const doseDescription = exact
     ? `${sourceDose}g source dose`
     : `${targetDose}g app guide from the ${sourceDose}g source dose`;
@@ -857,9 +892,9 @@ function sourceOption(record, projection) {
     label: record.title,
     differences: [
       ...(structuralDifference ? [structuralDifference] : []),
-      `${record.author} source schedule for ${sourceEquipmentName(record.equipment)}.`,
-      ...(water?.value != null ? [`${doseDescription} · ${water.value}${water.unit} native water.`] : []),
-      ...(projection.clock?.origin ? [`Clock starts at ${projection.clock.origin}; source valve/event actions remain explicit.`] : ['Source clock is retained as published; no timing is invented.']),
+      record.guideNote || `${record.author} source schedule for ${sourceEquipmentName(record.equipment)}.`,
+      ...(water?.value != null ? [record.guideNote ? `${targetDose}g coffee to ${water.value}${water.unit} water.` : `${doseDescription} · ${water.value}${water.unit} native water.`] : []),
+      ...(record.guideNote ? [] : projection.clock?.origin ? [`Clock starts at ${projection.clock.origin}; source valve/event actions remain explicit.`] : ['Source clock is retained as published; no timing is invented.']),
     ],
     bounds: bounds ? { dose: [...bounds], doseGrams: [...bounds] } : null,
     sourceDoseGrams: sourceDose,
@@ -873,9 +908,9 @@ function sourceOption(record, projection) {
       evidenceType: record.source?.verification,
       status: record.admission?.status,
     },
-    adaptation: exact
+    adaptation: record.guideNote || (exact
       ? 'Original source quantities and timing are unchanged.'
-      : projection.adaptation?.disclosure || 'App adaptation is explicitly disclosed in the source projection.',
+      : projection.adaptation?.disclosure || 'App adaptation is explicitly disclosed in the source projection.'),
     executable: projection.timerReady === true,
     timerReady: projection.timerReady === true,
     referenceOnly: projection.timerReady !== true,

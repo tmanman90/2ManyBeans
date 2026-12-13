@@ -1,4 +1,21 @@
 import { canonicalHash } from './ruphus/contracts.js';
+import { HAND_BREW_SLOT_KEYS } from './brewSlots.js';
+
+// Only a direct instruction about the single card just delivered in this
+// chat can stand in for its button. Questions and edits go to the coach.
+export function latestBrewAction(text, message, liveTurnId) {
+  if (!liveTurnId || message?.role !== 'assistant' || message.turnId !== liveTurnId || message.artifacts?.length !== 1) return null;
+  const [artifact] = message.artifacts;
+  if (artifact?.type !== 'recipe_proposal' || artifact.status !== 'proposed'
+    || !HAND_BREW_SLOT_KEYS.includes(artifact.slotKey) || artifact.sessionId !== liveTurnId
+    || !artifact.id || !artifact.coffeeId || !artifact.after || !artifact.sourceHash
+    || (!artifact.sourceRevisionId && artifact.sourceState !== 'absent')) return null;
+  const command = String(text || '').toLowerCase().trim().replace(/’/g, "'").replace(/\s+/g, ' ').replace(/[.!]+$/, '');
+  const mode = /^(?:please )?save (?:that|it|this)(?: one| recipe)?(?: please)?$/.test(command) ? 'apply_proposal'
+    : /^(?:please |let's |lets )?brew (?:it|this|that)(?: one| once| now)?(?: please)?$/.test(command) ? 'brew_once' : null;
+  if (!mode || !artifact.actions?.includes(mode)) return null;
+  return { mode, artifact };
+}
 
 export function resolveRuphusActionRequest({ uid = null, mode, artifact, storage = null, idFactory = () => crypto.randomUUID() } = {}) {
   if (!mode || !artifact) return null;

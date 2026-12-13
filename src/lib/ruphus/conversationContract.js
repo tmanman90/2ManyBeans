@@ -9,12 +9,40 @@ const sentenceCount = (value) => textOf(value).replace(/(\d)\.(\d)/g, '$1\u0000$
 const object = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const PRIVATE_USE = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
 
+// A named method can belong to a different shop than the beans. Only a
+// request to brew that method narrows the catalog. Never narrow a comparison.
+export function requestedShopRecipe(value = '') {
+  const text = textOf(value).toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+  if (/^(?:do you (?:know|have|remember)|did|is|was|are|can you explain)\b/.test(text)) return null;
+  // A request about the user's existing method belongs to read_recipe.
+  if (/\b(?:my|saved|current|last|previous|existing|edit|adjust|resize)\s+(?:the |my |saved |current |koffee )*(?:mameya|glitch|leaves)\b/.test(text)) return null;
+  if (/\b(?:compare|explain|difference|without|don't|do not|not|never|why|how|what|which|would you recommend)\b/.test(text)) return null;
+  // "25g instead of 8" replaces a dose. "Instead of Glitch" rejects a method.
+  if (/\binstead of\b(?! \d+(?:\.\d+)?\s*(?:g|grams?)?\b)/.test(text)) return null;
+  if (!/\b(?:use|try|prepare|brew|make|show|give|want|wanna|let's|do|adapt|scale|switch to)\b/.test(text)) return null;
+  if (/\bswitch\b/.test(text) && /\b(?:japan|japanese|tokyo|filmed|video|the coffeeshop)\b/.test(text)
+    && !/\b(?:mameya|glitch|leaves)\b/.test(text)) return 'japan';
+  const shops = text.match(/\b(?:mameya|glitch|leaves)\b/g);
+  if (shops?.length !== 1) return null;
+  if (/\b(?:pinn|origami)\b/.test(text) && /\b(?:kalita|wave)\b/.test(text)) return shops[0];
+  if (/\b(?:try|do|brew|use) (?:the )?(?:koffee )?(?:mameya|glitch|leaves)(?:[- ]style)?(?:[.!?]*$| (?:on|with|for)\b)/.test(text)) return shops[0];
+  return /\b(?:mameya|glitch|leaves)(?:'s)?(?:[- ]style)?(?: (?:coffee|v60|kalita|wave|origami|(?:three|five|six|[356])[- ]pour)){0,3} (?:recipe|method|technique|card|guide)\b/.test(text) ? shops[0] : null;
+}
+
+export function shopForTurn({ userText, equipmentAnswer, conversation = [] }) {
+  if (!equipmentAnswer) return requestedShopRecipe(userText);
+  // Only the immediately preceding size question can continue a shop request.
+  const previous = conversation.at(-1)?.role === 'user' ? conversation.at(-3) : conversation.at(-2);
+  return previous?.role === 'user' ? requestedShopRecipe(previous.content || previous.text) : null;
+}
+
 // This is intentionally narrower than a generic mention of a technique. An
 // information question may discuss the same source-backed methods without
 // authorizing an executable alternative or a review card in this turn.
 export function isTechniqueExplorationRequest(value = '') {
   const text = textOf(value).replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
   if (!text) return false;
+  if (requestedShopRecipe(text)) return true;
   const action = /\b(?:try|use|brew|prepare|make|test|show|give|recommend|suggest|explore|switch|choose|pick)\b/i.test(text);
   const alternative = /\b(?:different|another|alternative|new|interesting)\b/i.test(text);
   const informational = /^(?:how\s+(?:does|do|can|would|to)\b|what\s+(?:is|are)\b|tell\s+me\s+about\b|explain\b|compare\b|what's\s+the\s+difference\b)/i.test(text);

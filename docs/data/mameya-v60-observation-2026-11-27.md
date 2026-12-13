@@ -1,5 +1,7 @@
 # Koffee Mameya V60 observation (2026-11-27)
 
+**December 12 update.** The 95-second estimate below records the original conversation. The [current scaling rule](v60-lift-drain-2026-12-12.md) gives a 1:45 lift at 20g. The 12g card still finishes at 1:30.
+
 Sources: a 4:10 phone video Tal recorded at the omakase counter of Koffee Mameya, Tokyo, plus a photo of the ground coffee, a second 2:28 video and photo (Alo Zero Washed), and the staff's answers to Tal. None of the media is in this repo. Tal gave the dose and water: 12g coffee, 180g water (1:15). Times below are from first water on the customer's brewer (video 1:10.5).
 
 ## House recipe (the staff's cards)

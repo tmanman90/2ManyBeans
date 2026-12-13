@@ -31,6 +31,14 @@ test('draft cleanup is explicit and never affects another proposal', () => {
   assert.equal(readRecipePreviewDraft({ uid: 'owner-a', proposalId: 'proposal-2', storage: target }).dose, 20);
 });
 
+test('viewing a card alone does not create a draft that would intercept Save that', () => {
+  const chat = readFileSync(new URL('../src/tabs/ChatTab.jsx', import.meta.url), 'utf8');
+  const open = chat.slice(chat.indexOf('const openRecipePreview'), chat.indexOf('const handleHistoricalProposalInspect'));
+  assert.match(open, /readRecipePreviewDraft/);
+  assert.doesNotMatch(open, /writeRecipePreviewDraft/);
+  assert.match(chat, /writeRecipePreviewDraft\(\{[^}]*dose: preview\.coffeeGrams/);
+});
+
 test('response-loss retries keep the prepared proposal and action identity', () => {
   const chat = readFileSync(new URL('../src/tabs/ChatTab.jsx', import.meta.url), 'utf8');
   assert.match(chat, /let preparedProposal = current\.preparedProposal/);

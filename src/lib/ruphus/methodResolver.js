@@ -36,7 +36,7 @@ const METHOD_MENTION = /\b(?:(hot|iced)\s+)?(aiden|espresso|v\s*60|kalita|suprim
 // grammar so the verb in “switch to Jar 2” cannot bind the current coffee to
 // a Switch recipe. The exact variant is enforced later against the saved
 // recipe; this helper only identifies what the user named.
-const SWITCH_EQUIPMENT_MENTION = /\b(?:switch(?:\s+0?[23])?\s+(?:the\s+)?(?:technique|method|recipe|brewer|dripper|filter|size)|(?:ribbed|hario|v60)\s+switch(?:\s+0?[23])?|(?:with|using|on)\s+(?:the\s+)?switch(?:\s+0?[23])?|(?:use|try|brew|prepare|choose|pick|select)\s+(?:the\s+)?switch(?:\s+0?[23])?|switch\s+0?[23])\b/gi;
+const SWITCH_EQUIPMENT_MENTION = /\b(?:switch(?:\s+0?[23])?\s+(?:the\s+)?(?:technique|method|recipe|brewer|dripper|filter|size)|switch\s+(?:brew|hybrid)|(?:ribbed|hario|v60)\s+switch(?:\s+0?[23])?|(?:with|using|on)\s+(?:(?:the|my|a)\s+)?switch(?:\s+0?[23])?|(?:use|try|brew|prepare|choose|pick|select)\s+(?:the\s+)?switch(?:\s+0?[23])?|switch\s+0?[23])\b/gi;
 // Only treat a method mention as negated when the short bridge after the
 // negator is method-grammar. Sensory clauses such as “not sour with the hot
 // Kalita” must leave Kalita as the explicit method.

@@ -17,6 +17,6 @@ test('source cards disclose adaptation only from explicit projection state', () 
   assert.equal(recipeCardMetadata({ sourceProjection: {
     equipment: { brewer: 'kalita', size: '155' }, coffeeGrams: 20,
     water: { value: 300, unit: 'g' }, adaptation: { status: 'scaled' },
-  } }, 'kalita_hot').adaptationLabel, 'Scaled to 20g');
+  } }, 'kalita_hot').adaptationLabel, 'Scaled recipe');
   assert.equal(recipeCardMetadata({ kalitaSize: '185' }, 'kalita_iced').brewerLabel, 'Iced Kalita 185');
 });

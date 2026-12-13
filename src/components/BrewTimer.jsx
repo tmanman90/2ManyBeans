@@ -36,6 +36,7 @@ import { ScalePrebrew } from './scale/ScalePrebrew';
 import { ScaleSummary } from './scale/ScaleSummary';
 import { BigGrams, FlowCard, PourChips, RingLabel, RingSub, ScaleRing, ScaleStatusPill } from './scale/ScaleParts';
 import {
+  activePourCue,
   resolveGuideState,
   resolveStepTiming,
   restorableSourceTimerState,
@@ -901,6 +902,7 @@ const BrewTimerShell = ({
   const isLastPour = scaleTarget && scaleTarget === scaleBrew.targets[scaleBrew.targets.length - 1];
   const nextPour = scaleTarget ? scaleBrew.targets[scaleBrew.targets.indexOf(scaleTarget) + 1] : null;
   const stepAfterPours = scaleLive ? stepAfterLastPour(timerSteps, scaleBrew.targets, stepIndex) : null;
+  const timedCue = !scaleLive && !isConfirmedSource ? activePourCue(recipe, currentStep, stepElapsedMs) : null;
   const currentStepRemainingMs = resolveStepTiming({
     isFinalStep,
     nominalDurationMs: currentStepDurationMs,
@@ -1208,7 +1210,7 @@ const BrewTimerShell = ({
             lineHeight: 1.1,
             letterSpacing: '-0.01em',
           }}>
-            {currentStep?.step?.name || currentStep?.step?.label || `Step ${stepIndex + 1}`}
+            {timedCue?.name || currentStep?.step?.name || currentStep?.step?.label || `Step ${stepIndex + 1}`}
           </div>}
           <div role="status" aria-live="polite" aria-atomic="true" style={{
             fontSize: 14,
@@ -1218,7 +1220,7 @@ const BrewTimerShell = ({
             margin: '0 auto',
             fontWeight: 500,
           }}>
-            {currentStep?.step?.action || ''}
+            {timedCue?.action || currentStep?.step?.action || ''}
           </div>
           {!scaleLive && currentStep?.step?.waterTotal != null && (
             <div style={{
@@ -1301,14 +1303,14 @@ const BrewTimerShell = ({
                       : `${formatMMSS(guideWindowMs[0] - globalElapsedMs)} to window`
                   : isFinalStep && guideState.reached
                     ? `+${formatMMSS(guideState.overtimeMs)} over`
-                    : `${formatMMSS(currentStepRemainingMs)} left`)
+                    : `${formatMMSS(timedCue?.remainingMs ?? currentStepRemainingMs)} left`)
               : status === 'done'
                 ? `@${formatMMSS(ts.startSeconds * 1000)}`
                 : `@${formatMMSS(ts.startSeconds * 1000)}`;
             return (
               <div key={i} data-step-index={i}>
                 <StepPill
-                  label={ts.step?.name || ts.step?.label || `Step ${i + 1}`}
+                  label={(status === 'current' && timedCue?.name) || ts.step?.name || ts.step?.label || `Step ${i + 1}`}
                   status={status}
                   timeLabel={timeLabel}
                 />

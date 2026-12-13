@@ -21,7 +21,7 @@ export function recipeCardMetadata(recipe = {}, slot = '') {
     ? `${dose}g coffee · ${water.value}${water.unit} water`
     : Number.isFinite(dose) ? `${dose}g coffee` : null;
   const adaptationLabel = projection.adaptation?.status === 'original' ? 'Original source recipe'
-    : projection.adaptation?.status === 'scaled' ? `Scaled to ${dose}g`
+    : projection.adaptation?.status === 'scaled' ? 'Scaled recipe'
       : projection.adaptation?.status === 'adapted' ? 'App-adapted recipe' : null;
   return { brewerLabel, sourceSummary, adaptationLabel };
 }

@@ -149,20 +149,18 @@ export function normalizeSwitchRoast(value) {
   return 'medium';
 }
 
-// 340g cap resolution (R5/R7): the requested dose is honored as configured;
-// when dose x ratio would exceed the Switch 03 capacity cap, water is
-// clamped to the cap and the ratio is recomputed against the clamped water
-// so the recipe stays physically brewable (e.g. 30g x 1:16.5 = 495g -> water
-// clamped to 340g -> effective ratio ~1:11.3), with a reason code recording
-// the clamp. This is the approach the brief's §1 capacity note supports
-// ("hard cap liquid at 340g") over silently under-dosing or over-pouring.
+// Hybrid throughput includes water already in the server. Leave room for
+// wet grounds and residual water by limiting the final addition to 255g.
+// The largest standard 30g x 1:17 brew can therefore use two 255g pours.
+export const SWITCH_MAX_CLOSED_POUR = 255;
+export const SWITCH_MAX_HYBRID_WATER = 2 * SWITCH_MAX_CLOSED_POUR;
+
 export function resolveSwitchWater(dose, ratio) {
-  const requestedWater = Math.round(dose * ratio);
-  if (requestedWater <= V60_SWITCH_WATER_CAP_GRAMS) {
-    return { waterGrams: requestedWater, effectiveRatio: ratio, capped: false };
+  const waterGrams = Math.round(dose * ratio);
+  if (!Number.isFinite(waterGrams) || waterGrams <= 0 || waterGrams > SWITCH_MAX_HYBRID_WATER) {
+    throw new RangeError('This Switch 03 hybrid supports up to 510g total water.');
   }
-  const waterGrams = V60_SWITCH_WATER_CAP_GRAMS;
-  return { waterGrams, effectiveRatio: Math.round((waterGrams / dose) * 100) / 100, capped: true };
+  return { waterGrams, effectiveRatio: ratio };
 }
 
 export function clampGuardrails(value, min, max) {

@@ -60,6 +60,22 @@ export function pullWindowSeconds(recipe) {
   return [last.startSeconds, last.startSeconds + duration];
 }
 
+// A pour can end well before the next scheduled step. Keep the stage clock
+// intact so pausing and resuming never shifts the valve or lift cue.
+export function activePourCue(recipe, timerStep, elapsedMs) {
+  const stage = timerStep?.step;
+  if (!recipe?.sourceProjection?.sourceExecution?.showPourDuration
+      || stage?.kind !== 'pour' || !(stage.durationSeconds > 0)) return null;
+  const remainingMs = stage.durationSeconds * 1000 - elapsedMs;
+  if (remainingMs > 0) return { remainingMs };
+  if (stage.valve === 'closed') {
+    return { name: 'Steep', action: 'Keep the valve closed. Open it at the next cue.' };
+  }
+  return { name: 'Wait', action: stage.valve === 'open'
+    ? 'Keep the valve open and let the water drain.'
+    : 'Let the bed settle until the next cue.' };
+}
+
 export function sourceTimerTotalSeconds(recipe) {
   const projection = sourceProjectionFor(recipe);
   const maxSeconds = projection?.finish?.maxSeconds;

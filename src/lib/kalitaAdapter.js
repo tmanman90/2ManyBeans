@@ -1,5 +1,5 @@
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
-import { kalitaDoseBounds, normalizeKalitaDose, normalizeKalitaSize } from '../data/kalitaConfiguration.js';
+import { kalitaDoseBounds, kalitaGrindBaselineMicrons, normalizeKalitaDose, normalizeKalitaSize } from '../data/kalitaConfiguration.js';
 
 export const KALITA_ENGINE_VERSION = 'kalita-engine-v2';
 export const KALITA_RULES_VERSION = 'kalita-rules-v5-pour-geometry';
@@ -40,9 +40,7 @@ export function kalitaGrindAdjustmentMicrons(intent = {}) {
     + (Number(intent.grindAdjustmentMicrons) || 0);
 }
 
-export function kalitaGrindBaselineMicrons(size) {
-  return 700 + (String(size) === '185' ? 35 : 0);
-}
+export { kalitaGrindBaselineMicrons };
 
 function techniqueFor(intent) {
   if (['low-agitation-center', 'bloom-led-pulse', 'center-to-spiral-pulse', 'low-agitation-no-swirl'].includes(intent.techniquePreference)) {

@@ -79,11 +79,14 @@ function finishLabel(projection, range) {
       ? `Lift the paper filter out at ${target} ${origin}, even if coffee is still in it.`
       : `Lift the dripper off at ${target} ${origin}, even if coffee is still on the bed.`;
   }
+  if (projection.sourceSnapshot?.guideNote) return `Aim for a natural drain around ${target} ${origin}. The timer is a guide.`;
   return `Source finish target: around ${target} ${origin}. Confirm the bed has drained; this is not an automatic stop.`;
 }
 
 function scaledReasoning(projection) {
-  const longerPours = (projection.adaptation?.changes || []).some((change) => /\.durationSeconds$/.test(change?.path || ''));
+  const longerPours = (projection.adaptation?.changes || []).some((change) => /\.durationSeconds$/.test(change?.path || '') && change.value > change.original);
+  if (projection.sourceId?.startsWith('leaves-pinn-wave-')) return 'Keep the middle pour quick and finish in the center. Lift at the time shown, even if water remains.';
+  if (projection.sourceId === 'japan-switch-03-hybrid') return 'Let the water fall to the grounds before closing. If the bed is still flooded, wait and shift the release by the same delay.';
   const pours = longerPours
     ? 'keeping the original pour pattern and pour speed, so the bigger pours run a few seconds longer'
     : 'keeping the original pour pattern and timing';
@@ -171,7 +174,10 @@ export function manualSourceRecipeView(recipe, { dose = null } = {}) {
     // a generic recipe envelope.
     candidate: false,
     generationStatus: undefined,
-    reasoning: recipe.reasoning || (projection.adaptation?.disclosure
+    reasoning: recipe.reasoning || (source.guideNote && [
+      source.guideNote,
+      projection.adaptation?.status === 'scaled' && (source.finish?.cue === 'clock' || source.id === 'japan-switch-03-hybrid') ? scaledReasoning(projection) : null,
+    ].filter(Boolean).join(' ')) || (projection.adaptation?.disclosure
       ? scaledReasoning(projection)
       : sourceLineage.disclosure || null),
     tips: recipe.tips || projection.finish?.guidance || null,
