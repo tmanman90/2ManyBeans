@@ -20,7 +20,7 @@ import {
 } from '../src/lib/manualSourceProjection.js';
 import { validateManualSourceRecord } from '../src/lib/manualRecipeContract.js';
 import { generateManualSourceTechniqueOption, projectManualSourceForApp, recipeFromManualSourceProjection } from '../src/lib/ruphus/techniqueOptions.js';
-import { recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
+import { activePourCue, buildTimerSteps, recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
 import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/ruphus-techniques/primary-cases.json', import.meta.url), 'utf8'));
@@ -439,9 +439,9 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   assert.deepEqual(twenty.sourceExecution.stages.map((stage) => [stage.trigger.seconds, stage.durationSeconds]), [[0, 13], [35, 20], [80, 20], [150, null]]);
   assert.deepEqual(twenty.finish, { minSeconds: 150, maxSeconds: 160, cue: 'clock', movesWithDose: true });
   assert.deepEqual(manualSourceDisplay(twenty).stages.map((stage) => stage.label), [
-    '0:00–0:13 first pour to 53g',
-    '0:35–0:55 second pour, 134g, to 187g',
-    '1:20–1:40 third pour, 133g, to 320g',
+    '0:00–0:13 first pour to 53g. Wet the whole bed in low, small circles. No stir.',
+    '0:35–0:55 second pour, 134g, to 187g. Pour in steady circles, staying just inside the paper.',
+    '1:20–1:40 third pour, 133g, to 320g. Start with small circles, then pour straight down the center.',
     'Finish at 2:30–2:40: lift the dripper off on the clock, even if coffee is still on the bed',
   ]);
   const twentyRecipe = recipeFromManualSourceProjection(twenty);
@@ -457,7 +457,19 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   // A smaller dose keeps the pour times and pulls a little earlier.
   const twelve = app(12);
   assert.deepEqual(twelve.sourceExecution.stages.map((stage) => [stage.trigger.seconds, stage.durationSeconds]), [[0, 10], [35, 15], [80, 15], [135, null]]);
-  assert.equal(manualSourceDisplay(twelve).stages.at(-1).label, 'Finish at 2:15–2:25: lift the dripper off on the clock, even if coffee is still on the bed');
+  const smallRecipe = recipeFromManualSourceProjection(twelve);
+  const smallSheet = manualSourceRecipeView(smallRecipe);
+  assert.match(smallSheet.sourceFinishLabel, /Check drawdown at 1:45.*stream turns to drips.*by 2:15/);
+  assert.match(twelve.sourceExecution.stages.at(-1).label, /2:15–2:25/);
+  const steps = buildTimerSteps(smallRecipe);
+  assert.deepEqual(steps.slice(0, 3).map(({ step }) => step.waterTotal), [32, 112, 192]);
+  assert.match(steps[2].step.action, /small circles.*straight down the center/);
+  assert.equal(activePourCue(smallRecipe, steps[1], 33000, true).name, 'Wait');
+  assert.equal(activePourCue(smallRecipe, steps[2], 14999).remainingMs, 1);
+  assert.equal(activePourCue(smallRecipe, steps[2], 15000).name, 'Drawdown');
+  assert.equal(activePourCue(smallRecipe, steps[2], 12000, true).name, 'Drawdown');
+  assert.equal(activePourCue(smallRecipe, steps[2], 17000, false).name, undefined);
+  assert.match(activePourCue(smallRecipe, steps[2], 28000, true).action, /drips.*dry, finish now/);
   // The card's own dose is untouched.
   assert.deepEqual(app(15).finish, record.finish);
   assert.equal(app(15).adaptation.timing, 'source');

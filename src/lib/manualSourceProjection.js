@@ -406,6 +406,21 @@ export function listManualSourceRecords(records, configuration = {}, options = {
   });
 }
 
+// App coaching for the Origami card on Wave paper. The printed card only
+// specifies weights and times. Keep saved executions and hashes intact.
+const GLITCH_WAVE_PATH = {
+  first: 'Wet the whole bed in low, small circles. No stir.',
+  second: 'Pour in steady circles, staying just inside the paper.',
+  third: 'Start with small circles, then pour straight down the center.',
+};
+
+// A 12g Wave 155 drained by 1:50 in a home brew. Prompt a visual check
+// before that, without claiming the scale can measure drainage.
+export function glitchDrawdownCheck(projection) {
+  return projection?.sourceId === 'glitch-origami-wave-155-2026' && projection.coffeeGrams === 12
+    ? 105 : null;
+}
+
 function recordWater(record) {
   const water = record?.water || {};
   if (water.brewGrams != null) return { value: clone(water.brewGrams), unit: 'g' };
@@ -429,6 +444,13 @@ export function manualSourceDisplay(projection) {
   return {
     water: displayWater,
     stages: consumerDisplayStages(execution, waterChanged).map(stage => {
+      if (stage.kind === 'finish' && glitchDrawdownCheck(projection)) {
+        return { ...stage, label: 'Lift the dripper by this time, even if water remains.' };
+      }
+      if (projection?.sourceId?.startsWith('glitch-origami-wave-') && stage.kind === 'pour') {
+        const pourPath = GLITCH_WAVE_PATH[stage.id];
+        if (pourPath) return { ...stage, pourPath, label: `${stage.label}. ${pourPath}` };
+      }
       if (!execution?.showPourDuration || stage.kind !== 'pour' || !stage.durationSeconds) return stage;
       return { ...stage, label: `${stage.label.replace(/\.$/, '')}. Aim for a ${stage.durationSeconds}-second pour.` };
     }),

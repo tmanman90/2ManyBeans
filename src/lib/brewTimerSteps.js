@@ -1,4 +1,4 @@
-import { manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
+import { glitchDrawdownCheck, manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
 import { validateManualBrewState } from './ruphus/sourceTimerState.js';
 
 export const PHASE_CONTRACT_VERSION = 1;
@@ -62,8 +62,23 @@ export function pullWindowSeconds(recipe) {
 
 // A pour can end well before the next scheduled step. Keep the stage clock
 // intact so pausing and resuming never shifts the valve or lift cue.
-export function activePourCue(recipe, timerStep, elapsedMs) {
+export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null) {
   const stage = timerStep?.step;
+  if (stage?.pourPath && stage.kind === 'pour') {
+    const remainingMs = stage.durationSeconds * 1000 - elapsedMs;
+    // With a scale, follow the water actually poured. Otherwise the pour
+    // duration gives the cue. Neither changes the scheduled next pour.
+    if (!(scaleReached ?? (remainingMs <= 0))) return { remainingMs };
+    if (stage.id === 'first') return { name: 'Wait', action: 'Let it bloom. Next, pour in steady circles inside the paper.' };
+    if (stage.id === 'second') return { name: 'Wait', action: 'Let it drain. Next, start in small circles and finish with a straight center pour.' };
+    const check = glitchDrawdownCheck(recipe.sourceProjection);
+    return {
+      name: 'Drawdown',
+      action: check
+        ? 'Lift when the stream turns to drips. If the bed is dry, finish now.'
+        : 'Let it drain without swirling. Lift at the cue or sooner if the bed is dry.',
+    };
+  }
   if (!recipe?.sourceProjection?.sourceExecution?.showPourDuration
       || stage?.kind !== 'pour' || !(stage.durationSeconds > 0)) return null;
   const remainingMs = stage.durationSeconds * 1000 - elapsedMs;

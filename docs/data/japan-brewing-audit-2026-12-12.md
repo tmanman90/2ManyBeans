@@ -48,7 +48,10 @@ On a faster dripper, try smaller pulses for more body. Avoid grinding finer just
 Check whether the finish stays sweet as the cup cools.
 
 For a light Glitch coffee on Wave 155, keep the separate Origami adaptation.
-At 12g use 32g, 112g and 192g cumulative, then lift at 2:15–2:25. Skip the spoon stir.
+At 12g use 32g, 112g and 192g cumulative. Skip the spoon stir.
+Start with low circles, use steady circles inside the paper, then move from small circles to a straight center pour.
+A home brew on December 13 drained fully by 1:50. Check at 1:45 and lift as the stream turns to drips.
+If still flowing, lift by 2:15. Finish sooner if dry. These pour and finish cues are app recommendations.
 
 ## A Wave experiment that can be brewed
 

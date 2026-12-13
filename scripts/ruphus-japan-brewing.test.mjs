@@ -251,6 +251,10 @@ test('Glitch gives the same kettle setting in chat and the sheet without changin
     const coffeeRef = Object.keys(followup.context.__ruphusRefs).find(ref => followup.context.__ruphusRefs[ref] === 'bean2');
     const read = await followup.tools.call('read_recipe', { coffeeRef, slot: 'kalita_hot' });
     assert.deepEqual(read.temperatureGuidance, { setting: '90°C', publishedRange: '86–92°C', recommended: true }, JSON.stringify([read.code, read.summary, read.currentReview?.recipe?.sourceId, read.draft?.recipe?.sourceId]));
+    assert.equal(read.brewGuidance.pours.length, 3);
+    assert.match(read.brewGuidance.pours[2], /small circles.*straight down the center/);
+    assert.equal(read.brewGuidance.finish, manualSourceRecipeView(recipe).sourceFinishLabel);
+    assert.equal(read.brewGuidance.finish.includes('1:45'), size === '155');
     const edited = structuredClone(recipe);
     edited.sourceProjection.temperature = { value: 91, unit: 'C' };
     const pinned = manualSourceRecipeView(edited, { roastLevel: 'Dark' });

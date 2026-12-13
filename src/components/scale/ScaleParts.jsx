@@ -125,13 +125,13 @@ export function FlowCard({ gps }) {
 }
 
 // One chip per pour: done (sage, actual grams), current (caramel), upcoming.
-export function PourChips({ targets, current, poured = {} }) {
+export function PourChips({ targets, current, reached = {} }) {
   if (!targets.length) return null;
   return (
     <div style={{ display: 'flex', gap: 6, width: '100%' }}>
       {targets.map((target) => {
         const isCurrent = target === current;
-        const done = !isCurrent && Number.isFinite(poured[target.stepIndex]);
+        const done = !isCurrent && Number.isFinite(reached[target.stepIndex]);
         return (
           <div key={target.stepIndex} style={{
             flex: 1, minWidth: 0, textAlign: 'center', padding: '8px 0 7px', borderRadius: 12,
@@ -142,7 +142,7 @@ export function PourChips({ targets, current, poured = {} }) {
               {done && <Check size={10} strokeWidth={3} />}{target.label}
             </div>
             <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2, fontVariantNumeric: 'tabular-nums', color: isCurrent ? C.accent : done ? C.green : C.textMuted }}>
-              {Math.round(done ? poured[target.stepIndex] : target.targetG)} g
+              {Math.round(target.targetG)} g
             </div>
           </div>
         );

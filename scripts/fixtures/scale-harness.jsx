@@ -6,8 +6,13 @@ import { createRoot } from 'react-dom/client';
 import { BrewTimer } from '../../src/components/BrewTimer.jsx';
 import { AuthContext } from '../../src/contexts/AuthContext.jsx';
 import { generateKalitaRecipe } from '../../src/lib/kalitaAdapter.js';
+import { generateManualSourceTechniqueOption } from '../../src/lib/ruphus/techniqueOptions.js';
 
-const recipe = generateKalitaRecipe({}, { size: '185', dose: 20, grinder: 'fellow-ode-gen2' });
+const recipe = new URLSearchParams(location.search).has('glitch12')
+  ? generateManualSourceTechniqueOption('glitch-origami-wave-155-2026', {}, {
+    device: 'kalita', size: '155', mode: 'hot', dose: 12, grinder: 'fellow-ode-gen2',
+  }).recipe
+  : generateKalitaRecipe({}, { size: '185', dose: 20, grinder: 'fellow-ode-gen2' });
 const earlierCurve = Array.from({ length: 200 }, (_, second) => Math.min(318, second < 12 ? second * 5 : second < 40 ? 60 : second < 58 ? 60 + (second - 40) * 4.6 : second < 90 ? 144 : 144 + (second - 90) * 5));
 const bean = {
   id: 'fixture-kenya',

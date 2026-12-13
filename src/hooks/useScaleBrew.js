@@ -27,7 +27,7 @@ import {
 
 const STARTED_TOAST_MS = 3500;
 
-export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, beginRunning, canHold }) {
+export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, beginRunning, readGlobalMs, canHold }) {
   const targets = useMemo(() => pourTargets(timerSteps), [timerSteps]);
   const pourPlan = useMemo(() => targets.map((target) => ({ atSec: target.startSeconds, toG: target.targetG })), [targets]);
   const scale = useScale(open, { pourPlan });
@@ -39,7 +39,7 @@ export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, be
   const [startedToast, setStartedToast] = useState(false);
   const [flow, setFlow] = useState(0);
   const [reached, setReached] = useState({});
-  const [poured, setPoured] = useState({});
+  const [lastTargetMs, setLastTargetMs] = useState(null);
   const [summary, setSummary] = useState(null);
   const startAtRef = useRef(null);
   const reachedRef = useRef({});
@@ -55,7 +55,6 @@ export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, be
     setStartedToast(false);
     setFlow(0);
     setReached({});
-    setPoured({});
     setSummary(null);
     startAtRef.current = null;
     reachedRef.current = {};
@@ -81,6 +80,7 @@ export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, be
     startAtRef.current = atMs;
     reachedRef.current = {};
     setReached({});
+    setLastTargetMs(null);
     setLive(true);
     setStartedToast(onPour);
     haptic.heavy().catch(() => {});
@@ -112,19 +112,11 @@ export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, be
     reachedRef.current = { ...reachedRef.current, [target.stepIndex]: Date.now() };
     setReached(reachedRef.current);
     haptic.heavy().catch(() => {});
-    playChime(target === targets[targets.length - 1]);
-  }, [stage, phase, scale.grams, scale.samplesRef, target, targets]);
-
-  // When the clock moves on to the next pour, keep what the last one reached.
-  const gramsRef = useRef(null);
-  useEffect(() => { gramsRef.current = scale.grams; }, [scale.grams]);
-  const previousTargetRef = useRef(null);
-  useEffect(() => {
-    const previous = previousTargetRef.current;
-    previousTargetRef.current = stage === 'live' ? target : null;
-    if (stage !== 'live' || !previous || previous === target || !Number.isFinite(gramsRef.current)) return;
-    setPoured((current) => ({ ...current, [previous.stepIndex]: gramsRef.current }));
-  }, [stage, target]);
+    const last = target === targets.at(-1);
+    // Use brew time here so pausing also freezes the time since target.
+    if (last) setLastTargetMs(readGlobalMs());
+    playChime(last);
+  }, [stage, phase, scale.grams, scale.samplesRef, target, targets, readGlobalMs]);
 
   // Built once when the brew finishes; a retry of the save reuses it.
   const finishSummary = useCallback((finishAtMs) => {
@@ -187,7 +179,7 @@ export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, be
     targets,
     target,
     reached,
-    poured,
+    lastTargetMs,
     flow,
     pourIdleMs,
     startedToast,

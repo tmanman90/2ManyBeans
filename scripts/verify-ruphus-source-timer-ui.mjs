@@ -50,8 +50,11 @@ try {
   assert.ok((await kettle.boundingBox()).y < (await published.boundingBox()).y);
   await glitch.getByText('12g', { exact: true }).waitFor();
   await glitch.getByText('192g', { exact: true }).waitFor();
+  await glitch.getByText(/Check drawdown at 1:45/).waitFor({ timeout: 2500 });
+  await glitch.getByText(/straight down the center/).waitFor({ timeout: 2500 });
   await glitch.getByRole('button', { name: 'Increase coffee dose' }).click();
   await glitch.getByText('13g', { exact: true }).waitFor();
+  assert.equal(await glitch.getByText(/Check drawdown at 1:45/).count(), 0);
   assert.ok(await kettle.isVisible() && await published.isVisible());
   await glitch.close();
   const page = await context.newPage();
