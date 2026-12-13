@@ -45,16 +45,15 @@ for (const dose of [12, 15, 15.5, 18, 20, 24, 25, 30]) {
 }
 
 // A coffee from Mameya (it sells other roasters' beans, so the roaster or the
-// "sourced by" field) gets a Mameya recipe by roast: the fast three-pour for a
-// delicate light washed coffee, five pours for other light roasts, six for
-// medium and darker. Everyone else keeps their usual recipe.
+// "sourced by" field) starts with three pours, or six when medium or
+// darker and a V60 is specified. Five pours remain available on request.
 const pick = (bean) => generateV60Recipe(buildExtractionIntent(normalizeRecipeEvidence(bean, null)), { dose: 15 }, normalizeRecipeEvidence(bean, null)).technique;
 const base = { name: 'Test', origin: 'Ethiopia', process: 'Washed', roastLevel: 'Light' };
-assert.equal(pick({ ...base, roaster: 'Tokado', sourcedBy: 'Koffee Mameya', process: 'Natural' }), 'mameya-card-five');
+assert.equal(pick({ ...base, roaster: 'Tokado', sourcedBy: 'Koffee Mameya', process: 'Natural' }), 'mameya-three-pour');
 assert.equal(pick({ ...base, roaster: 'Tokado', sourcedBy: 'KOFFEE MAMEYA', roastLevel: 'Medium' }), 'mameya-card-six');
 assert.equal(pick({ ...base, roaster: 'Bontain', sourcedBy: 'Koffee Mameya Kakeru', roastLevel: 'Dark' }), 'mameya-card-six');
-assert.equal(pick({ ...base, roaster: 'Koffee Mameya', roastLevel: 'Light-Medium', process: 'Honey' }), 'mameya-card-five');
-assert.notEqual(pick({ ...base, roaster: 'Onyx', sourcedBy: '豆屋 Coffee', process: 'Natural' }), 'mameya-card-five', '豆屋 alone is a generic word');
+assert.equal(pick({ ...base, roaster: 'Koffee Mameya', roastLevel: 'Light-Medium', process: 'Honey' }), 'mameya-three-pour');
+assert.notEqual(pick({ ...base, roaster: 'Onyx', sourcedBy: '豆屋 Coffee', process: 'Natural' }), 'mameya-three-pour', '豆屋 alone is a generic word');
 assert.equal(isMameyaCoffee({ roaster: 'Rose', sourcedBy: null }), false);
 assert.equal(isMameyaCoffee({ roaster: 'Rose', sourcedBy: 'Mameya' }), true, 'a bare "Mameya" counts in sourced-by');
 assert.equal(isMameyaCoffee({ roaster: 'Mameya', sourcedBy: null }), false, 'but not as a roaster name on its own');

@@ -29,6 +29,27 @@ Reviewed all four cards and sampled frames and audio from all eight clips. Video
 The Switch clips do not establish the exact water total, temperature, brewer size or complete valve schedule.
 The app's ribbed Switch 03 hybrid remains a 15–30g guide. Prep now agrees with the opening valve state.
 
+## Choosing a Mameya brew
+
+Use the roast split as a preference inspired by the trip. The counter videos do not establish a universal rule.
+For a fresh request with no dripper specified, start with the three-pour V60 for light or unknown roasts.
+For medium and darker roasts, prefer the four-pour Suprima SD1 when the app supports it.
+A selected dripper, a specific card or an active recipe review takes precedence.
+
+| Brewer | Starting point | Finish |
+| --- | --- | --- |
+| Classic V60, light | 12g, 180g at 90°C, three pours | Lift by 1:30 |
+| Classic V60, medium or darker | 12g, 180g at 90°C, six pours | Lift by 2:55 |
+| Wave 155, fuller cup | 12g, 192g at 90°C, six pours | Drain around 3:00–3:30 |
+| Suprima SD1, medium or darker | 10g, 160g at 90°C, four pours | Lift the paper at 4:05 |
+
+The [SD1's slow flow](https://www.thecoffeeshop.jp/magazine/coffeetool/the-coffee-dripper-you-should-buy-now/) gives the finish an immersion-like character.
+On a faster dripper, try smaller pulses for more body. Avoid grinding finer just to hit four minutes.
+Check whether the finish stays sweet as the cup cools.
+
+For a light Glitch coffee on Wave 155, keep the separate Origami adaptation.
+At 12g use 32g, 112g and 192g cumulative, then lift at 2:15–2:25. Skip the spoon stir.
+
 ## A Wave experiment that can be brewed
 
 The [2021 guest card](https://useacc.com/2021/12/12/koffee-mameya-harajuku-report/) gives 14g, 210g, 90°C, 170 seconds and medium grind. It omits brewer, pour count and timestamps.

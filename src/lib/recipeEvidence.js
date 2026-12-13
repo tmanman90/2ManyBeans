@@ -20,6 +20,16 @@ export function normalizeResearchResult(research) {
   return { value: result, failure: null };
 }
 
+// Keep unknown roast distinct from medium. Only the Switch uses medium
+// as a fallback when the bag and research are both silent.
+export function brewRoastBand(value) {
+  const roast = String(value || '').trim().toLowerCase();
+  if (/developed|dark|deep|city|full|french|italian|vienna|深煎|中深|フレンチ|イタリアン/.test(roast)) return 'dark';
+  if (/light|浅/.test(roast)) return 'light';
+  if (/medium|中煎/.test(roast)) return 'medium';
+  return null;
+}
+
 export function normalizeRecipeEvidence(bean = {}, research = null) {
   const source = normalizeSourceInsights(bean.sourceInsights);
   const normalizedResearch = normalizeResearchResult(research);

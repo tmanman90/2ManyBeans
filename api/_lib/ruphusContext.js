@@ -4,7 +4,9 @@ import { appendLedger, boundLedger, buildRotationSnapshot, MAX_LEDGER_BYTES, sho
 import { bindRuphusTurn } from './ruphusTurnBinder.js';
 import { equipmentClarificationAnswer, explicitMethodFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
-import { SLOT_DISPLAY } from '../../src/lib/brewSlots.js';
+import { brewRoastBand } from '../../src/lib/recipeEvidence.js';
+import { requestedMameyaPourCount, requestedShopRecipe } from '../../src/lib/ruphus/conversationContract.js';
+import { SLOT_DISPLAY, slotForDevice } from '../../src/lib/brewSlots.js';
 
 function safeDynamic({ userText, launchContext, conversation, ledger }, maxBytes) {
   // The transcript is durable; only its provider projection is windowed. A
@@ -72,6 +74,21 @@ function priorExplicitMethod(conversation = []) {
 }
 
 const displayMethod = (value) => SLOT_DISPLAY[value] || value || null;
+
+// A named recipe with no equipment specified has a preferred brewer.
+// Leave unrecognized equipment and requests spanning multiple methods open.
+function mameyaDefaultMethod(userText, bean, capabilities) {
+  if (!bean || requestedShopRecipe(userText) !== 'mameya'
+      || /\b(?:iced|cold|wave|origami|switch|aiden|espresso|kalita|v\s*60|sd-?1|suprima|on|using|dripper|brewer|aeropress|chemex|pulsar)\b/i.test(userText)
+      || /\bwith\s+(?!\d|(?:three|four|five|six)\b)/i.test(userText)) return null;
+  const count = requestedMameyaPourCount(userText);
+  const roast = brewRoastBand(bean.roastLevel || bean.beanResearch?.roastLevel);
+  const slow = count ? count === 4 : roast === 'medium' || roast === 'dark';
+  const canOpenSd1 = Array.isArray(capabilities) && capabilities.includes('sd1_hot');
+  if (count === 4 && !canOpenSd1) return null;
+  const slot = slow && canOpenSd1 ? slotForDevice('sd1') : slotForDevice('v60');
+  return { status: 'locked', slot, displayName: displayMethod(slot), source: 'shop-default' };
+}
 const EDITABLE_REVIEW_STATUSES = new Set(['proposed', 'ready', 'prepared']);
 function reviewIdentity(recipe, slot) {
   const mode = recipe?.mode || (slot?.endsWith('_iced') ? 'iced' : 'hot');
@@ -161,7 +178,7 @@ function installServerField(target, key, value) {
   Object.defineProperty(target, key, { value, enumerable: false, writable: true, configurable: true });
 }
 
-export async function buildRuphusContext({ uid, contextRef = {}, userText = '', conversation = [], ledger = null, readers = {}, evidenceByteCap, sessionState = null, priorTechniqueProposals = [] } = {}) {
+export async function buildRuphusContext({ uid, contextRef = {}, userText = '', conversation = [], ledger = null, readers = {}, evidenceByteCap, sessionState = null, priorTechniqueProposals = [], commandCapabilities = [] } = {}) {
   if (!uid || typeof uid !== 'string') throw Object.assign(new Error('owner is required'), { code: 'owner_required' });
   if (contextRef?.uid || contextRef?.ownerId) throw Object.assign(new Error('owner identity is server-bound'), { code: 'forged_owner' });
   const launchValidation = validateLaunchContext(contextRef);
@@ -222,6 +239,9 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   if (methodBinding?.slot?.startsWith('kalita')) {
     const explicitKalitaSize = String(userText || '').match(/\b(?:kalita|wave)\s*(155|185)\b/i)?.[1];
     if (explicitKalitaSize && !equipmentAnswer) methodBinding = { ...methodBinding, displayName: `${methodBinding.slot.endsWith('_iced') ? 'iced' : 'hot'} Kalita ${explicitKalitaSize}` };
+  }
+  if (!methodBinding && turnBinding.status === 'locked' && !carriedReview) {
+    methodBinding = mameyaDefaultMethod(userText, coffees.find(item => item.id === snapshot.refs?.[boundCoffeeRef]), commandCapabilities);
   }
   const currentReviewArtifact = currentReviewContext({ proposals: priorTechniqueProposals, coffeeId: boundCoffeeRef ? snapshot.refs?.[boundCoffeeRef] : null, methodBinding });
   const currentReview = publicCurrentReview(currentReviewArtifact);

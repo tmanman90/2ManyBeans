@@ -1,9 +1,10 @@
 // Deterministic Hario V60 Switch 03 (hybrid) recipe adapter. Sibling to
 // v60Adapter.js — device stays 'v60', variant is 'switch'. Owns valve-schedule
-// physics (percolation -> close+steep -> open+drain), dual temperature, and
+// physics (percolation -> close+steep -> open+drain), one kettle temperature, and
 // steep-aware grind. Mirrors kalitaAdapter.js's shape (reason codes,
 // configurationKey convention, recipe object contract, fail-closed
 // validation) per the plan's Key Technical Decisions.
+import { brewRoastBand } from './recipeEvidence.js';
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
 import {
   V60_SWITCH_SIZE, V60_SWITCH_CONFIGURATION_KEY, V60_SWITCH_DOSE_BOUNDS, V60_SWITCH_WATER_CAP_GRAMS, SWITCH_MAX_HYBRID_WATER, SWITCH_MAX_CLOSED_POUR,
@@ -48,6 +49,16 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 const round = (value) => Math.round(value);
 const displayRatio = (value) => Math.round(value * 100) / 100;
+
+export function switchBeanConfiguration(configuration, evidence) {
+  if (!evidence) return configuration;
+  const fact = field => evidence.facts?.find(item => item.field === field)?.value;
+  return {
+    ...configuration,
+    roast: configuration.roast || brewRoastBand(fact('roastLevel') || evidence.research?.roastLevel),
+    process: configuration.process || fact('process') || '',
+  };
+}
 
 export function normalizeV60SwitchConfiguration(config = {}) {
   const requestedDose = config.dose;

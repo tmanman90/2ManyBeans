@@ -86,8 +86,13 @@ export function equipmentClarificationAnswer(userText, conversation = []) {
   return null;
 }
 
+function methodText(value) {
+  const text = String(value || '');
+  return /\b(?:mameya|suprima)\b/i.test(text) ? text.replace(/\bs-?1\b/gi, 'SD1') : text;
+}
+
 export function explicitMethodFromText(value) {
-  const source = String(value || '');
+  const source = methodText(value);
   const positive = [];
   for (const match of source.matchAll(METHOD_MENTION)) {
     const prefix = source.slice(Math.max(0, match.index - 64), match.index);
@@ -101,7 +106,7 @@ export function explicitMethodFromText(value) {
 }
 
 export function mentionedMethodSlots(value, { ignoreExplicitlyRejected = false } = {}) {
-  const source = String(value || '');
+  const source = methodText(value);
   const mentions = [...source.matchAll(METHOD_MENTION)].filter((match) => !ignoreExplicitlyRejected
     || !/\b(?:not|rather\s+than|instead\s+of)(?:\s+(?:the|an?|your))?\s*$/i.test(source.slice(0, match.index)));
   const slots = mentions.map((match) => slot(`${match[1] ? `${match[1]} ` : ''}${match[2]}`)).filter(Boolean);

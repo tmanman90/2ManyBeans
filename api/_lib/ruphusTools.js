@@ -9,9 +9,9 @@ import { canonicalRecipeSnapshot, validateExecutableRecipe } from '../../src/lib
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
 import { resolveCoffeeReference } from '../../src/lib/ruphus/referenceResolver.js';
 import { equipmentClarificationAnswer, explicitMethodFromText, explicitMethodVariantFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
-import { generateV60Recipe, generateV60RecipeForTechnique, V60_ADAPTATION_RULE_ID, V60_REVIEWED_RATIO_BOUNDS, V60_REVIEWED_TEMPERATURE_BOUNDS } from '../../src/lib/v60Adapter.js';
+import { generateV60Recipe, generateV60RecipeForTechnique, mameyaTechniqueFor, V60_ADAPTATION_RULE_ID, V60_REVIEWED_RATIO_BOUNDS, V60_REVIEWED_TEMPERATURE_BOUNDS } from '../../src/lib/v60Adapter.js';
 import { V60_TECHNIQUES } from '../../src/data/v60SourceRegistry.js';
-import { generateV60SwitchRecipe, resizeSwitchHybrid } from '../../src/lib/v60SwitchAdapter.js';
+import { generateV60SwitchRecipe, resizeSwitchHybrid, switchBeanConfiguration } from '../../src/lib/v60SwitchAdapter.js';
 import { generateV60IcedRecipe } from '../../src/lib/v60IcedAdapter.js';
 import { generateKalitaRecipe } from '../../src/lib/kalitaAdapter.js';
 import { generateKalitaIcedRecipe } from '../../src/lib/kalitaIcedAdapter.js';
@@ -31,7 +31,7 @@ import { appendLedger, coffeePlacement, ledgerEntryFromEvidence, MAX_LEDGER_BYTE
 import { answeredSensoryClarifier } from './ruphusSensoryAnswer.js';
 import { isAlternativeRequest, sameRecipeReview } from '../../src/lib/ruphus/proposalContinuity.js';
 import { recipeCardMetadata } from '../../src/lib/ruphus/recipeCardMetadata.js';
-import { isTechniqueExplorationRequest, shopForTurn } from '../../src/lib/ruphus/conversationContract.js';
+import { isTechniqueExplorationRequest, requestedMameyaPourCount, shopForTurn } from '../../src/lib/ruphus/conversationContract.js';
 import { ODE_GEN2_STEPS, isOdeStep, grinderSettingToMicrons, descriptorForMicrons } from '../../src/lib/brewMethods.js';
 import { RUPHUS_OPENAI_MODEL } from './ruphusProviders/openai.js';
 import { V60_ICED_RULES } from '../../src/data/v60IcedSourceRegistry.js';
@@ -547,7 +547,7 @@ function generatedFirstRecipe(context, slotKey, change, servingDose, extraction 
     // recipe) picks the method, so a Glitch, Leaves or Koffee Mameya coffee
     // gets that shop's recipe here too.
     const evidence = extraction?.evidence || null;
-    recipe = switchRequested ? generateV60SwitchRecipe(intent, configuration)
+    recipe = switchRequested ? generateV60SwitchRecipe({ ...extraction?.intent, ...intent }, switchBeanConfiguration(configuration, evidence))
       : generateV60Recipe(evidence ? { ...extraction.intent, ...intent } : intent, configuration, evidence);
   } else {
     throw Object.assign(new Error(`No first recipe is available for ${displaySlot(slotKey)}.`), { code: 'unsupported_first_recipe_slot' });
@@ -1171,7 +1171,8 @@ function techniqueDraftRecipe(context, saved, slotKey, coffeeId) {
   if (slotKey !== 'v60_hot') return { message: offersSd1(context) ? 'Technique options are available for a hot V60, Kalita Wave, ribbed Switch or Suprima SD1.' : 'Technique options are available for a hot V60, Kalita Wave or ribbed Switch.' };
   // This is methodResolver's fixed protocol label, not localized UI copy.
   // Context and source-discovery regressions pin the explicit classic binding.
-  const explicitClassic = context.methodBinding?.source === 'M1'
+  const explicitClassic = context.methodBinding?.source === 'shop-default'
+    || context.methodBinding?.source === 'M1'
     && context.methodBinding.slot === slotKey && context.methodBinding.displayName === 'hot V60'
     && explicitMethodFromText(text) === slotKey;
   const requestedVariant = sizeAnswer ? 'switch' : explicitMethodVariantFromText(text) || (explicitClassic ? 'classic' : null);
@@ -1937,7 +1938,8 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       }
     }
     const slotKey = args.slot || args.slotKey;
-    const shop = slotKey === 'sd1_hot' && requestedShop === 'mameya' ? null : requestedShop;
+    const shop = slotKey === 'sd1_hot' && requestedShop === 'mameya'
+      && context.methodBinding?.source !== 'shop-default' ? null : requestedShop;
     const shopOptions = options => shop ? options.filter(option => option.sourceId.startsWith(shop + '-')) : options;
     if (requestedShop && ['read_technique_options', 'propose_recipe_change'].includes(name)) {
       const bound = context.turnBinding;
@@ -2094,7 +2096,14 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       }
       const key = techniqueKey(args.coffeeRef, slotKey);
       const prior = context.__ruphusTechniqueSelections?.get(key);
-      const options = shopOptions(listV60TechniqueOptions(shop ? {} : { ...techniqueIdentity(recipe), excludeIds: prior?.selectedIds || [] })).map((option) => ({ ...option, adaptation: safeTechniqueAdaptation(option.adaptation) }));
+      let options = shopOptions(listV60TechniqueOptions(shop ? {} : { ...techniqueIdentity(recipe), excludeIds: prior?.selectedIds || [] })).map((option) => ({ ...option, adaptation: safeTechniqueAdaptation(option.adaptation) }));
+      if (shop === 'mameya' && args.intent === 'recipe_preview') {
+        const count = requestedMameyaPourCount(context.userText);
+        const preferred = count
+          ? { 3: 'mameya-three-pour', 5: 'mameya-card-five', 6: 'mameya-card-six' }[count]
+          : mameyaTechniqueFor((await trustedExtraction(coffeeId, args.coffeeRef)).intent).id;
+        options = options.filter(option => option.id === preferred);
+      }
       if (!(context.__ruphusTechniqueSelections instanceof Map)) Object.defineProperty(context, '__ruphusTechniqueSelections', { value: new Map(), enumerable: false, writable: true, configurable: true });
       context.__ruphusTechniqueSelections.set(key, {
         current: techniqueIdentity(recipe),

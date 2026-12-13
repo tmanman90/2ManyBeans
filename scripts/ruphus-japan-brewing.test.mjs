@@ -9,6 +9,9 @@ import { buildDynamicEvidenceBlock } from '../api/_lib/ruphusPrompt.js';
 import { retainActionReceipt } from '../src/lib/ruphus/session.js';
 import { createOpenAIProvider, ruphusOutputLimit } from '../api/_lib/ruphusProviders/openai.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
+import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
+import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
+import { generateV60HotWithFallback } from '../src/lib/v60Generation.js';
 import { generateV60SwitchRecipe } from '../src/lib/v60SwitchAdapter.js';
 import { activePourCue, buildTimerSteps, sourceTimerMode, sourceTimerTotalSeconds, pullWindowSeconds } from '../src/lib/brewTimerSteps.js';
 import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
@@ -25,10 +28,10 @@ const uid = 'test';
 const turnId = 'new-turn';
 const grinder = 'fellow-ode-gen2';
 
-async function scenario({ size, userText = request, conversation, ledger, dose = null, prior = [] } = {}) {
+async function scenario({ size, userText = request, conversation, ledger, dose = null, prior = [], roastLevel = 'Dark', capabilities = addRuphusAgentCapabilities().commandCapabilities } = {}) {
   const v60 = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20, grinder });
   const kalita = size && generateKalitaRecipe({}, { size, dose: 20, grinder });
-  const bean = { id: 'bean2', name: 'Kenya', status: 'ACTIVE', jarSlot: 2, roastLevel: 'Dark', handBrewRecipes: { v60, ...(kalita ? { kalita } : {}) } };
+  const bean = { id: 'bean2', name: 'Kenya', status: 'ACTIVE', jarSlot: 2, roastLevel, handBrewRecipes: { v60, ...(kalita ? { kalita } : {}) } };
   const repository = createMemoryRuphusRepository();
   // In production both services read the same revision. Seed it once so
   // the two in-memory services don't independently assign different IDs.
@@ -43,12 +46,12 @@ async function scenario({ size, userText = request, conversation, ledger, dose =
     readRecipe: async ({ slotKey }) => (slotKey === 'v60_hot' ? v60 : kalita) || { code: 'recipe_missing' },
   };
   const context = await buildRuphusContext({ uid, userText, contextRef: { surface: 'direct' }, readers, evidenceByteCap: 16000,
-    priorTechniqueProposals: prior,
+    priorTechniqueProposals: prior, commandCapabilities: capabilities,
     conversation: conversation || [{ role: 'assistant', content: 'On the V60, pour to 320g at 1:20, finishing around 3:00 to 3:30.' }],
     ledger: ledger || { entries: [{ kind: 'method_focus', status: 'available', namedCoffees: ['Kenya'], methodFocus: { displayName: 'hot V60' } }] },
   });
   context.sessionId = turnId;
-  const { commandCapabilities } = addRuphusAgentCapabilities();
+  const commandCapabilities = capabilities;
   Object.defineProperty(context, '__ruphusSourceFormatCapability', { value: commandCapabilities.includes('technique_experiment_v1') });
   Object.defineProperty(context, '__ruphusClientCapabilities', { value: commandCapabilities });
   Object.defineProperty(context, '__ruphusPriorProposals', { value: prior, configurable: true });
@@ -68,13 +71,58 @@ async function scenario({ size, userText = request, conversation, ledger, dose =
     const [option] = matches;
     return { output: [{ type: 'function_call', call_id: 'pick', name: 'propose_recipe_change', arguments: JSON.stringify({
       coffeeRef: read.coffeeRef, slot: read.slot, intent: 'recipe_preview', change: null, servingDoseGrams: dose,
-      experiment: { kind: 'manual_source_technique', techniqueId: option.id, familyId: option.familyId, sourceId: option.sourceId },
+      experiment: { kind: read.sourceOptions ? 'manual_source_technique' : 'v60_technique', techniqueId: option.id, familyId: option.familyId, sourceId: option.sourceId },
     }) }] };
   } } };
   const provider = createOpenAIProvider({ client, maxOutputTokens: 2000 });
   const run = () => runRuphusTurn({ turnId, context, userText, tools, provider, emit: frame => frames.push(frame) });
   return { run, context, frames, repository, bean, tools, store };
 }
+
+test('a fresh Mameya request uses the roast, keeping a specific dripper or older card when named', async () => {
+  for (const [roastLevel, method, expected, legacy] of [
+    ['Light', '', 'mameya-three-pour'],
+    ['Light-Medium', '', 'mameya-three-pour'],
+    ['Medium', '', 'mameya-sd1-kakeru-10'],
+    ['Dark', '', 'mameya-sd1-kakeru-10'],
+    ['Medium', ' on V60', 'mameya-card-six'],
+    ['Medium', '', 'mameya-card-six', true],
+    ['Light', ' on V60 with five pours', 'mameya-card-five'],
+  ]) {
+    const userText = 'Try the Mameya recipe for jar 2' + method;
+    const { context, run, frames } = await scenario({ userText, roastLevel, conversation: [], ledger: { entries: [] },
+      ...(legacy ? { capabilities: ['technique_experiment_v1'] } : {}) });
+    const sd1 = expected.includes('sd1');
+    assert.equal(context.methodBinding?.slot, sd1 ? 'sd1_hot' : 'v60_hot', userText + roastLevel);
+    const result = await run();
+    assert.ok(result.ok, JSON.stringify(frames.map(f => [f.type, f.code, f.result?.code, f.result?.message])));
+    const card = result.artifacts[0];
+    assert.equal(sd1 ? card.after.sourceProjection.sourceId : card.after.technique, expected);
+    if (sd1) assert.equal(buildTimerSteps(card.after).at(-1).startSeconds, 245);
+  }
+});
+
+test('Mameya defaults respect the named dripper, app support and carried method', async () => {
+  const fresh = { conversation: [], ledger: { entries: [] }, roastLevel: 'Light' };
+  const userText = 'Try the Mameya recipe for jar 2';
+  assert.equal((await scenario({ ...fresh, userText: userText + ' on the S1' })).context.methodBinding.slot, 'sd1_hot');
+  assert.equal((await scenario({ ...fresh, userText: userText + ' on my Chemex' })).context.methodBinding, undefined);
+  assert.equal((await scenario({ ...fresh, userText: userText + ' with four pours', capabilities: [] })).context.methodBinding, undefined);
+  assert.equal((await scenario({ userText })).context.methodBinding.slot, 'v60_hot');
+});
+
+test('ordinary Switch recipes use the stored roast and process, with research as fallback', () => {
+  for (const [bean, temp] of [
+    [{ roastLevel: 'Light' }, 94], [{ roastLevel: 'Medium' }, 92], [{ roastLevel: 'Dark' }, 88],
+    [{ roastLevel: 'Light', process: 'Anaerobic' }, 91], [{ beanResearch: { roastLevel: 'Light' } }, 94], [{}, 92],
+  ]) {
+    const evidence = normalizeRecipeEvidence(bean, bean.beanResearch);
+    const { recipe, usedFallback } = generateV60HotWithFallback({ intent: buildExtractionIntent(evidence), evidence, configuration: { dose: 20, grinder, variant: 'switch' } });
+    assert.equal(usedFallback, false);
+    assert.equal(recipe.waterTemp.celsius, temp);
+    assert.equal(recipe.waterTemp2, undefined);
+  }
+});
 
 test('jar 2 after V60 returns only the requested Wave adaptation and can resize it', async () => {
   for (const size of ['155', '185']) {
@@ -165,7 +213,7 @@ test('a follow-up dose edit keeps the unsaved Wave method and edits its timer', 
 });
 
 test('classic V60 and Switch use distinct options even with a classic recipe saved', async () => {
-  for (const [shop, brewer, count] of [['Glitch', 'V60', 2], ['Leaves', 'V60', 1], ['Mameya', 'V60', 3], ['Mameya', 'V60 Switch 03', 0]]) {
+  for (const [shop, brewer, count] of [['Glitch', 'V60', 2], ['Leaves', 'V60', 1], ['Mameya', 'V60', 1], ['Mameya', 'V60 Switch 03', 0]]) {
     const { tools, context } = await scenario({ userText: `Use the ${shop} recipe for jar 2 on ${brewer}` });
     const read = await tools.call('read_technique_options', { coffeeRef: context.turnBinding.coffeeRef, slot: 'v60_hot', intent: 'recipe_preview' });
     assert.equal(read.options.length, count, `${shop} ${brewer} ${read.message}`);

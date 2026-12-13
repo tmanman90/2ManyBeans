@@ -29,6 +29,11 @@ export function requestedShopRecipe(value = '') {
   return /\b(?:mameya|glitch|leaves)(?:'s)?(?:[- ]style)?(?: (?:coffee|v60|kalita|wave|origami|(?:three|five|six|[356])[- ]pour)){0,3} (?:recipe|method|technique|card|guide)\b/.test(text) ? shops[0] : null;
 }
 
+export function requestedMameyaPourCount(text) {
+  const value = String(text).match(/\b(three|four|five|six|[3456])[- ]pours?\b/i)?.[1]?.toLowerCase();
+  return value ? ({ three: 3, four: 4, five: 5, six: 6 }[value] || Number(value)) : null;
+}
+
 export function shopForTurn({ userText, equipmentAnswer, conversation = [] }) {
   if (!equipmentAnswer) return requestedShopRecipe(userText);
   // Only the immediately preceding size question can continue a shop request.

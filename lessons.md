@@ -4,6 +4,8 @@ Lessons learned during development. Review at the start of each session.
 
 Format: `- **[Topic]**: [What went wrong] → [What to do instead]`
 
+- **[Switch roast defaults, 2026-12-12]** The adapter passed tests with explicit roast settings. The Brew button and Ruphus omitted them and always got medium. Test both paths from a bean record, including research-only roast and anaerobic processing.
+
 - **[Ruphus output budget, 2026-12-12]** Reasoning and the visible answer share the output cap. A 900-token limit cut off a Switch diagnosis inside a successful HTTP stream. Verify the configured limit and provider completion status with a real follow-up.
 
 - **[Recipe preview drafts, 2026-12-12]** Opening a recipe wrote a draft and intercepted “Save that”. Write the draft on an edit or when preparing a command. Replay View, Close, Save and Undo together.

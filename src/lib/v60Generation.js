@@ -1,6 +1,6 @@
 import { generateV60Recipe, generateV60Fallback } from './v60Adapter.js';
 import { generateV60IcedRecipe, generateV60IcedFallback } from './v60IcedAdapter.js';
-import { generateV60SwitchRecipe, generateV60SwitchFallback } from './v60SwitchAdapter.js';
+import { generateV60SwitchRecipe, generateV60SwitchFallback, switchBeanConfiguration } from './v60SwitchAdapter.js';
 
 // Deterministic cutover boundary. Callers may inject generators in tests, but
 // production never falls through to the legacy GPT generator after both paths
@@ -21,7 +21,7 @@ export function generateV60HotWithFallback({
   const candidate = candidateGenerator || (isSwitch ? generateV60SwitchRecipe : generateV60Recipe);
   const fallback = fallbackGenerator || (isSwitch ? generateV60SwitchFallback : generateV60Fallback);
   try {
-    const recipe = isSwitch ? candidate(intent, configuration) : candidate(intent, configuration, evidence);
+    const recipe = isSwitch ? candidate(intent, switchBeanConfiguration(configuration, evidence)) : candidate(intent, configuration, evidence);
     return { recipe, error: null, usedFallback: false };
   } catch (candidateError) {
     try {

@@ -576,8 +576,8 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
   try {
     throwIfCancelled();
     const shop = shopForTurn(context);
-    const shopSlot = shop && ['M1', 'M1-correction'].includes(context.methodBinding?.source)
-      && TECHNIQUE_SLOT_KEYS.includes(context.methodBinding.slot) && context.methodBinding.slot !== 'sd1_hot'
+    const shopSlot = shop && ['M1', 'M1-correction', 'shop-default'].includes(context.methodBinding?.source)
+      && TECHNIQUE_SLOT_KEYS.includes(context.methodBinding.slot) && (context.methodBinding.slot !== 'sd1_hot' || context.methodBinding.source === 'shop-default')
       && tools.names?.includes('read_technique_options') ? context.methodBinding.slot : null;
     if ((context?.equipmentAnswer?.slot || shopSlot) && context?.turnBinding?.status === 'locked') {
       const request = { callId: shopSlot ? 'named-shop-options' : 'answered-equipment-options', name: 'read_technique_options', args: {

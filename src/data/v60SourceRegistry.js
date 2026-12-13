@@ -218,12 +218,11 @@ export const V60_TECHNIQUES = Object.freeze({
   twoStage: { id: 'rao-two-stage', sourceIds: ['rao-two-stage-v1'], label: 'high-energy two-stage brewing' },
   gentle: { id: 'gentle-main-pour', sourceIds: ['heart-continuous-v1'], label: 'gentle continuous main pour' },
   controlled: { id: 'kurasu-controlled-pulses', sourceIds: ['kurasu-controlled-pulses-v1'], label: 'controlled low-radius pulses' },
-  // Picked automatically for light washed Alo-like beans (isMameyaV60Family in
-  // src/lib/v60Adapter.js) and on request for any bean.
+  // Default for light or unclassified Mameya coffees and delicate washed
+  // lights from other shops. Available on request for any bean.
   mameya: { id: 'mameya-three-pour', sourceIds: ['mameya-three-pour-observed-v1'], label: 'three gentle spiral pours 35 seconds apart with an early pull', shop: 'mameya' },
-  // Mameya's per-bean card method: 5 equal pours for light roasts, 6 for
-  // medium and dark. Picked automatically for coffees from Mameya (roaster or
-  // "sourced by"), by roast; on request for any bean.
+  // Earlier cards remain available. Use six pours for medium and darker
+  // Mameya coffees when the chosen brewer is the classic V60.
   mameyaFive: { id: 'mameya-card-five', sourceIds: ['mameya-card-five-v1'], label: 'five equal pours with a 30-second bloom', shop: 'mameya' },
   mameyaSix: { id: 'mameya-card-six', sourceIds: ['mameya-card-six-v1'], label: 'six equal pours for a fuller cup', shop: 'mameya' },
   // Leaves packs this card with every coffee, so its own beans get it

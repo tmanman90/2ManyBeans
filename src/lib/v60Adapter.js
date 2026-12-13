@@ -1,4 +1,5 @@
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
+import { brewRoastBand } from './recipeEvidence.js';
 import { buildTimerSteps } from './brewTimerSteps.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
@@ -102,10 +103,9 @@ export function roasterCardTechnique(roaster) {
 }
 
 // Koffee Mameya sells other roasters' coffees, so its beans are recognised by
-// the roaster or the "sourced by" field. Mameya picks the recipe per bean:
-// the fast three-pour for delicate light washed coffees (Tal's 2026 V60
-// brew), five equal pours for other light roasts, six for medium and dark
-// (their per-bean cards, 2020-2024).
+// the roaster or the "sourced by" field. Prefer the recent three-pour
+// cards. When the user specifically chose V60 for a fuller roast, keep
+// the six-pour card on that brewer. The SD1 has a separate recipe.
 // Not 豆屋 ("bean shop"), a generic word. A bare "Mameya" counts only in
 // "sourced by", where it can only be the shop.
 const MAMEYA_PATTERN = /(?:koffee|coffee)[\s-]*mameya|mameya[\s-]*kakeru|コーヒー\s*マメヤ|マメヤ\s*カケル/i;
@@ -116,15 +116,10 @@ export function isMameyaCoffee(evidence = null) {
 }
 
 export function mameyaTechniqueFor(intent = {}) {
-  if (isMameyaV60Family(intent)) return { ...V60_TECHNIQUES.mameya, reasonCode: 'MAMEYA_OWN_COFFEE_THREE_POUR' };
-  const roast = String((intentValue(intent, 'softPriors', {}) || {}).roast || '').toLowerCase();
-  // Light and light-medium are "light" on Mameya's cards (5 pours); medium,
-  // dark and developed roasts get 6.
-  const fuller = /developed|dark|deep|city|full|french|italian|vienna|深煎|中深|フレンチ|イタリアン/.test(roast)
-    || (/medium|中煎/.test(roast) && !/light|浅/.test(roast));
-  return fuller
+  const roast = brewRoastBand(intentValue(intent, 'softPriors', {})?.roast);
+  return roast === 'medium' || roast === 'dark'
     ? { ...V60_TECHNIQUES.mameyaSix, reasonCode: 'MAMEYA_OWN_COFFEE_SIX_POUR' }
-    : { ...V60_TECHNIQUES.mameyaFive, reasonCode: 'MAMEYA_OWN_COFFEE_FIVE_POUR' };
+    : { ...V60_TECHNIQUES.mameya, reasonCode: 'MAMEYA_OWN_COFFEE_THREE_POUR' };
 }
 
 // A rules or registry bump rebuilds every saved V60 recipe, which throws away
@@ -436,9 +431,8 @@ function reasonForTechnique(technique, config, guide) {
     case 'ROASTER_OWN_CARD': return technique.id === 'glitch-v60-guide'
       ? 'Glitch’s V60 guide starts with five spoon strokes to wet the bed. Pour twice more, then lift before it drains.'
       : 'This coffee is from Leaves. Use their V60 guide with a quick second spiral and a steady center finish.';
-    case 'MAMEYA_OWN_COFFEE_THREE_POUR': return 'This coffee is from Koffee Mameya. For a delicate light washed coffee like this they brew three gentle pours 35 seconds apart on the V60 and lift the dripper early, for a clean, light cup.';
-    case 'MAMEYA_OWN_COFFEE_FIVE_POUR':
-    case 'MAMEYA_CARD_LIGHT_PROFILE': return `${technique.reasonCode === 'MAMEYA_OWN_COFFEE_FIVE_POUR' ? 'This coffee is from Koffee Mameya. ' : ''}For light roasts, try five pours based on Mameya’s bean cards. The app sets the spacing. Lift by ${timeLabel(guide)}.`;
+    case 'MAMEYA_OWN_COFFEE_THREE_POUR': return 'This coffee is from Koffee Mameya. Start with three gentle V60 pours 35 seconds apart and lift early for a clean, light cup.';
+    case 'MAMEYA_CARD_LIGHT_PROFILE': return `Try five pours based on Mameya’s earlier bean cards. The app sets the spacing. Lift by ${timeLabel(guide)}.`;
     case 'MAMEYA_OWN_COFFEE_SIX_POUR':
     case 'MAMEYA_CARD_DARK_PROFILE': return `${technique.reasonCode === 'MAMEYA_OWN_COFFEE_SIX_POUR' ? 'This coffee is from Koffee Mameya. ' : ''}For medium and darker roasts, try six pours for a fuller cup. The app sets the spacing for Mameya’s method. Lift by ${timeLabel(guide)}.`;
     case 'LEAVES_V60_CARD_PROFILE': return `Leaves’ V60 guide uses three quick pours. Finish in the center without stirring, then lift by ${timeLabel(guide)} for clarity.`;
