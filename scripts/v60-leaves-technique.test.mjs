@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { generateV60Recipe, generateV60RecipeForTechnique, validateV60Candidate } from '../src/lib/v60Adapter.js';
+import { generateV60Recipe, generateV60RecipeForTechnique, validateV60Candidate, v60RecipeCarriesOver } from '../src/lib/v60Adapter.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
-import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
+import { flowBand, flowLabel, holdForPour, pourTargets } from '../src/lib/scale/scaleSession.js';
+import { activePourCue, buildTimerSteps, pullWindowSeconds } from '../src/lib/brewTimerSteps.js';
 import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 
 // Leaves Coffee Roasters' own V60 card (packed with every bag): 13g to 200g,
@@ -39,7 +40,7 @@ assert.equal(exact.sourceLineage.parameterSources.temperature, 'leaves-v60-card-
 assert.equal(exact.sourceLineage.parameterSources.cadence, 'leaves-v60-card-v1');
 assert.match(exact.sourceLineage.adaptation, /^Published method: Leaves Coffee Roasters.*Written for the Hario V60 01; the app runs it on the V60 02\.$/);
 
-// Bigger doses: grams scale with the water, pours keep the card's flow rates,
+// Larger brews keep the proportions and ease the middle and center pours.
 // a pour starts later only when the one before it needs the time, and the
 // deeper bed gets 2 s per extra gram before the pull (20g comes off at 2:15).
 const pullBy = { 12: 120, 15: 125, 18: 130, 20: 135, 24: 140, 30: 155 };
@@ -61,6 +62,45 @@ for (const dose of [12, 15, 18, 20, 24, 30]) {
   assert.deepEqual(recipe.guideRangeSeconds, [recipe.guideTargetSeconds - 30, recipe.guideTargetSeconds]);
   assert.equal(recipe.waterTemp.celsius, 92);
 }
+
+const twenty = generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 20 });
+assert.deepEqual(twenty.steps.map(step => step.timeSeconds), [0, 30, 50, 130]);
+assert.deepEqual(twenty.steps.map(step => step.waterTotal), [46, 200, 308, 308]);
+assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.pourSeconds), [6, 15, 14]);
+assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.gramsPerSecond), [7.5, 10, 8]);
+assert.deepEqual(pullWindowSeconds(twenty), [130, 135]);
+for (const recipe of [twenty, exact]) {
+  const timerSteps = buildTimerSteps(recipe);
+  let previous = 0;
+  for (const { step } of timerSteps.slice(0, 3)) {
+    const band = flowBand(step.gramsPerSecond);
+    assert.equal(flowLabel(step.gramsPerSecond, band), 'Steady');
+    assert.equal(flowLabel((step.waterTotal - previous) / step.pourSeconds, band), 'Steady');
+    assert.equal(flowLabel(band.high + 1, band), 'Fast');
+    assert.ok(step.action.includes(`about ${step.gramsPerSecond}g per second`));
+    previous = step.waterTotal;
+  }
+}
+const timerSteps = buildTimerSteps(twenty);
+const middle = { timerSteps, stepIndex: 1, target: pourTargets(timerSteps)[1], connected: true };
+assert.equal(holdForPour({ ...middle, grams: 126 }), true);
+assert.equal(holdForPour({ ...middle, grams: 200, reachedAtMs: { 1: 51000 } }), false);
+assert.equal(holdForPour({ ...middle, grams: 126, connected: false }), false);
+assert.equal(activePourCue(twenty, timerSteps[1], 18000, false).name, undefined);
+assert.equal(activePourCue(twenty, timerSteps[1], 12000, true).name, 'Wait');
+assert.equal(activePourCue(twenty, timerSteps[2], 14000).name, 'Drawdown');
+assert.equal(activePourCue(twenty, timerSteps[2], 63000, true).name, 'Drawdown');
+const legacy = structuredClone(twenty);
+legacy.rulesVersion = 'v60-hot-rules-v11-lift-drain';
+for (const step of legacy.steps) {
+  delete step.pourSeconds;
+  delete step.gramsPerSecond;
+  delete step.waitForPour;
+}
+assert.equal(v60RecipeCarriesOver(legacy), false);
+assert.equal(v60RecipeCarriesOver({ ...legacy, technique: 'mameya-three-pour' }), true);
+assert.deepEqual(buildTimerSteps(legacy).slice(0, 3).map(({ step }) => step.gramsPerSecond), [7.5, 15, 10]);
+assert.equal(legacy.steps[1].gramsPerSecond, undefined);
 
 // No bean intent picks it; only Leaves' own beans (their card) and requests.
 const intents = [{}, { finesRisk: 'high' }, { finesRisk: 'low', energyTendency: 'higher' }, { energyTendency: 'lower' },

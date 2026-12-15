@@ -56,10 +56,16 @@ export function flowRate(samples, nowMs = samples[samples.length - 1]?.atMs) {
   return Math.min(20, Math.max(0, gps));
 }
 
-export function flowLabel(gps) {
+// Allow some hand-pour variation around a recipe's requested stream.
+export function flowBand(target) {
+  if (!Number.isFinite(target) || target <= 0) return FLOW_BAND;
+  return { low: round1(target * 0.8), high: round1(target * 1.2) };
+}
+
+export function flowLabel(gps, band = FLOW_BAND) {
   if (gps < FLOW_BAND.idle) return 'Idle';
-  if (gps < FLOW_BAND.low) return 'Slow';
-  if (gps > FLOW_BAND.high) return 'Fast';
+  if (gps < band.low) return 'Slow';
+  if (gps > band.high) return 'Fast';
   return 'Steady';
 }
 
@@ -93,9 +99,9 @@ export function activePour(targets, stepIndex) {
   return active || targets[0] || null;
 }
 
-// A step marked waitForPour (the V60 Switch steep) starts only once the pour
-// before it is done, so a slow pour never eats the steep: the timer holds that
-// pour past its planned end while the scale is connected. The pour is done
+// A step marked waitForPour (Switch steep or Leaves center pour) starts
+// once the previous pour ends. While connected, the scale can hold the
+// previous step past its planned end. The pour is done
 // when it reaches its target, or when the water stopped within
 // POUR_STALL.gapG of it for POUR_STALL.idleMs (the brewer stopped just short).
 // A pour that never started keeps waiting; Skip still moves on.

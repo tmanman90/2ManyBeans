@@ -29,7 +29,9 @@ const STARTED_TOAST_MS = 3500;
 
 export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, beginRunning, readGlobalMs, canHold }) {
   const targets = useMemo(() => pourTargets(timerSteps), [timerSteps]);
-  const pourPlan = useMemo(() => targets.map((target) => ({ atSec: target.startSeconds, toG: target.targetG })), [targets]);
+  const pourPlan = useMemo(() => targets.map((target) => ({
+    atSec: target.startSeconds, toG: target.targetG, gps: timerSteps[target.stepIndex].step.gramsPerSecond,
+  })), [targets, timerSteps]);
   const scale = useScale(open, { pourPlan });
 
   const [pairOpen, setPairOpen] = useState(false);

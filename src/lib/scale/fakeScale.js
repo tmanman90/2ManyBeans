@@ -17,7 +17,7 @@ export function fakePourWeight(plan, elapsedSec) {
   let grams = 0;
   for (const pour of plan) {
     if (elapsedSec < pour.atSec) break;
-    grams = Math.min(pour.toG, grams + (elapsedSec - pour.atSec) * POUR_GPS);
+    grams = Math.min(pour.toG, grams + (elapsedSec - pour.atSec) * (pour.gps ?? POUR_GPS));
     if (grams < pour.toG) return grams;
   }
   return grams;

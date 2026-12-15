@@ -99,16 +99,49 @@ try {
   await late.getByRole('button', { name: 'Restart', exact: true }).click();
   await late.getByRole('dialog', { name: 'Connect your scale' }).waitFor();
   await late.getByText('Acaia Lunar').waitFor();
-  const glitch = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  glitch.setDefaultTimeout(5000);
-  await glitch.clock.install();
-  await glitch.goto(url + '?glitch12');
-  await glitch.getByRole('button', { name: 'Connect a scale' }).click();
-  await glitch.getByText('Acaia Lunar').waitFor();
-  await glitch.getByRole('button', { name: 'Connect', exact: true }).first().click();
-  await glitch.getByText('Tare to start').waitFor();
-  await glitch.getByRole('button', { name: 'Tare', exact: true }).click();
-  await glitch.getByText('Timer started on your first pour').waitFor();
+  async function startScaleRecipe(query) {
+    const brew = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    brew.setDefaultTimeout(6000);
+    await brew.clock.install();
+    await brew.goto(url + '?' + query);
+    await brew.getByRole('button', { name: 'Connect a scale' }).click();
+    await brew.getByText('Acaia Lunar').waitFor();
+    await brew.getByRole('button', { name: 'Connect', exact: true }).first().click();
+    await brew.getByText('Tare to start').waitFor();
+    await brew.getByRole('button', { name: 'Tare', exact: true }).click();
+    await brew.getByText('Timer started on your first pour').waitFor();
+    return brew;
+  }
+  const leaves = await startScaleRecipe('leaves20');
+  const jump = async (seconds) => {
+    await leaves.clock.fastForward(seconds * 1000 - 200);
+    await leaves.clock.runFor(200);
+  };
+  await leaves.getByText('Lift at 2:10–2:15').waitFor();
+  await leaves.getByText(/Aim 7\.5 g\/s/).waitFor();
+  await jump(12);
+  await jump(20);
+  await leaves.clock.runFor(1700);
+  await leaves.getByText('Steady · Aim 10 g/s').waitFor();
+  if (shots) await leaves.screenshot({ path: shots + '/leaves-spiral.png', animations: 'disabled' });
+  await jump(13);
+  await leaves.getByText('Next pour at 0:50').waitFor();
+  await jump(5);
+  await leaves.clock.runFor(1700);
+  await leaves.getByText('Steady · Aim 8 g/s').waitFor();
+  await jump(12);
+  await leaves.getByText('Drawdown', { exact: true }).waitFor();
+  await jump(47);
+  await leaves.getByText('Lift by 2:15').waitFor();
+  await leaves.getByText('Lift at 2:10–2:15').waitFor();
+  assert.equal(await leaves.getByText(/Pour to 308g/).count(), 0);
+  if (shots) await leaves.screenshot({ path: shots + '/leaves-drawdown.png', animations: 'disabled' });
+  await jump(18);
+  await leaves.getByText('Lift the dripper now', { exact: true }).waitFor();
+  if (shots) await leaves.screenshot({ path: shots + '/leaves-lift.png', animations: 'disabled' });
+  await leaves.close();
+
+  const glitch = await startScaleRecipe('glitch12');
   await glitch.getByText(/Wet the whole bed in low, small circles/).waitFor();
   await glitch.getByText('Lift at 1:40–1:43').waitFor();
   const advance = async (seconds) => {

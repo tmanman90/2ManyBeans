@@ -5,10 +5,14 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrewTimer } from '../../src/components/BrewTimer.jsx';
 import { AuthContext } from '../../src/contexts/AuthContext.jsx';
+import { generateV60RecipeForTechnique } from '../../src/lib/v60Adapter.js';
 import { generateKalitaRecipe } from '../../src/lib/kalitaAdapter.js';
 import { generateManualSourceTechniqueOption } from '../../src/lib/ruphus/techniqueOptions.js';
 
-const recipe = new URLSearchParams(location.search).has('glitch12')
+const params = new URLSearchParams(location.search);
+const recipe = params.has('leaves20')
+  ? generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 20, grinder: 'fellow-ode-gen2' })
+  : params.has('glitch12')
   ? generateManualSourceTechniqueOption('glitch-origami-wave-155-2026', {}, {
     device: 'kalita', size: '155', mode: 'hot', dose: 12, grinder: 'fellow-ode-gen2',
   }).recipe
@@ -16,7 +20,7 @@ const recipe = new URLSearchParams(location.search).has('glitch12')
 const earlierCurve = Array.from({ length: 200 }, (_, second) => Math.min(318, second < 12 ? second * 5 : second < 40 ? 60 : second < 58 ? 60 + (second - 40) * 4.6 : second < 90 ? 144 : 144 + (second - 90) * 5));
 const bean = {
   id: 'fixture-kenya',
-  name: 'Kenya AA, washed',
+  name: params.has('leaves20') ? 'Mexico La Joya' : 'Kenya AA, washed',
   handBrewTimingMemory: [{
     sessionId: 'earlier', beanId: 'fixture-kenya', device: 'kalita', mode: 'hot', createdAt: 1000,
     scaleSummary: { protocol: 'fake', firstWaterAtMs: 1000, curve: earlierCurve, perStep: [], finalWaterG: 318 },

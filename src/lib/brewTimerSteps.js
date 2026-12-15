@@ -1,4 +1,5 @@
 import { glitchLiftWindow, manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
+import { sourceById } from '../data/v60SourceRegistry.js';
 import { validateManualBrewState } from './ruphus/sourceTimerState.js';
 
 export const PHASE_CONTRACT_VERSION = 1;
@@ -64,6 +65,13 @@ export function pullWindowSeconds(recipe) {
 // intact so pausing and resuming never shifts the valve or lift cue.
 export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null) {
   const stage = timerStep?.step;
+  if (recipe?.technique === 'leaves-v60-card' && stage?.pourSeconds > 0) {
+    const remainingMs = stage.pourSeconds * 1000 - elapsedMs;
+    if (!(scaleReached ?? (remainingMs <= 0))) return { remainingMs };
+    if (timerStep.index === 0) return { name: 'Wait', action: 'Leave the bed still. Next, repeat the spiral with a faster stream.' };
+    if (timerStep.index === 1) return { name: 'Wait', action: 'Pause. Hold the next pour steady in the center.' };
+    return { name: 'Drawdown', action: 'Let the coffee drain without swirling. Lift on cue, even if water remains.' };
+  }
   if (stage?.pourPath && stage.kind === 'pour') {
     const remainingMs = stage.durationSeconds * 1000 - elapsedMs;
     // With a scale, follow the water actually poured. Otherwise the pour
@@ -260,7 +268,15 @@ export function buildTimerSteps(recipe) {
     if (typeof start !== 'number') return null;
     const nextStart = i + 1 < steps.length ? steps[i + 1].timeSeconds : total;
     if (typeof nextStart !== 'number' || nextStart <= start) return null;
-    out.push({ index: i, startSeconds: start, durationSeconds: nextStart - start, step: steps[i].__sourceStep || steps[i] });
+    let step = steps[i].__sourceStep || steps[i];
+    // Older saved Leaves cards used the original flow rates at every dose.
+    // Preserve their schedule and derive meter targets without parsing prose.
+    if (effective.technique === 'leaves-v60-card' && i < 3 && !step.gramsPerSecond) {
+      const gramsPerSecond = sourceById('leaves-v60-card-v1').pourTargets[i].gramsPerSecond;
+      const grams = step.waterTotal - (steps[i - 1]?.waterTotal || 0);
+      step = { ...step, gramsPerSecond, pourSeconds: Math.max(3, Math.round(grams / gramsPerSecond)), waitForPour: i === 2 };
+    }
+    out.push({ index: i, startSeconds: start, durationSeconds: nextStart - start, step });
   }
   return out;
 }

@@ -4,7 +4,7 @@ import { buildTimerSteps } from './brewTimerSteps.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v11-lift-drain';
+export const V60_RULES_VERSION = 'v60-hot-rules-v12-leaves-flow';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -135,6 +135,11 @@ const V60_CARRY_OVER = Object.freeze({
   techniques: new Set(['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'rao-two-stage', 'gentle-main-pour', 'kurasu-controlled-pulses']),
 });
 export function v60RecipeCarriesOver(recipe, evidence = null) {
+  // Only Leaves changed since v11. Preserve other saved recipes and tuning.
+  if (recipe?.engineVersion === V60_ENGINE_VERSION && recipe.rulesVersion === 'v60-hot-rules-v11-lift-drain'
+      && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION) {
+    return recipe.technique !== 'leaves-v60-card';
+  }
   return Boolean(recipe)
     && recipe.engineVersion === V60_CARRY_OVER.engine
     && V60_CARRY_OVER.rules.has(recipe.rulesVersion)
@@ -288,31 +293,29 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     ];
   }
   if (technique.id === 'leaves-v60-card') {
-    // Leaves' V60 card: 30g in a spiral, to 130g at 0:30, to 200g at 0:45 in
-    // the center, each at the card's flow rate. Grams scale with the water and
-    // pour lengths with the flow, so a bigger dose starts a pour later only
-    // when the one before it needs the time. The dripper comes off by the
-    // card's 2:00 at 13g, moved by shopLiftSeconds: 20g comes off at 2:15.
+    // Keep the 13g card intact. On larger doses, ease the two quick pours
+    // so the spiral can finish before the center pour starts.
     const [first, middle, last] = source.pourTargets;
+    const middleRate = dose > source.doseGrams ? 10 : middle.gramsPerSecond;
+    const lastRate = dose > source.doseGrams ? 8 : last.gramsPerSecond;
     const grams = (target) => round((water * target.grams) / last.grams);
-    const pourLength = (amount, target) => Math.max(3, round(amount / target.gramsPerSecond));
+    const pourLength = (amount, rate) => Math.max(3, round(amount / rate));
     const ceilToFive = (seconds) => Math.ceil(seconds / 5) * 5;
     const bloom = grams(first);
     const second = grams(middle);
-    const bloomSeconds = pourLength(bloom, first);
+    const bloomSeconds = pourLength(bloom, first.gramsPerSecond);
     const secondStart = Math.max(middle.seconds, ceilToFive(bloomSeconds + 15));
-    const secondSeconds = pourLength(second - bloom, middle);
+    const secondSeconds = pourLength(second - bloom, middleRate);
     const lastStart = Math.max(last.seconds, ceilToFive(secondStart + secondSeconds + 3));
-    const lastSeconds = pourLength(water - second, last);
+    const lastSeconds = pourLength(water - second, lastRate);
     const pullBy = shopLiftSeconds({
-      cardLift: source.guideSeconds, cardDose: source.doseGrams, cardLastPourEnd: last.seconds + pourLength(last.grams - middle.grams, last),
+      cardLift: source.guideSeconds, cardDose: source.doseGrams, cardLastPourEnd: last.seconds + pourLength(last.grams - middle.grams, last.gramsPerSecond),
       dose, lastPourEnd: lastStart + lastSeconds,
     });
-    const rate = (target) => `about ${target.gramsPerSecond}g per second`;
     return [
-      [0, bloom, `Pour ${bloom}g over about ${bloomSeconds} seconds (${rate(first)}), drawing an even spiral over the whole bed. Do not stir or swirl.`, 'First pour'],
-      [secondStart, second, `Pour to ${second}g total over about ${secondSeconds} seconds: a faster stream (${rate(middle)}) in the same spiral.`, 'Second pour'],
-      [lastStart, water, `Pour to ${water}g total over about ${lastSeconds} seconds (${rate(last)}), holding the stream in the center. Then leave it alone.`, 'Last pour (center)'],
+      [0, bloom, `Pour ${bloom}g over about ${bloomSeconds} seconds (about ${first.gramsPerSecond}g per second), drawing an even spiral over the whole bed. Do not stir or swirl.`, 'First pour', { gramsPerSecond: first.gramsPerSecond, pourSeconds: bloomSeconds }],
+      [secondStart, second, `Pour to ${second}g total over about ${secondSeconds} seconds: a faster stream (about ${middleRate}g per second) in the same spiral.`, 'Second pour', { gramsPerSecond: middleRate, pourSeconds: secondSeconds }],
+      [lastStart, water, `Pour to ${water}g total over about ${lastSeconds} seconds (about ${lastRate}g per second), holding the stream in the center. Then leave it alone.`, 'Last pour (center)', { gramsPerSecond: lastRate, pourSeconds: lastSeconds, waitForPour: true }],
       [pullBy - 5, water, `Finish: lift the dripper off the server by ${timeLabel(pullBy)}, even if coffee is still on the bed. Leaves lifts the dripper before it drains, to keep the cup clear. If it drained well before ${timeLabel(pullBy - 30)}, grind finer next time; if a lot of water is still on the bed, grind coarser.`, 'Lift the dripper'],
     ];
   }
@@ -483,7 +486,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     { action: 'Rinse and preheat the V60 02 filter and server; discard rinse water.', phase: 'prep' },
     { action: `Add ${config.dose}g coffee, settle, and level the bed.`, phase: 'prep' },
   ];
-  const steps = shape.map(([timeSeconds, waterTotal, action, name]) => ({ timeSeconds, time: timeLabel(timeSeconds), waterTotal, action, name, phase: 'brew' }));
+  const steps = shape.map(([timeSeconds, waterTotal, action, name, pour]) => ({ timeSeconds, time: timeLabel(timeSeconds), waterTotal, action, name, phase: 'brew', ...pour }));
   const sourceIds = technique.sourceRecipe ? [technique.sourceRecipe.id] : technique.structuredSource ? [technique.structuredSource.id, ...technique.sourceIds] : technique.sourceIds;
   const sourceSupportsV60 = source.supportedV60_02 !== false && !technique.structuredSource;
   const parameterRule = sourceSupportsV60 ? sourceIds[0] : V60_ADAPTATION_RULE_ID;
