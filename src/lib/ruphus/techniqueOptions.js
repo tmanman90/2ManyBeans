@@ -106,7 +106,7 @@ const DIFFERENCES = Object.freeze({
   ],
   'leaves-v60-card-v1': [
     'Leaves Coffee Roasters\' own V60 card, the one they packed with every bag: 13g to 200g at 92C; 30g in a spiral at 0:00, to 130g at 0:30 with a faster stream, then to 200g at 0:45 in the center.',
-    'No stir or swirl. Leaves lifts the dripper before it drains (their current Origami Pinn card says around 1:30); on the V60 the app lifts it by the card\'s 2:00 limit.',
+    'No stir or swirl. At 13g the app lifts it by the card\'s 2:00 limit. At other doses, follow the timer for the adapted lift.',
     'One kettle. Written for the V60 01; the app runs it on the V60 02.',
   ],
   'glitch-card-v1': [

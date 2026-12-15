@@ -6,6 +6,7 @@
 // and fails closed when the route cannot preserve its timing contract.
 
 import { generateKalitaRecipe } from '../kalitaAdapter.js';
+import { validTimerEnd } from '../brewTimerSteps.js';
 import { createV60RatioExperiment, generateV60RecipeForTechnique } from '../v60Adapter.js';
 import { generateV60SwitchRecipe, resizeSwitchHybrid, switchResizeRatio } from '../v60SwitchAdapter.js';
 import { generateV60IcedRecipe } from '../v60IcedAdapter.js';
@@ -238,7 +239,7 @@ function validateSource(recipe, route) {
   const finalWater = route?.endsWith('iced') ? recipe?.hotWaterGrams : recipe?.waterGrams;
   if (!finitePositive(finalWater) || lastWater !== finalWater) errors.push('final-water-mismatch');
   const finish = recipe?.guideTargetSeconds ?? recipe?.totalBrewTimeSeconds;
-  if (!finitePositive(finish) || finish <= lastTime) errors.push('invalid-guide-duration');
+  if (!validTimerEnd(recipe?.steps?.at(-1), finish)) errors.push('invalid-guide-duration');
   if (route?.endsWith('iced')) {
     const ice = recipe?.initialBrewIceGrams ?? recipe?.recipeIceGrams ?? recipe?.iceGrams;
     if (!finitePositive(recipe?.hotWaterGrams) || !finitePositive(ice)) errors.push('incomplete-ice-accounting');

@@ -225,8 +225,8 @@ test('classic V60 and Switch use distinct options even with a classic recipe sav
   }
   for (const id of ['mameya-card-five', 'mameya-card-six', 'leaves-v60-card']) {
     const recipe = generateV60RecipeForTechnique(id, {}, { dose: 20 });
-    const clock = recipe.steps.at(-1).action.match(/by (\d:\d{2})/)[1];
-    assert.ok(recipe.reasoning.includes(clock));
+    assert.ok(recipe.steps.at(-1).action.includes(recipe.totalBrewTime));
+    assert.ok(recipe.reasoning.includes(recipe.totalBrewTime));
   }
 });
 

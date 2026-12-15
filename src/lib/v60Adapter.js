@@ -1,6 +1,6 @@
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
 import { brewRoastBand } from './recipeEvidence.js';
-import { buildTimerSteps } from './brewTimerSteps.js';
+import { buildTimerSteps, isInstantLift, validTimerEnd } from './brewTimerSteps.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
@@ -303,20 +303,25 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     const ceilToFive = (seconds) => Math.ceil(seconds / 5) * 5;
     const bloom = grams(first);
     const second = grams(middle);
-    const bloomSeconds = pourLength(bloom, first.gramsPerSecond);
+    // Home trial on the V60 02. Keep the printed card and other doses intact.
+    const homeTrial = dose === 20 && water === 308;
+    const bloomSeconds = homeTrial ? 9 : pourLength(bloom, first.gramsPerSecond);
+    const firstRate = homeTrial ? round(10 * bloom / bloomSeconds) / 10 : first.gramsPerSecond;
     const secondStart = Math.max(middle.seconds, ceilToFive(bloomSeconds + 15));
     const secondSeconds = pourLength(second - bloom, middleRate);
     const lastStart = Math.max(last.seconds, ceilToFive(secondStart + secondSeconds + 3));
     const lastSeconds = pourLength(water - second, lastRate);
-    const pullBy = shopLiftSeconds({
+    const pullBy = homeTrial ? 140 : shopLiftSeconds({
       cardLift: source.guideSeconds, cardDose: source.doseGrams, cardLastPourEnd: last.seconds + pourLength(last.grams - middle.grams, last.gramsPerSecond),
       dose, lastPourEnd: lastStart + lastSeconds,
     });
     return [
-      [0, bloom, `Pour ${bloom}g over about ${bloomSeconds} seconds (about ${first.gramsPerSecond}g per second), drawing an even spiral over the whole bed. Do not stir or swirl.`, 'First pour', { gramsPerSecond: first.gramsPerSecond, pourSeconds: bloomSeconds }],
+      [0, bloom, `Pour ${bloom}g over about ${bloomSeconds} seconds (about ${firstRate}g per second), drawing ${homeTrial ? 'controlled, even spirals' : 'an even spiral'} over the whole bed. Do not stir or swirl.`, 'First pour', { gramsPerSecond: firstRate, pourSeconds: bloomSeconds }],
       [secondStart, second, `Pour to ${second}g total over about ${secondSeconds} seconds: a faster stream (about ${middleRate}g per second) in the same spiral.`, 'Second pour', { gramsPerSecond: middleRate, pourSeconds: secondSeconds }],
       [lastStart, water, `Pour to ${water}g total over about ${lastSeconds} seconds (about ${lastRate}g per second), holding the stream in the center. Then leave it alone.`, 'Last pour (center)', { gramsPerSecond: lastRate, pourSeconds: lastSeconds, waitForPour: true }],
-      [pullBy - 5, water, `Finish: lift the dripper off the server by ${timeLabel(pullBy)}, even if coffee is still on the bed. Leaves lifts the dripper before it drains, to keep the cup clear. If it drained well before ${timeLabel(pullBy - 30)}, grind finer next time; if a lot of water is still on the bed, grind coarser.`, 'Lift the dripper'],
+      homeTrial
+        ? [pullBy, water, `Finish by lifting the dripper at ${timeLabel(pullBy)}, even if water remains above the grounds.`, 'Lift the dripper', { pullWindowSeconds: 0 }]
+        : [pullBy - 5, water, `Finish: lift the dripper off the server by ${timeLabel(pullBy)}, even if coffee is still on the bed. Leaves lifts the dripper before it drains, to keep the cup clear. If it drained well before ${timeLabel(pullBy - 30)}, grind finer next time; if a lot of water is still on the bed, grind coarser.`, 'Lift the dripper'],
     ];
   }
   if (technique.id === 'glitch-card' || technique.id === 'glitch-v60-guide') {
@@ -515,7 +520,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const contactGuideAdjustment = clamp(round(Number(intentValue(intent, 'contactTimeAdjustmentSeconds', 0)) || 0), -15, 15);
   // Early-pull methods end on the clock at the pull step, not at drawdown.
   const guide = cadenceGuide
-    ? finalAt + (source.pullWindowSeconds ?? 5)
+    ? finalAt + (steps.at(-1).pullWindowSeconds ?? source.pullWindowSeconds ?? 5)
     : exactSourceProfile
     ? sourceGuide
     : clamp(sourceGuide + doseGuideAdjustment + contactGuideAdjustment, Math.max(120, finalAt + 30), 360);
@@ -562,7 +567,9 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, sourceLineage: lineage, timingProfile: `v60:hot:${technique.id}`,
     reasonCodes: [...(intent.reasonCodes || []), technique.reasonCode, technique.explicitSelection && 'EXPLICIT_TECHNIQUE_SELECTION', fallback && 'V60_CONSERVATIVE_BASELINE'].filter(Boolean),
     fallback: Boolean(fallback), generationStatus: fallback ? 'fallback' : 'candidate',
-    reasoning: reasonForTechnique(technique, config, guide),
+    reasoning: technique.id === 'leaves-v60-card' && isInstantLift(steps.at(-1))
+      ? `This ${config.dose}g adaptation of Leaves’ V60 card gives you ${steps[0].pourSeconds} seconds to wet the bed evenly. Finish in the center and lift at ${timeLabel(guide)}.`
+      : reasonForTechnique(technique, config, guide),
     tips: cadenceGuide
       ? `Lift the dripper on time even if it is still dripping. After brewing, give the server (not the dripper) a gentle swirl before you pour your cup: the first drips are much stronger than the last. If the cup tastes thin or sour, grind a little finer next time instead of letting it drain longer.${yieldTip(source, waterGrams)}`
       : 'Finish when the steady stream slows to occasional drips. Save the actual drawdown; taste decides what to change next time.',
@@ -597,7 +604,7 @@ export function validateV60Candidate(recipe) {
     lastTime = step.timeSeconds; lastWater = step.waterTotal;
   }
   if (lastWater !== recipe?.waterGrams) errors.push('final-water-mismatch');
-  if (!Number.isFinite(recipe?.guideTargetSeconds) || recipe.guideTargetSeconds <= lastTime) errors.push('invalid-guide');
+  if (!validTimerEnd(recipe?.steps?.at(-1), recipe?.guideTargetSeconds)) errors.push('invalid-guide');
   if (!Array.isArray(recipe?.guideRangeSeconds) || recipe.guideRangeSeconds.length !== 2
     || !recipe.guideRangeSeconds.every(Number.isFinite)
     || recipe.guideRangeSeconds[0] > recipe.guideTargetSeconds || recipe.guideTargetSeconds > recipe.guideRangeSeconds[1]) errors.push('invalid-guide-range');

@@ -41,9 +41,8 @@ assert.equal(exact.sourceLineage.parameterSources.cadence, 'leaves-v60-card-v1')
 assert.match(exact.sourceLineage.adaptation, /^Published method: Leaves Coffee Roasters.*Written for the Hario V60 01; the app runs it on the V60 02\.$/);
 
 // Larger brews keep the proportions and ease the middle and center pours.
-// a pour starts later only when the one before it needs the time, and the
-// deeper bed gets 2 s per extra gram before the pull (20g comes off at 2:15).
-const pullBy = { 12: 120, 15: 125, 18: 130, 20: 135, 24: 140, 30: 155 };
+// Only the 20g home trial has a slower first spiral and a single lift time.
+const pullBy = { 12: 120, 15: 125, 18: 130, 20: 140, 24: 140, 30: 155 };
 for (const dose of [12, 15, 18, 20, 24, 30]) {
   const recipe = generateV60RecipeForTechnique('leaves-v60-card', {}, { dose });
   assert.equal(validateV60Candidate(recipe).valid, true, `${dose}g: ${validateV60Candidate(recipe).errors.join(', ')}`);
@@ -57,18 +56,25 @@ for (const dose of [12, 15, 18, 20, 24, 30]) {
   assert.ok(second.timeSeconds >= 30 && second.timeSeconds - seconds(first) >= 15, `${dose}g rests after the first pour`);
   assert.ok(last.timeSeconds >= 45 && last.timeSeconds - second.timeSeconds - seconds(second) >= 3, `${dose}g finishes pour 2 first`);
   assert.equal(recipe.guideTargetSeconds, pullBy[dose], `${dose}g pull`);
-  assert.equal(pull.timeSeconds, recipe.guideTargetSeconds - 5);
+  assert.equal(pull.timeSeconds, recipe.guideTargetSeconds - (dose === 20 ? 0 : 5));
+  if (dose !== 20) assert.equal(first.gramsPerSecond, 7.5);
   assert.ok(pull.timeSeconds - last.timeSeconds - seconds(last) >= 40, `${dose}g leaves time to drain`);
   assert.deepEqual(recipe.guideRangeSeconds, [recipe.guideTargetSeconds - 30, recipe.guideTargetSeconds]);
   assert.equal(recipe.waterTemp.celsius, 92);
 }
 
 const twenty = generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 20 });
-assert.deepEqual(twenty.steps.map(step => step.timeSeconds), [0, 30, 50, 130]);
+assert.deepEqual(twenty.steps.map(step => step.timeSeconds), [0, 30, 50, 140]);
 assert.deepEqual(twenty.steps.map(step => step.waterTotal), [46, 200, 308, 308]);
-assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.pourSeconds), [6, 15, 14]);
-assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.gramsPerSecond), [7.5, 10, 8]);
-assert.deepEqual(pullWindowSeconds(twenty), [130, 135]);
+assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.pourSeconds), [9, 15, 14]);
+assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.gramsPerSecond), [5.1, 10, 8]);
+assert.match(twenty.steps[0].action, /controlled, even spirals/);
+assert.match(twenty.steps[3].action, /at 2:20, even if water remains/);
+assert.deepEqual(pullWindowSeconds(twenty), [140, 140]);
+assert.equal(buildTimerSteps(twenty).at(-1).openEnded, true);
+assert.equal(buildTimerSteps({ ...twenty, totalBrewTimeSeconds: 141 }), null);
+assert.equal(buildTimerSteps({ ...exact, totalBrewTimeSeconds: 115 }), null);
+assert.equal(validateV60Candidate({ ...twenty, guideTargetSeconds: 139 }).valid, false);
 for (const recipe of [twenty, exact]) {
   const timerSteps = buildTimerSteps(recipe);
   let previous = 0;
@@ -82,6 +88,8 @@ for (const recipe of [twenty, exact]) {
   }
 }
 const timerSteps = buildTimerSteps(twenty);
+assert.equal(activePourCue(twenty, timerSteps[0], 6000).remainingMs, 3000);
+assert.equal(activePourCue(twenty, timerSteps[0], 9000).name, 'Wait');
 const middle = { timerSteps, stepIndex: 1, target: pourTargets(timerSteps)[1], connected: true };
 assert.equal(holdForPour({ ...middle, grams: 126 }), true);
 assert.equal(holdForPour({ ...middle, grams: 200, reachedAtMs: { 1: 51000 } }), false);
@@ -110,6 +118,7 @@ for (const intent of intents) {
 }
 const laJoya = { name: 'Mexico La Joya', roaster: 'Leaves Coffee', origin: 'Mexico', process: 'Natural', roastLevel: 'light' };
 const laJoyaIntent = buildExtractionIntent(laJoya, { cupStructureFamily: 'clean-natural-fruit' });
+assert.deepEqual(generateV60Recipe(laJoyaIntent, { dose: 20 }, normalizeRecipeEvidence(laJoya, null)).steps, twenty.steps);
 assert.equal(generateV60Recipe(laJoyaIntent, { dose: 13 }, normalizeRecipeEvidence(laJoya, { cupStructureFamily: 'clean-natural-fruit' })).technique, 'leaves-v60-card', 'Leaves beans get Leaves\' card');
 assert.notEqual(generateV60Recipe(laJoyaIntent, { dose: 13 }, normalizeRecipeEvidence({ ...laJoya, roaster: 'Onyx' }, null)).technique, 'leaves-v60-card');
 

@@ -251,9 +251,18 @@ export function normalizeRecipePhases(recipe) {
   };
 }
 
-// Pure timer gate shared by the React hook and offline recipe-contract tests.
-// A timer may only start when every step has a strict interval and the total
-// duration follows the final instruction.
+// A lift at a single instant ends the schedule. Like a source timer's
+// terminal cue, it stays on screen until the brewer confirms the lift.
+export function isInstantLift(step) {
+  return step?.name === 'Lift the dripper' && step.pullWindowSeconds === 0;
+}
+
+export function validTimerEnd(lastStep, seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(lastStep?.timeSeconds)) return false;
+  return isInstantLift(lastStep) ? seconds === lastStep.timeSeconds : seconds > lastStep.timeSeconds;
+}
+
+// All other steps must have a strictly positive interval.
 export function buildTimerSteps(recipe) {
   if (sourceProjectionFor(recipe)) return buildSourceTimerSteps(recipe);
   const effective = normalizeRecipePhases(recipe);
@@ -261,14 +270,19 @@ export function buildTimerSteps(recipe) {
   const steps = Array.isArray(effective.steps) ? effective.steps : [];
   if (steps.length === 0) return null;
   const total = effective.totalBrewTimeSeconds;
-  if (typeof total !== 'number' || total <= 0) return null;
+  if (!validTimerEnd(steps.at(-1), total)) return null;
   const out = [];
   for (let i = 0; i < steps.length; i++) {
     const start = steps[i].timeSeconds;
     if (typeof start !== 'number') return null;
     const nextStart = i + 1 < steps.length ? steps[i + 1].timeSeconds : total;
-    if (typeof nextStart !== 'number' || nextStart <= start) return null;
     let step = steps[i].__sourceStep || steps[i];
+    if (isInstantLift(step)) {
+      if (i !== steps.length - 1) return null;
+      out.push({ index: i, startSeconds: start, durationSeconds: null, openEnded: true, step });
+      continue;
+    }
+    if (typeof nextStart !== 'number' || nextStart <= start) return null;
     // Older saved Leaves cards used the original flow rates at every dose.
     // Preserve their schedule and derive meter targets without parsing prose.
     if (effective.technique === 'leaves-v60-card' && i < 3 && !step.gramsPerSecond) {

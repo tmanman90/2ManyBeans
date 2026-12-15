@@ -130,7 +130,7 @@ assert.equal(pullWindowSeconds(generateV60RecipeForTechnique('hoffmann-small-pul
   assert.match(lift('mameya-card-six', 20), /by 3:10/);
   assert.match(lift('glitch-v60-guide', 20), /between 2:35 and 2:45/);
   assert.match(lift('glitch-v60-guide', 15.5), /between 2:20 and 2:30/, 'the card dose is the card');
-  assert.match(lift('leaves-v60-card', 20), /by 2:15/);
+  assert.match(lift('leaves-v60-card', 20), /at 2:20/);
 }
 
 console.log('v60 Mameya card methods passed');

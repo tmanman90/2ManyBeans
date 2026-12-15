@@ -67,8 +67,16 @@ test('the agent reads the full bean, research included, like the Brew button', a
   assert.equal((await firstRecipe({ roaster: 'Bontain', origin: 'Brazil' }, null, dark)).technique, 'mameya-card-six');
 });
 
+test('the 20g Leaves preview uses the home spiral and exact lift', async () => {
+  const recipe = await firstRecipe({ roaster: 'Leaves Coffee Roasters', origin: 'Mexico', process: 'Natural', roastLevel: 'Light' }, 20);
+  assert.equal(recipe.steps[0].pourSeconds, 9);
+  assert.equal(recipe.steps[0].gramsPerSecond, 5.1);
+  assert.equal(recipe.steps.at(-1).timeSeconds, 140);
+  assert.equal(recipe.totalBrewTimeSeconds, 140);
+});
+
 test('a dose change on a saved shop recipe rebuilds it consistently (dose control)', async () => {
-  for (const [technique, dose, next] of [['mameya-card-five', 14, 16], ['glitch-v60-guide', 15.5, 18], ['leaves-v60-card', 13, 16]]) {
+  for (const [technique, dose, next] of [['mameya-card-five', 14, 16], ['glitch-v60-guide', 15.5, 18], ['leaves-v60-card', 13, 16], ['leaves-v60-card', 13, 20], ['leaves-v60-card', 20, 16]]) {
     const saved = generateV60RecipeForTechnique(technique, {}, { dose, grinder: 'fellow-ode-gen2' });
     const tools = harness(saved, { roaster: 'Somebody' });
     await tools.call('read_recipe', { coffeeRef: 'c1', slot: 'v60_hot' });
@@ -81,6 +89,13 @@ test('a dose change on a saved shop recipe rebuilds it consistently (dose contro
     assert.equal(after.technique, technique, `${technique} keeps its method`);
     assert.equal(after.coffeeGrams, next);
     assert.equal(after.steps.at(-1).waterTotal, after.waterGrams, `${technique} last step ends at the brew water`);
-    assert.equal(after.ratio, `1:${Math.round((after.waterGrams / next) * 10) / 10}`, `${technique} ratio label matches the water`);
+    if (technique === 'leaves-v60-card' && (dose === 20 || next === 20)) {
+      const expected = generateV60RecipeForTechnique(technique, {}, { dose: next });
+      assert.equal(after.ratio, expected.ratio);
+      assert.equal(after.waterGrams, expected.waterGrams);
+      assert.deepEqual(after.steps, expected.steps);
+    } else {
+      assert.equal(after.ratio, `1:${Math.round((after.waterGrams / next) * 10) / 10}`, `${technique} ratio label matches the water`);
+    }
   }
 });

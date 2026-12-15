@@ -117,9 +117,11 @@ try {
     await leaves.clock.fastForward(seconds * 1000 - 200);
     await leaves.clock.runFor(200);
   };
-  await leaves.getByText('Lift at 2:10–2:15').waitFor();
-  await leaves.getByText(/Aim 7\.5 g\/s/).waitFor();
-  await jump(12);
+  await leaves.getByText('Lift at 2:20', { exact: true }).waitFor();
+  await leaves.clock.runFor(1700);
+  await leaves.getByText('Steady · Aim 5.1 g/s').waitFor();
+  if (shots) await leaves.screenshot({ path: shots + '/leaves-bloom.png', animations: 'disabled' });
+  await jump(10);
   await jump(20);
   await leaves.clock.runFor(1700);
   await leaves.getByText('Steady · Aim 10 g/s').waitFor();
@@ -132,11 +134,13 @@ try {
   await jump(12);
   await leaves.getByText('Drawdown', { exact: true }).waitFor();
   await jump(47);
-  await leaves.getByText('Lift by 2:15').waitFor();
-  await leaves.getByText('Lift at 2:10–2:15').waitFor();
+  assert.equal(await leaves.getByText('Lift at 2:20', { exact: true }).count(), 2);
   assert.equal(await leaves.getByText(/Pour to 308g/).count(), 0);
   if (shots) await leaves.screenshot({ path: shots + '/leaves-drawdown.png', animations: 'disabled' });
-  await jump(18);
+  await jump(23);
+  await leaves.getByText('Drawdown', { exact: true }).waitFor();
+  assert.equal(await leaves.getByText('Lift the dripper now', { exact: true }).count(), 0);
+  await jump(5);
   await leaves.getByText('Lift the dripper now', { exact: true }).waitFor();
   if (shots) await leaves.screenshot({ path: shots + '/leaves-lift.png', animations: 'disabled' });
   await leaves.close();
@@ -193,6 +197,20 @@ try {
   await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
   await plain.getByText(/Lift the dripper while a shallow pool/).waitFor();
   if (shots) await plain.screenshot({ path: shots + '/glitch-plain.png', animations: 'disabled' });
+  await plain.goto(url + '?leaves20');
+  await plain.getByText('BREWING', { exact: true }).waitFor();
+  await plain.getByText(/Pour 46g over about 9 seconds/).waitFor();
+  for (const seconds of [31, 20, 14, 73]) {
+    await plain.clock.fastForward(seconds * 1000 - 200);
+    await plain.clock.runFor(200);
+  }
+  await plain.getByText(/Drawdown · 1:1\d/).waitFor();
+  await plain.getByText('Lift at 2:20', { exact: true }).waitFor();
+  await plain.clock.fastForward(2000);
+  await plain.clock.runFor(200);
+  await plain.getByRole('button', { name: 'Dripper Lifted' }).waitFor();
+  assert.equal(await plain.getByText(/past (expected )?window/).count(), 0);
+  if (shots) await plain.screenshot({ path: shots + '/leaves-manual.png', animations: 'disabled' });
   console.log('Scale UI flow passed');
 } catch (error) {
   console.error(error);
