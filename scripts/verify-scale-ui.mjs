@@ -60,6 +60,8 @@ try {
   // The fake pours 2.5 s after tare; the clock starts by itself.
   await page.getByText('Timer started on your first pour').waitFor({ timeout: 8000 });
   await page.getByText('Bloom pour').waitFor();
+  await page.getByText('Live flow', { exact: true }).waitFor();
+  await page.getByText(/Lift when the flow slows to drips/).waitFor();
   await page.waitForTimeout(3000);
   await shot('04-pouring');
   await page.getByText('Stop pouring').waitFor({ timeout: 15000 });
@@ -145,6 +147,26 @@ try {
   if (shots) await leaves.screenshot({ path: shots + '/leaves-lift.png', animations: 'disabled' });
   await leaves.close();
 
+  const wave = await startScaleRecipe('leavesWave');
+  await wave.getByText('Lift at 1:45', { exact: true }).waitFor();
+  for (const [seconds, rate] of [[0, 5.1], [29, 10.3], [18, 7.2]]) {
+    if (seconds) await wave.clock.fastForward(seconds * 1000);
+    await wave.clock.runFor(2000);
+    await wave.getByText(`Steady · Aim ${rate} g/s`).waitFor();
+    if (shots) await wave.screenshot({ path: shots + '/wave-' + rate + '.png', animations: 'disabled' });
+  }
+  await wave.clock.fastForward(14000);
+  await wave.clock.runFor(300);
+  await wave.getByText('Drawdown', { exact: true }).waitFor();
+  await wave.getByRole('status').filter({ hasText: 'Lift at 1:45' }).waitFor();
+  await wave.getByText(/since target/).waitFor();
+  if (shots) await wave.screenshot({ path: shots + '/wave-drawdown.png', animations: 'disabled' });
+  await wave.clock.fastForward(38000);
+  await wave.clock.runFor(300);
+  await wave.getByText('Lift the dripper now', { exact: true }).waitFor();
+  if (shots) await wave.screenshot({ path: shots + '/wave-lift.png', animations: 'disabled' });
+  await wave.close();
+
   const glitch = await startScaleRecipe('glitch12');
   await glitch.getByText(/Wet the whole bed in low, small circles/).waitFor();
   await glitch.getByText('Lift at 1:40–1:43').waitFor();
@@ -211,6 +233,20 @@ try {
   await plain.getByRole('button', { name: 'Dripper Lifted' }).waitFor();
   assert.equal(await plain.getByText(/past (expected )?window/).count(), 0);
   if (shots) await plain.screenshot({ path: shots + '/leaves-manual.png', animations: 'disabled' });
+  await plain.goto(url + '?leavesWave');
+  await plain.getByText('BREWING', { exact: true }).waitFor();
+  for (const seconds of [31, 20, 16, 36]) {
+    await plain.clock.fastForward(seconds * 1000 - 200);
+    await plain.clock.runFor(200);
+    await plain.getByText('Lift at 1:45', { exact: true }).waitFor();
+  }
+  await plain.getByText(/Drawdown · 0:3\d/).waitFor();
+  if (shots) await plain.screenshot({ path: shots + '/wave-manual.png', animations: 'disabled' });
+  await plain.clock.fastForward(2000);
+  await plain.clock.runFor(200);
+  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
+  await plain.goto(url);
+  await plain.getByText(/Lift when the flow slows to drips/).waitFor();
   console.log('Scale UI flow passed');
 } catch (error) {
   console.error(error);

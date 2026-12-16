@@ -95,10 +95,11 @@ export function RingSub({ children }) {
 
 // Keep the recipe's working range in view, including fast spiral pours.
 export function FlowCard({ gps, target }) {
-  const band = flowBand(target);
-  const max = Math.max(9, Math.ceil(band.high * 1.25));
+  // Without a timed pour, show the measured flow without grading it.
+  const band = Number.isFinite(target) && target > 0 ? flowBand(target) : null;
+  const max = band ? Math.max(9, Math.ceil(band.high * 1.25)) : 20;
   const at = (value) => `${(Math.min(max, Math.max(0, value)) / max) * 100}%`;
-  const label = flowLabel(gps, band);
+  const label = band ? flowLabel(gps, band) : 'Live flow';
   return (
     <div style={{ width: '100%', boxSizing: 'border-box', background: C.card, border: `1px solid ${C.hairline}`, borderRadius: 18, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
       <div style={{ minWidth: 72 }}>
@@ -110,15 +111,15 @@ export function FlowCard({ gps, target }) {
       <div style={{ flex: 1 }} aria-label={`Flow ${label}`}>
         <div style={{ ...typeScale.caption, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: label === 'Steady' ? C.green : C.textLight, textAlign: 'center', marginBottom: 6 }}>{label}{target > 0 && ` · Aim ${target} g/s`}</div>
         <div style={{ position: 'relative', height: 10, borderRadius: 5, background: C.cardMuted }}>
-          <div style={{ position: 'absolute', top: 0, bottom: 0, left: at(band.low), right: `calc(100% - ${at(band.high)})`, background: C.greenBg }} />
-          {[band.low, band.high].map((mark) => (
+          {band && <div style={{ position: 'absolute', top: 0, bottom: 0, left: at(band.low), right: `calc(100% - ${at(band.high)})`, background: C.greenBg }} />}
+          {band && [band.low, band.high].map((mark) => (
             <div key={mark} style={{ position: 'absolute', top: -4, bottom: -4, left: at(mark), width: 2, background: C.textLight, borderRadius: 1 }} />
           ))}
           <div style={{ position: 'absolute', top: '50%', left: at(gps), width: 14, height: 14, marginLeft: -7, marginTop: -7, borderRadius: 7, background: C.green, border: `2px solid ${C.card}`, transition: 'left 0.2s ease' }} />
         </div>
         <div style={{ position: 'relative', height: 14, fontSize: 10, color: C.textLight, fontWeight: 700 }}>
-          <span style={{ position: 'absolute', left: at(band.low), transform: 'translateX(-50%)' }}>{band.low}</span>
-          <span style={{ position: 'absolute', left: at(band.high), transform: 'translateX(-50%)' }}>{band.high}</span>
+          <span style={{ position: 'absolute', left: at(band?.low ?? 0), transform: 'translateX(-50%)' }}>{band?.low ?? 0}</span>
+          <span style={{ position: 'absolute', left: at(band?.high ?? max), transform: 'translateX(-50%)' }}>{band?.high ?? max}</span>
         </div>
       </div>
     </div>

@@ -254,8 +254,8 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
   }
   if (technique.id === 'hoffmann-large-batch') return [
     [0, round(dose * 2), `Bloom with ${round(dose * 2)}g, then swirl until every ground is wet. Let it rest until 0:45.`, 'Bloom'],
-    [45, round(water * 0.6), `Pour in a broad spiral to ${round(water * 0.6)}g by 1:15. Pouring near the filter is fine for this method.`, 'First pour'],
-    [75, water, `Continue pouring a little more slowly to ${water}g by 1:45.`, 'Final pour'],
+    [45, round(water * 0.6), `Pour in a broad spiral to ${round(water * 0.6)}g by 1:15. Pouring near the filter is fine for this method.`, 'First pour', { pourSeconds: 30 }],
+    [75, water, `Continue pouring a little more slowly to ${water}g by 1:45.`, 'Final pour', { pourSeconds: 30 }],
     [105, water, 'Stir once clockwise and once counterclockwise, let the brewer drain briefly, then give it one gentle swirl.', 'Settle & draw down'],
   ];
   if (technique.id === 'kasuya-coarse-pulses' && source.id === 'kasuya-46-v1' && dose === source.doseGrams
@@ -263,12 +263,13 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     ? `Pour ${target.grams}g starting in the center, then in small circles outward, staying off the paper. Let it drain until 0:45. Do not swirl.`
     : index === source.pourTargets.length - 1
       ? `Pour the final pulse to ${target.grams}g total in the same small circles from the center, then let it drain without swirling.`
-      : `Pour a pulse to ${target.grams}g total in small circles from the center over about 10 seconds, then let it drain.`, index === 0 ? 'First pour' : index === source.pourTargets.length - 1 ? 'Final pour' : `Pour ${index + 1}`]);
+      : `Pour a pulse to ${target.grams}g total in small circles from the center over about 10 seconds, then let it drain.`, index === 0 ? 'First pour' : index === source.pourTargets.length - 1 ? 'Final pour' : `Pour ${index + 1}`,
+    index > 0 && index < source.pourTargets.length - 1 ? { pourSeconds: 10 } : undefined]);
   if (technique.id === 'kasuya-coarse-pulses') return [
-    [0, round(water / 6), `Pour ${round(water / 6)}g starting in the center, then in small circles outward over about 10 seconds, staying off the paper. Let it drain. Do not swirl.`, 'First pour'],
-    [45, round(water * 0.4), `Pour a pulse to ${round(water * 0.4)}g total in small circles from the center over about 10 seconds, then let it drain.`, 'Second pour'],
-    [90, round(water * 0.6), `Pour gently in the same small circles to ${round(water * 0.6)}g total over about 10 seconds.`, 'Third pour'],
-    [130, round(water * 0.8), `Pour gently in the same small circles to ${round(water * 0.8)}g total over about 10 seconds.`, 'Fourth pour'],
+    [0, round(water / 6), `Pour ${round(water / 6)}g starting in the center, then in small circles outward over about 10 seconds, staying off the paper. Let it drain. Do not swirl.`, 'First pour', { pourSeconds: 10 }],
+    [45, round(water * 0.4), `Pour a pulse to ${round(water * 0.4)}g total in small circles from the center over about 10 seconds, then let it drain.`, 'Second pour', { pourSeconds: 10 }],
+    [90, round(water * 0.6), `Pour gently in the same small circles to ${round(water * 0.6)}g total over about 10 seconds.`, 'Third pour', { pourSeconds: 10 }],
+    [130, round(water * 0.8), `Pour gently in the same small circles to ${round(water * 0.8)}g total over about 10 seconds.`, 'Fourth pour', { pourSeconds: 10 }],
     [160, water, `Pour the final pulse to ${water}g total in the same small circles, then let it drain without swirling.`, 'Final pour'],
   ];
   if (technique.id === 'mameya-three-pour') {
@@ -286,9 +287,9 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     });
     const pullAt = totalSeconds - 5;
     return [
-      [0, first, `Pour ${first}g over about ${pourSeconds} seconds with the spout low, below the dripper rim, and a thin, slow stream (about ${round(flowGramsPerSecond)}g per second). Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across, staying well off the paper. Do not stir or swirl.`, 'First pour'],
-      [interval, second, `Pour to ${second}g total over about ${pourSeconds} seconds: small circles the whole way at the same pace, about one per second, spout low and stream thin.`, 'Second pour'],
-      [interval * 2, third, `Pour the last third to ${third}g total over about ${pourSeconds} seconds: small circles for the first half (one spiral out and back), then hold the spout still in the center for the rest. Then leave it alone.`, 'Third pour'],
+      [0, first, `Pour ${first}g over about ${pourSeconds} seconds with the spout low, below the dripper rim, and a thin, slow stream (about ${round(flowGramsPerSecond)}g per second). Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across, staying well off the paper. Do not stir or swirl.`, 'First pour', { pourSeconds }],
+      [interval, second, `Pour to ${second}g total over about ${pourSeconds} seconds: small circles the whole way at the same pace, about one per second, spout low and stream thin.`, 'Second pour', { pourSeconds }],
+      [interval * 2, third, `Pour the last third to ${third}g total over about ${pourSeconds} seconds: small circles for the first half (one spiral out and back), then hold the spout still in the center for the rest. Then leave it alone.`, 'Third pour', { pourSeconds }],
       [pullAt, third, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even though coffee is still on the bed. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
     ];
   }
@@ -336,15 +337,15 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     const [first, second, third] = pours;
     const pullEnd = timeLabel(pullStart + source.pullWindowSeconds);
     if (technique.id === 'glitch-v60-guide') return [
-      [0, first.total, `Pour ${first.total}g by ${timeLabel(first.end)} in small circles from the center, then stir 5 times with a spoon so every ground is wet.`, 'First pour & stir'],
-      [second.start, second.total, `Pour ${second.amount}g, to ${second.total}g total, by ${timeLabel(second.end)}, in steady circles around the center. No more stirring.`, 'Second pour'],
-      [third.start, water, `Pour the last ${third.amount}g, to ${water}g total, by ${timeLabel(third.end)}: a little slower and calmer, in small circles around the center. Then leave it alone.`, 'Third pour'],
+      [0, first.total, `Pour ${first.total}g by ${timeLabel(first.end)} in small circles from the center, then stir 5 times with a spoon so every ground is wet.`, 'First pour & stir', { pourSeconds: first.end - first.start }],
+      [second.start, second.total, `Pour ${second.amount}g, to ${second.total}g total, by ${timeLabel(second.end)}, in steady circles around the center. No more stirring.`, 'Second pour', { pourSeconds: second.end - second.start }],
+      [third.start, water, `Pour the last ${third.amount}g, to ${water}g total, by ${timeLabel(third.end)}: a little slower and calmer, in small circles around the center. Then leave it alone.`, 'Third pour', { pourSeconds: third.end - third.start }],
       [pullStart, water, `Finish between ${timeLabel(pullStart)} and ${pullEnd}: lift the dripper off the server, even if coffee is still on the bed. Glitch stops the brew before it drains, for a clean, sweet cup.`, 'Lift the dripper'],
     ];
     return [
-      [0, first.total, `Pour ${first.total}g by ${timeLabel(first.end)} with the spout low: start in the center and drift outward in small circles so every ground is wet. Do not stir or swirl.`, 'First pour'],
-      [second.start, second.total, `Pour ${second.amount}g, to ${second.total}g total, by ${timeLabel(second.end)}, in small circles kept around the center.`, 'Second pour'],
-      [third.start, water, `Pour the last ${third.amount}g, to ${water}g total, by ${timeLabel(third.end)}, in small circles kept around the center. Then leave it alone.`, 'Third pour'],
+      [0, first.total, `Pour ${first.total}g by ${timeLabel(first.end)} with the spout low: start in the center and drift outward in small circles so every ground is wet. Do not stir or swirl.`, 'First pour', { pourSeconds: first.end - first.start }],
+      [second.start, second.total, `Pour ${second.amount}g, to ${second.total}g total, by ${timeLabel(second.end)}, in small circles kept around the center.`, 'Second pour', { pourSeconds: second.end - second.start }],
+      [third.start, water, `Pour the last ${third.amount}g, to ${water}g total, by ${timeLabel(third.end)}, in small circles kept around the center. Then leave it alone.`, 'Third pour', { pourSeconds: third.end - third.start }],
       [pullStart, water, `Finish between ${timeLabel(pullStart)} and ${pullEnd}: lift the dripper off the server, even if coffee is still on the bed. Glitch stops the brew before it drains, for a clean, sweet cup.`, 'Lift the dripper'],
     ];
   }
@@ -367,7 +368,7 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
       : index === 1
         ? `Pour to ${total}g total over about ${pourLength} seconds, in circles across the bed so the stream stirs the grounds a little.`
         : `Pour to ${total}g total over about ${pourLength} seconds: a thin, quiet stream on the center only, so the bed stays still.${index === plan.count - 1 ? ' Then leave it alone.' : ''}`,
-    index === 0 ? 'Bloom' : index === plan.count - 1 ? 'Last pour' : `Pour ${index + 1}`]);
+    index === 0 ? 'Bloom' : index === plan.count - 1 ? 'Last pour' : `Pour ${index + 1}`, { pourSeconds: pourLength }]);
     return [...steps, [finishBy - 5, water, `Finish by ${timeLabel(finishBy)}: lift the dripper off the server, even if it is still dripping.`, 'Lift the dripper']];
   }
   if (technique.id === 'rao-two-stage') return [
@@ -387,27 +388,27 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
       [0, bloomWater, intent.finesRisk === 'high'
         ? `Bloom with ${bloomWater}g from the center. Wet every ground gently without stirring, then rest until ${timeLabel(mainPourStart)}.`
         : `Bloom with ${bloomWater}g from the center. Stir vigorously until every ground is wet, then rest until ${timeLabel(mainPourStart)}.`, 'Bloom'],
-      [mainPourStart, water, `Begin one slow, continuous center pour. Keep the water line low and reach ${water}g around ${timeLabel(mainPourEnd)}.`, 'Continuous pour'],
+      [mainPourStart, water, `Begin one slow, continuous center pour. Keep the water line low and reach ${water}g around ${timeLabel(mainPourEnd)}.`, 'Continuous pour', { pourSeconds: mainPourEnd - mainPourStart }],
       [mainPourEnd, water, intent.finesRisk === 'high'
         ? 'Stop pouring and let the bed draw down without stirring.'
         : 'Stop pouring, stir once around the edge to wash down any high grounds, then let the bed draw down.', 'Draw down'],
     ];
   }
   if (technique.id === 'kurasu-controlled-pulses') return [
-    [0, bloom, `Bloom with ${bloom}g over 10 seconds, then move a teaspoon back and forth through the bed 2–3 times.`, 'Bloom & stir'],
-    [40, round(water * 0.5), `Pour more firmly in a small center circle to ${round(water * 0.5)}g total over about 10 seconds.`, 'Second pour'],
-    [70, round(water * 0.75), `Pour gently in a small center circle to ${round(water * 0.75)}g total over about 10 seconds.`, 'Third pour'],
+    [0, bloom, `Bloom with ${bloom}g over 10 seconds, then move a teaspoon back and forth through the bed 2–3 times.`, 'Bloom & stir', { pourSeconds: 10 }],
+    [40, round(water * 0.5), `Pour more firmly in a small center circle to ${round(water * 0.5)}g total over about 10 seconds.`, 'Second pour', { pourSeconds: 10 }],
+    [70, round(water * 0.75), `Pour gently in a small center circle to ${round(water * 0.75)}g total over about 10 seconds.`, 'Third pour', { pourSeconds: 10 }],
     [100, water, `Finish gently at ${water}g, then glide the spoon once around the surface to level the bed.`, 'Final pour & stir'],
   ];
   return [
     [0, round(water * 0.2), `Bloom with ${round(water * 0.2)}g from the center. Wet the entire bed, then gently swirl at 0:10 and rest until 0:45.`, 'Bloom & swirl'],
-    [45, round(water * 0.4), `Pour in a controlled spiral to ${round(water * 0.4)}g by 1:00, keeping the stream low and off the paper.`, 'Pour 1'],
+    [45, round(water * 0.4), `Pour in a controlled spiral to ${round(water * 0.4)}g by 1:00, keeping the stream low and off the paper.`, 'Pour 1', { pourSeconds: 15 }],
     [60, round(water * 0.4), 'Pause until 1:10.', 'Rest'],
-    [70, round(water * 0.6), `Pour in the same controlled spiral to ${round(water * 0.6)}g by 1:20.`, 'Pour 2'],
+    [70, round(water * 0.6), `Pour in the same controlled spiral to ${round(water * 0.6)}g by 1:20.`, 'Pour 2', { pourSeconds: 10 }],
     [80, round(water * 0.6), 'Pause until 1:30.', 'Rest'],
-    [90, round(water * 0.8), `Pour in the same controlled spiral to ${round(water * 0.8)}g by 1:40.`, 'Pour 3'],
+    [90, round(water * 0.8), `Pour in the same controlled spiral to ${round(water * 0.8)}g by 1:40.`, 'Pour 3', { pourSeconds: 10 }],
     [100, round(water * 0.8), 'Pause until 1:50.', 'Rest'],
-    [110, water, `Pour in the same controlled spiral to ${water}g by 2:00.`, 'Final pour'],
+    [110, water, `Pour in the same controlled spiral to ${water}g by 2:00.`, 'Final pour', { pourSeconds: 10 }],
     [120, water, 'Give the brewer one gentle swirl to level the bed, then let it draw down.', 'Swirl & draw down'],
   ];
 }

@@ -13,6 +13,7 @@ import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
 import { generateV60HotWithFallback } from '../src/lib/v60Generation.js';
 import { generateV60SwitchRecipe } from '../src/lib/v60SwitchAdapter.js';
+import { flowBand, flowLabel, holdForPour, pourTargets } from '../src/lib/scale/scaleSession.js';
 import { activePourCue, buildTimerSteps, sourceTimerMode, sourceTimerTotalSeconds, pullWindowSeconds } from '../src/lib/brewTimerSteps.js';
 import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
 import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
@@ -264,6 +265,31 @@ test('Glitch gives the same kettle setting in chat and the sheet without changin
   }
 });
 
+function checkTimedPours(recipe) {
+  const steps = buildTimerSteps(recipe);
+  let previous = 0;
+  for (const { stepIndex, targetG } of pourTargets(steps)) {
+    const { step } = steps[stepIndex];
+    const speed = (targetG - previous) / (step.pourSeconds ?? step.durationSeconds);
+    assert.ok(step.gramsPerSecond > 0);
+    assert.equal(flowLabel(speed, flowBand(step.gramsPerSecond)), 'Steady');
+    previous = targetG;
+  }
+  return steps;
+}
+
+test('V60 shop pours use the active pour time and retain the lift during drawdown', () => {
+  for (const id of ['mameya-three-pour', 'mameya-card-five', 'mameya-card-six', 'glitch-card', 'glitch-v60-guide', 'leaves-v60-card']) {
+    for (const dose of [12, 20, 30]) {
+      const recipe = generateV60RecipeForTechnique(id, {}, { dose });
+      const steps = checkTimedPours(recipe);
+      const last = steps.at(-2);
+      assert.equal(activePourCue(recipe, last, last.step.pourSeconds * 1000).name, 'Drawdown');
+      assert.equal(activePourCue(recipe, last, 0, true).name, 'Drawdown');
+    }
+  }
+});
+
 test('both Origami cards are usable on each Wave without conflating their clocks or filters', async () => {
   for (const size of ['155', '185']) for (const shop of ['Glitch', 'Leaves']) {
     const userText = `Adapt the ${shop} Origami card to Kalita ${size} for jar 2 at 20g`;
@@ -281,7 +307,23 @@ test('both Origami cards are usable on each Wave without conflating their clocks
     assert.deepEqual(view.steps.map(s => s.timeSeconds), shop === 'Leaves' ? [0, 30, 50, 105] : [0, 35, 80, 150]);
     assert.deepEqual(view.steps.slice(0, 3).map(s => s.waterTotal), shop === 'Leaves' ? [46, 200, 308] : [53, 187, 320]);
     for (let dose = size === '155' ? 12 : 15; dose <= (size === '155' ? 20 : 36); dose++) {
-      const resized = manualSourceRecipeView(createRecipePreview({ recipe: card.after, dose }));
+      const next = createRecipePreview({ recipe: card.after, dose });
+      const resized = manualSourceRecipeView(next);
+      const timerSteps = checkTimedPours(next);
+      assert.equal(timerSteps.at(-1).step.name, 'Lift');
+      const last = timerSteps[2];
+      const end = last.step.durationSeconds * 1000;
+      assert.equal(activePourCue(next, last, end + 1000, false).name, undefined);
+      assert.equal(activePourCue(next, last, end - 1000, true).name, 'Drawdown');
+      assert.equal(activePourCue(next, last, end).name, 'Drawdown');
+      if (shop === 'Leaves') {
+        const target = pourTargets(timerSteps)[1];
+        const middle = { timerSteps, stepIndex: 1, target, connected: true };
+        assert.equal(holdForPour({ ...middle, grams: target.targetG - 20 }), true);
+        assert.equal(holdForPour({ ...middle, grams: target.targetG, reachedAtMs: { 1: 51000 } }), false);
+        assert.equal(resized.sourceTemperatureLabel, '90°C');
+        if (dose === 20) assert.deepEqual(timerSteps.slice(0, 3).map(t => t.step.gramsPerSecond), [5.1, 10.3, 7.2]);
+      }
       assert.equal(resized.steps[2].waterTotal, resized.waterGrams);
       for (let i = 0; i < 3; i++) assert.ok(resized.steps[i].timeSeconds + resized.steps[i].durationSeconds < resized.steps[i + 1].timeSeconds);
     }
@@ -303,7 +345,7 @@ test('Japan video request after classic V60 yields a scalable, one-kettle Switch
     assert.equal(next.temperature.value, 90);
     assert.equal(view.timerReady, true);
     assert.equal(sourceTimerMode(next), 'automatic');
-    const timer = buildTimerSteps(next);
+    const timer = checkTimedPours(next);
     assert.deepEqual(timer.map(s => s.startSeconds), view.steps.map(s => s.timeSeconds));
     assert.deepEqual(timer.map(s => s.step.action), view.steps.map(s => s.action));
     assert.equal(sourceTimerTotalSeconds(next), timer.at(-1).startSeconds + 60);

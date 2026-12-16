@@ -10,6 +10,7 @@ import { buildBrewActivity } from '../src/lib/brewLiveActivity.js';
 import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
 import { holdForPour, POUR_STALL, pourTargets } from '../src/lib/scale/scaleSession.js';
 import { generateV60SwitchRecipe } from '../src/lib/v60SwitchAdapter.js';
+import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 
 const recipe = generateV60SwitchRecipe({}, { dose: 20, roast: 'medium' });
 const timerSteps = buildTimerSteps(recipe);
@@ -39,13 +40,16 @@ assert.equal(held.state.steps[1].seconds, null);
 assert.deepEqual(held.alerts, [], 'no "Steep" alert while pour 2 is still going');
 
 // --- The real hook --------------------------------------------------------
+const wave = generateManualSourceTechniqueOption('leaves-pinn-wave-185-guide', {}, {
+  device: 'kalita', size: '185', mode: 'hot', dose: 20, grinder: 'fellow-ode-gen2',
+}).recipe;
 const probe = `
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { useBrewTimer } from '/src/hooks/useBrewTimer.js';
 window.clock = 100000;
 Date.now = () => window.clock;
-const recipe = ${JSON.stringify(recipe)};
+const recipe = location.search === '?wave' ? ${JSON.stringify(wave)} : ${JSON.stringify(recipe)};
 const holdStepRef = { current: (index) => window.holdPour === true && index === 1 };
 function Probe() {
   const timer = useBrewTimer(recipe, 'pour-hold', { holdStepRef });
@@ -112,8 +116,25 @@ try {
   await at(76);
   await waitFor(() => window.timer.stepIndex === 2);
   assert.equal(await page.evaluate(() => window.timer.totalMs), 170000);
+  // The Wave uses a source clock. Starting its center pour 8s late
+  // should move its 1:45 lift to 1:53, preserving time to drain.
+  await page.goto(page.url() + '?wave');
+  await waitFor(() => window.timer?.phase === 'countdown');
+  await page.evaluate(() => { window.timer.beginRunning(100000); window.holdPour = true; });
+  await at(31);
+  await waitFor(() => window.timer.stepIndex === 1);
+  await at(58);
+  await waitFor(() => window.timer.holding);
+  await page.evaluate(() => { window.holdPour = false; });
+  await waitFor(() => window.timer.stepIndex === 2);
+  assert.equal(await page.evaluate(() => window.timer.totalMs), 113000);
+  await at(105);
+  await waitFor(() => window.timer.globalElapsedMs === 105000);
+  assert.equal(await page.evaluate(() => window.timer.stepIndex), 2);
+  await at(113);
+  await waitFor(() => window.timer.stepIndex === 3);
   assert.deepEqual(errors, []);
-  console.log('V60 Switch pour hold passed: the steep waits for pour 2 on the scale, then runs its full length');
+  console.log('V60 Switch steep and Leaves Wave lift both respect delayed pours');
 } finally {
   await browser?.close();
   await server.close();

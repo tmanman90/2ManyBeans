@@ -140,7 +140,7 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
 
   const sourceTotalSeconds = sourceTimerTotalSeconds(recipe);
   const totalMs = sourceTotalSeconds != null
-    ? sourceTotalSeconds * 1000
+    ? sourceTotalSeconds * 1000 + heldMs
     : effectiveRecipe?.totalBrewTimeSeconds != null
       ? effectiveRecipe.totalBrewTimeSeconds * 1000 + heldMs
       : 0;

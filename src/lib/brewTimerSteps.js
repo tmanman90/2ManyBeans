@@ -65,18 +65,22 @@ export function pullWindowSeconds(recipe) {
 // intact so pausing and resuming never shifts the valve or lift cue.
 export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null) {
   const stage = timerStep?.step;
-  if (recipe?.technique === 'leaves-v60-card' && stage?.pourSeconds > 0) {
-    const remainingMs = stage.pourSeconds * 1000 - elapsedMs;
-    if (!(scaleReached ?? (remainingMs <= 0))) return { remainingMs };
-    if (timerStep.index === 0) return { name: 'Wait', action: 'Leave the bed still. Next, repeat the spiral with a faster stream.' };
+  const seconds = stage?.pourSeconds ?? (stage?.kind === 'pour' ? stage.durationSeconds : null);
+  if (!(seconds > 0)) return null;
+  const remainingMs = seconds * 1000 - elapsedMs;
+  // With a scale, follow the water actually poured. Otherwise use the recipe clock.
+  const done = scaleReached ?? (remainingMs <= 0);
+  const wave = recipe?.sourceProjection?.sourceId?.startsWith('leaves-pinn-wave-');
+  if (wave || recipe?.technique === 'leaves-v60-card') {
+    if (!done) return { remainingMs };
+    if (timerStep.index === 0) return { name: 'Wait', action: wave
+      ? 'Let it bloom. Next, pour faster in small circles inside the paper.'
+      : 'Leave the bed still. Next, repeat the spiral with a faster stream.' };
     if (timerStep.index === 1) return { name: 'Wait', action: 'Pause. Hold the next pour steady in the center.' };
     return { name: 'Drawdown', action: 'Let the coffee drain without swirling. Lift on cue, even if water remains.' };
   }
   if (stage?.pourPath && stage.kind === 'pour') {
-    const remainingMs = stage.durationSeconds * 1000 - elapsedMs;
-    // With a scale, follow the water actually poured. Otherwise the pour
-    // duration gives the cue. Neither changes the scheduled next pour.
-    if (!(scaleReached ?? (remainingMs <= 0))) return { remainingMs };
+    if (!done) return { remainingMs };
     if (stage.id === 'first') return { name: 'Wait', action: 'Let it bloom. Next, pour in steady circles inside the paper.' };
     if (stage.id === 'second') return { name: 'Wait', action: 'Let it drain. Next, start in small circles and finish with a straight center pour.' };
     const lift = glitchLiftWindow(recipe.sourceProjection);
@@ -87,10 +91,15 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
         : 'Let it drain without swirling. Lift at the cue or sooner if the bed is dry.',
     };
   }
-  if (!recipe?.sourceProjection?.sourceExecution?.showPourDuration
-      || stage?.kind !== 'pour' || !(stage.durationSeconds > 0)) return null;
-  const remainingMs = stage.durationSeconds * 1000 - elapsedMs;
-  if (remainingMs > 0) return { remainingMs };
+  if (recipe?.steps?.[timerStep.index + 1]?.name === 'Lift the dripper') {
+    return done ? { name: 'Drawdown', action: 'Let the coffee drain. Lift on cue, even if water remains.' } : { remainingMs };
+  }
+  const execution = recipe?.sourceProjection?.sourceExecution;
+  if (recipe?.sourceProjection?.sourceId?.startsWith('mameya-wave-') && timerStep.index === execution?.stages?.length - 1) {
+    return done ? { name: 'Drawdown', action: 'Let the bed drain. Finish when the stream slows to occasional drips.' } : { remainingMs };
+  }
+  if (!execution?.showPourDuration || stage.kind !== 'pour') return null;
+  if (!done) return { remainingMs };
   if (stage.valve === 'closed') {
     return { name: 'Steep', action: 'Keep the valve closed. Open it at the next cue.' };
   }
@@ -157,11 +166,21 @@ export async function saveBrewTimingEvent(onSaveTimingEvent, event) {
   }
 }
 
+// Only the active pour has a flow target. The interval to the next step
+// often includes a rest, and a valve step may separate two water targets.
+function withPourFlow(step, previousWater) {
+  const seconds = step.pourSeconds ?? (step.kind === 'pour' ? step.durationSeconds : null);
+  const grams = step.waterTotal - previousWater;
+  if (step.gramsPerSecond > 0 || !(seconds > 0) || !(grams > 0)) return step;
+  return { ...step, gramsPerSecond: Math.round(10 * grams / seconds) / 10 };
+}
+
 function buildSourceTimerSteps(recipe) {
   if (sourceTimerMode(recipe) !== 'automatic') return null;
   const stages = sourceTimerDisplayStages(recipe);
   const total = sourceTimerTotalSeconds(recipe);
   const out = [];
+  let previousWater = 0;
   for (let index = 0; index < stages.length; index += 1) {
     const stage = stages[index];
     const start = stage?.trigger?.seconds;
@@ -182,14 +201,16 @@ function buildSourceTimerSteps(recipe) {
       startSeconds: start,
       durationSeconds: Number.isFinite(nextStart) && nextStart > start ? nextStart - start : null,
       openEnded: !Number.isFinite(nextStart) || nextStart === start,
-      step: {
+      step: withPourFlow({
         ...stage,
-        name: stage.kind === 'finish' && glitchLiftWindow(recipe.sourceProjection) ? 'Lift'
+        name: stage.kind === 'finish' && recipeEndsWithPull(recipe) ? 'Lift'
           : stage.kind === 'pour' ? 'Pour' : stage.kind === 'valve' ? 'Valve' : 'Step',
         action: stage.label,
         ...(water ? { water, waterTotal: water.value, waterUnit: water.unit } : {}),
-      },
+        ...(stage.id === 'center' && recipe.sourceProjection.sourceId?.startsWith('leaves-pinn-wave-') ? { waitForPour: true } : {}),
+      }, previousWater),
     });
+    if (water) previousWater = water.value;
   }
   return out;
 }
@@ -290,7 +311,7 @@ export function buildTimerSteps(recipe) {
       const grams = step.waterTotal - (steps[i - 1]?.waterTotal || 0);
       step = { ...step, gramsPerSecond, pourSeconds: Math.max(3, Math.round(grams / gramsPerSecond)), waitForPour: i === 2 };
     }
-    out.push({ index: i, startSeconds: start, durationSeconds: nextStart - start, step });
+    out.push({ index: i, startSeconds: start, durationSeconds: nextStart - start, step: withPourFlow(step, steps[i - 1]?.waterTotal ?? 0) });
   }
   return out;
 }

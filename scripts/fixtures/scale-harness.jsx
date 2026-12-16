@@ -12,6 +12,10 @@ import { generateManualSourceTechniqueOption } from '../../src/lib/ruphus/techni
 const params = new URLSearchParams(location.search);
 const recipe = params.has('leaves20')
   ? generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 20, grinder: 'fellow-ode-gen2' })
+  : params.has('leavesWave')
+  ? generateManualSourceTechniqueOption('leaves-pinn-wave-185-guide', {}, {
+    device: 'kalita', size: '185', mode: 'hot', dose: 20, grinder: 'fellow-ode-gen2',
+  }).recipe
   : params.has('glitch12')
   ? generateManualSourceTechniqueOption('glitch-origami-wave-155-2026', {}, {
     device: 'kalita', size: '155', mode: 'hot', dose: 12, grinder: 'fellow-ode-gen2',
@@ -20,7 +24,7 @@ const recipe = params.has('leaves20')
 const earlierCurve = Array.from({ length: 200 }, (_, second) => Math.min(318, second < 12 ? second * 5 : second < 40 ? 60 : second < 58 ? 60 + (second - 40) * 4.6 : second < 90 ? 144 : 144 + (second - 90) * 5));
 const bean = {
   id: 'fixture-kenya',
-  name: params.has('leaves20') ? 'Mexico La Joya' : 'Kenya AA, washed',
+  name: params.has('leaves20') || params.has('leavesWave') ? 'Mexico La Joya' : 'Kenya AA, washed',
   handBrewTimingMemory: [{
     sessionId: 'earlier', beanId: 'fixture-kenya', device: 'kalita', mode: 'hot', createdAt: 1000,
     scaleSummary: { protocol: 'fake', firstWaterAtMs: 1000, curve: earlierCurve, perStep: [], finalWaterG: 318 },
