@@ -2,6 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clientSessionWrite, continuePrevious, inflateAgentSession, normalizeAgentSession, prepareSession, restoreChatMessage, sessionAge, sessionPresentation, startNewChat, retainActionReceipt } from '../src/lib/ruphus/session.js';
 
+test('restoring a bean card and retry drops a foreign recipe reference without changing a real recipe launch', () => {
+  const clean = { surface: 'bean_card', coffeeRef: 'bean2', sessionId: 'same-session' };
+  const contextRef = { ...clean, launchItem: { kind: 'recipe', ref: 'bean1-revision', method: 'v60_hot' } };
+  const session = { protocolVersion: 1, contextRef, launchContext: contextRef, messages: [
+    { role: 'assistant', text: 'Failed', errored: true, retry: { kind: 'agent', text: 'Hello?', contextRef } },
+  ] };
+  for (const restored of [normalizeAgentSession(session), inflateAgentSession(session)]) {
+    assert.deepEqual(restored.contextRef, clean);
+    assert.deepEqual(restored.launchContext, clean);
+    assert.deepEqual(restored.messages[0].retry.contextRef, clean);
+  }
+  const recipe = { ...contextRef, surface: 'recipe_kalita_v60', coffeeRef: 'bean1' };
+  assert.equal(normalizeAgentSession({ contextRef: recipe }).contextRef.launchItem.ref, 'bean1-revision');
+});
+
 test('Undo retires only the exact saved-revision controls, including after hydration', () => {
   const saved = { id: 'save', type: 'action_receipt', mode: 'promote_attempt', status: 'succeeded', revisionId: 'revision', coffeeId: 'coffee', slotKey: 'kalita_hot', undoAvailable: true, executionAvailable: true };
   const other = { ...saved, id: 'other', revisionId: 'other-revision' };

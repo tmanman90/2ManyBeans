@@ -30,6 +30,7 @@ const turnId = 'new-turn';
 const grinder = 'fellow-ode-gen2';
 
 async function scenario({ size, userText = request, conversation, ledger, dose = null, prior = [], roastLevel = 'Dark', capabilities = addRuphusAgentCapabilities().commandCapabilities,
+  contextRef = { surface: 'direct' }, evidenceByteCap = 16000, explanation = null,
   v60 = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20, grinder }) } = {}) {
   const kalita = size && generateKalitaRecipe({}, { size, dose: 20, grinder });
   const bean = { id: 'bean2', name: 'Kenya', status: 'ACTIVE', jarSlot: 2, roastLevel, handBrewRecipes: { v60, ...(kalita ? { kalita } : {}) } };
@@ -46,7 +47,8 @@ async function scenario({ size, userText = request, conversation, ledger, dose =
     readCoffee: async () => bean, readSetup: async () => ({ grinder }),
     readRecipe: async ({ slotKey }) => (slotKey === 'v60_hot' ? v60 : kalita) || { code: 'recipe_missing' },
   };
-  const context = await buildRuphusContext({ uid, userText, contextRef: { surface: 'direct' }, readers, evidenceByteCap: 16000,
+  readers.readLaunchItem = async () => ({ ok: false, code: 'launch_item_not_found' });
+  const context = await buildRuphusContext({ uid, userText, contextRef, readers, evidenceByteCap,
     priorTechniqueProposals: prior, commandCapabilities: capabilities,
     conversation: conversation || [{ role: 'assistant', content: 'On the V60, pour to 320g at 1:20, finishing around 3:00 to 3:30.' }],
     ledger: ledger || { entries: [{ kind: 'method_focus', status: 'available', namedCoffees: ['Kenya'], methodFocus: { displayName: 'hot V60' } }] },
@@ -71,7 +73,7 @@ async function scenario({ size, userText = request, conversation, ledger, dose =
     assert.equal(matches.length, 1);
     const [option] = matches;
     return { output: [{ type: 'function_call', call_id: 'pick', name: 'propose_recipe_change', arguments: JSON.stringify({
-      coffeeRef: read.coffeeRef, slot: read.slot, intent: 'recipe_preview', change: null, servingDoseGrams: dose,
+      coffeeRef: read.coffeeRef, slot: read.slot, intent: 'recipe_preview', change: null, servingDoseGrams: dose, explanation,
       experiment: { kind: read.sourceOptions ? 'manual_source_technique' : 'v60_technique', techniqueId: option.id, familyId: option.familyId, sourceId: option.sourceId },
     }) }] };
   } } };
@@ -355,6 +357,37 @@ test('both Origami cards are usable on each Wave without conflating their clocks
       for (let i = 0; i < 3; i++) assert.ok(resized.steps[i].timeSeconds + resized.steps[i].durationSeconds < resized.steps[i + 1].timeSeconds);
     }
   }
+});
+
+test('an old V60 revision on a bean card cannot break Switch requests or the next greeting', async () => {
+  const contextRef = { surface: 'bean_card', coffeeRef: 'bean2', sessionId: 'old',
+    launchItem: { kind: 'recipe', method: 'v60_hot', ref: 'different-bean-revision' } };
+  const userText = 'Scale the Japan video recipe to 20g for jar 2 on the V60 Switch 03.';
+  const options = { contextRef, userText, dose: 20, evidenceByteCap: 4096,
+    conversation: [{ role: 'assistant', content: 'The other coffee was 20g to 300g on V60. Was the cup thin but sweet and clean, or more sour, sharp, or muted?' }] };
+  const { run, context } = await scenario(options);
+  assert.equal(context.__ruphusLaunchContext.launchItem, undefined);
+  const result = await run();
+  assert.equal(result.ok, true, result.code);
+  assert.equal(result.artifacts[0].coffeeId, 'bean2');
+  assert.equal(result.artifacts[0].after.sourceId, 'japan-switch-03-hybrid');
+  assert.equal(result.artifacts[0].after.waterGrams, 320);
+  const greeting = await scenario({ ...options, userText: 'Hello?' });
+  assert.equal(greeting.context.__ruphusLaunchContext.launchItem, undefined);
+  await assert.rejects(scenario({ ...options, contextRef: { ...contextRef, surface: 'recipe_kalita_v60' } }), { code: 'launch_item_not_found' });
+  await assert.rejects(scenario({ ...options, contextRef: { ...contextRef, coffeeRef: 'unknown' } }), { code: 'cross_owner_or_context' });
+});
+
+test('a rejected model explanation cannot poison a valid fractional Switch preview', async () => {
+  const { run } = await scenario({ userText: 'Scale the Japan video recipe to 23.3g for jar 2 on the V60 Switch 03.',
+    dose: 23.3, explanation: 'I have saved this recipe for you.' });
+  const result = await run();
+  assert.equal(result.ok, true, result.code);
+  assert.equal(result.artifacts.length, 1);
+  assert.equal(result.artifacts[0].after.waterGrams, 372.8);
+  assert.equal(result.artifacts[0].explanation, null);
+  assert.match(result.text, /Tokyo hybrid/);
+  assert.doesNotMatch(result.text, /have saved/);
 });
 
 test('Japan video request after classic V60 yields a scalable, one-kettle Switch 03 hybrid', async () => {

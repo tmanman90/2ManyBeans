@@ -9,6 +9,18 @@ import { allowedAgentUids, deriveProposalReadiness, devReadFaultForRequest, enab
 import { inflateAgentSession } from '../src/lib/ruphus/session.js';
 import { recentProposalReviews } from '../src/lib/ruphus/proposalContinuity.js';
 
+test('failed sends stay retryable without replaying their instructions on a greeting', () => {
+  const text = 'Scale the Japan video recipe to 20g for jar 2 on the V60 Switch 03.';
+  const messages = [{ role: 'user', text }, { role: 'assistant', text: 'Retry', errored: true, retry: { kind: 'agent', text } }];
+  const session = { messages, lastActivityAt: 1000 };
+  const conversation = [{ role: 'user', content: text }];
+  assert.deepEqual(sessionReplayInputs({ session, conversation, now: 1000 }).conversation, []);
+  assert.equal(messages[1].retry.text, text);
+  const prior = [{ role: 'user', text: 'Coffee?' }, { role: 'assistant', text: 'Yes' }];
+  assert.deepEqual(sessionConversationForProvider({ ...session, messages: [...prior, ...messages] }, { now: 1000 }),
+    [{ role: 'user', content: 'Coffee?' }, { role: 'assistant', content: 'Yes' }]);
+});
+
 test('New chat excludes archived Aiden conversation from provider replay', () => {
   const session = { lastActivityAt: 1000, boundaryIndex: 2, messages: [
     { role: 'user', text: 'Use Aiden' }, { role: 'assistant', text: 'Aiden recipe advice' },

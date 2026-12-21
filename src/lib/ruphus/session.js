@@ -1,4 +1,5 @@
 import { SLOT_KEYS, slotDisplay } from '../brewSlots.js';
+import { cleanBeanCardLaunch } from './launch.js';
 
 const AGENT_PROTOCOL_VERSION = 1;
 const MAX_LEDGER_ENTRIES = 8;
@@ -16,7 +17,7 @@ function safeAgentRetry(retry) {
   // chat input, so do not silently alter a retry's requested text here.
   const text = textValue(retry.text);
   if (!text) return null;
-  const source = retry.contextRef;
+  const source = cleanBeanCardLaunch(retry.contextRef);
   const contextRef = {};
   if (source && typeof source === 'object') {
     for (const key of ['surface', 'coffeeRef', 'launchMethod', 'sessionId']) {
@@ -149,6 +150,11 @@ const boundedLedger = (ledger, { maxBytes = MAX_LEDGER_BYTES, maxEntries = MAX_L
   return { version: 1, entries, namedCoffees: [...new Set(entries.flatMap((entry) => entry.namedCoffees || entry.coffee?.name ? [entry.coffee?.name || entry.namedCoffees].flat() : []))].filter(Boolean), bytes: byteLength(JSON.stringify(entries)) };
 };
 
+function sessionLaunchContexts(session) {
+  const contextRef = cleanBeanCardLaunch(session.contextRef) || null;
+  return { contextRef, launchContext: cleanBeanCardLaunch(session.launchContext) || contextRef };
+}
+
 export function normalizeAgentSession(session, options = {}) {
   if (!session || typeof session !== 'object') return null;
   session = { ...session, messages: settleUndoneReceipts((Array.isArray(session.messages) ? session.messages : []).filter(Boolean)) };
@@ -166,12 +172,12 @@ export function normalizeAgentSession(session, options = {}) {
   const updatedAtValue = Number(session.updatedAt);
   const updatedAt = Number.isFinite(updatedAtValue) && updatedAtValue >= 0 ? Math.min(updatedAtValue, Date.now()) : lastActivityAt;
   const boundary = Number.isInteger(session.boundaryIndex) ? Math.max(0, Math.min(messages.length, session.boundaryIndex)) : 0;
-  return { protocolVersion: AGENT_PROTOCOL_VERSION, messages, turns: Array.isArray(session.turns) ? session.turns.slice() : [], contextRef: session.contextRef || null, launchContext: session.launchContext || session.contextRef || null, ledger: boundedLedger(session.ledger, options), boundaryIndex: boundary, lastActivityAt, launchHintConsumed: session.launchHintConsumed === true, historyWidened: session.historyWidened === true, pendingActionIds: Array.isArray(session.pendingActionIds) ? session.pendingActionIds.slice() : [], updatedAt };
+  return { protocolVersion: AGENT_PROTOCOL_VERSION, messages, turns: Array.isArray(session.turns) ? session.turns.slice() : [], ...sessionLaunchContexts(session), ledger: boundedLedger(session.ledger, options), boundaryIndex: boundary, lastActivityAt, launchHintConsumed: session.launchHintConsumed === true, historyWidened: session.historyWidened === true, pendingActionIds: Array.isArray(session.pendingActionIds) ? session.pendingActionIds.slice() : [], updatedAt };
 }
 export function inflateAgentSession(session, options = {}) {
   if (!session || session.protocolVersion !== AGENT_PROTOCOL_VERSION) return null;
   session = { ...session, messages: settleUndoneReceipts(session.messages) };
-  return { ...session, messages: session.messages.map((message) => {
+  return { ...session, ...sessionLaunchContexts(session), messages: session.messages.map((message) => {
     const retry = message.errored ? safeAgentRetry(message.retry) : null;
     return {
       id: textValue(message.id), role: message.role, content: textValue(message.text), createdAt: Number(message.createdAt) || Date.now(),

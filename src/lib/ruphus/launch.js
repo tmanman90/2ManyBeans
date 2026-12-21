@@ -2,6 +2,15 @@ import { HAND_BREW_SLOT_KEYS, SLOT_KEYS, slotDevice, slotForDevice, slotStorageP
 
 const RECORDED_SLOTS = new Set(SLOT_KEYS);
 
+// A bean card identifies a coffee only. Older recursive session merges
+// left a previous coffee's item on the card and on its saved retries.
+export function cleanBeanCardLaunch(context) {
+  if (context?.surface !== 'bean_card' || !context.launchItem) return context;
+  const clean = { ...context };
+  delete clean.launchItem;
+  return clean;
+}
+
 export function resolveTastingLaunchMethod(tasting = {}) {
   const recordedSlot = [tasting.cupContext?.method, tasting.agentProvenance?.slotKey, tasting.provenance?.slotKey, tasting.brewAttempt?.slotKey, tasting.slotKey]
     .map(value => String(value || '').trim().toLowerCase())

@@ -1,5 +1,6 @@
 import { canonicalHash, clone, validateLaunchContext } from '../../src/lib/ruphus/contracts.js';
 import { sanitizeEvidence } from '../../src/lib/ruphus/sanitizeEvidence.js';
+import { cleanBeanCardLaunch } from '../../src/lib/ruphus/launch.js';
 import { appendLedger, boundLedger, buildRotationSnapshot, MAX_LEDGER_BYTES, shouldWidenHistory } from './ruphusEvidence.js';
 import { bindRuphusTurn } from './ruphusTurnBinder.js';
 import { equipmentClarificationAnswer, explicitMethodFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
@@ -183,6 +184,7 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   if (contextRef?.uid || contextRef?.ownerId) throw Object.assign(new Error('owner identity is server-bound'), { code: 'forged_owner' });
   const launchValidation = validateLaunchContext(contextRef);
   if (!launchValidation.valid) throw Object.assign(new Error(launchValidation.errors.join('; ')), { code: 'invalid_launch_context' });
+  contextRef = cleanBeanCardLaunch(contextRef);
   if (typeof readers.listCoffees !== 'function') throw Object.assign(new Error('listCoffees reader is required'), { code: 'inventory_required' });
   const coffees = await readers.listCoffees({ uid });
   const setup = typeof readers.readSetup === 'function' ? await readers.readSetup({ uid }) : {};

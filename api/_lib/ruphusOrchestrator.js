@@ -537,6 +537,13 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       const safeResult = result?.artifact && Object.hasOwn(result.artifact, 'explanation')
         ? { ...result, artifact: { ...result.artifact, explanation: safeProposalExplanation(result.artifact.explanation) } }
         : result;
+      // The technique handoff reuses this text. Drop an invalid explanation
+      // before emitting the card so the fallback uses the guide's own copy.
+      if (safeResult?.artifact?.techniqueExperiment && safeResult.artifact.explanation
+        && checkedTriggers({ reply: safeResult.artifact.explanation, userTurn: userText, trace,
+          evidence: runtimeEvidence(toolEvidence), methodBinding: context?.methodBinding, context }).length) {
+        safeResult.artifact.explanation = null;
+      }
       trace.toolEvents.push({ name: request.name, outcome: safeResult?.ok === false ? 'failed' : 'succeeded', ...(safeResult?.code ? { code: safeResult.code } : {}), ...(request.args?.slot || request.args?.slotKey ? { slot: request.args.slot || request.args.slotKey } : {}), ...(request.args?.coffeeRef ? { target: request.args.coffeeRef } : {}) });
       toolEvidence.push({ callId: request.callId, name: request.name, result: safeResult });
       if (READS.has(request.name)) trace.reads.push({ name: request.name, at: new Date().toISOString() });

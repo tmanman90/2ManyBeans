@@ -98,7 +98,21 @@ export async function retryUnavailableEvidence({ session, context, tools, force 
 }
 export function sessionConversationForProvider(session, { now = Date.now(), includeStale = false } = {}) {
   if (!session || (!includeStale && sessionAge({ lastActivityAt: session.lastActivityAt, now }).state === 'stale')) return [];
-  return (session.messages || []).slice(session.boundaryIndex || 0).filter((message) => !message.errored).map((message) => ({ role: message.role, content: message.text })).filter((message) => message.role === 'user' || message.role === 'assistant');
+  const messages = (session.messages || []).slice(session.boundaryIndex || 0);
+  return messages.filter((message, index) => {
+    if (message.errored) return false;
+    // A failed send stays visible for retry. Replaying its unanswered
+    // instruction on a later turn can trigger an unrelated proposal.
+    const next = messages[index + 1];
+    if (message.role === 'user' && next?.role === 'assistant' && next.errored
+      && next.retry?.text === message.text && !next.artifacts?.length) {
+      // A successful retry can follow the error without another user bubble.
+      let cursor = index + 2;
+      while (messages[cursor]?.errored) cursor++;
+      return messages[cursor]?.role === 'assistant';
+    }
+    return message.role === 'user' || message.role === 'assistant';
+  }).map((message) => ({ role: message.role, content: message.text }));
 }
 export function trialReceiptsForSession(session, { now = Date.now() } = {}) {
   if (!session || sessionAge({ lastActivityAt: session.lastActivityAt, now }).state === 'stale') return [];
@@ -201,7 +215,8 @@ export function sessionReplayInputs({ session, conversation, ledger, continuePre
   const stale = Boolean(session && sessionAge({ lastActivityAt: session.lastActivityAt, now }).state === 'stale');
   if (stale) return { stale: true, resumed: continuePrevious === true, conversation: continuePrevious === true ? staleReplayConversation(session, { now }) : [], ledger: null, referenceLedger: continuePrevious === true ? replayFocusLedger(session?.ledger) : null };
   const storedConversation = sessionConversationForProvider(session, { now });
-  return { stale: false, resumed: false, conversation: storedConversation.length ? storedConversation : Array.isArray(conversation) ? conversation : [], ledger: ledger || session?.ledger || null, referenceLedger: null };
+  const hasStoredTurns = session?.messages?.length > (session?.boundaryIndex || 0);
+  return { stale: false, resumed: false, conversation: hasStoredTurns ? storedConversation : Array.isArray(conversation) ? conversation : [], ledger: ledger || session?.ledger || null, referenceLedger: null };
 }
 
 export function staleReplayConversation(session, { now = Date.now() } = {}) {
