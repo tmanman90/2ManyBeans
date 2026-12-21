@@ -478,7 +478,7 @@ export const AidenModal = ({ open, onClose, bean, recipe, result, loading, error
           <BeanChip bean={bean} />
 
           <RecipeTitleRow title={recipe.title} note={recipe.note} />
-          <RecipeProvenanceStrip provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: 'aiden' } : recipeProvenance} />
+          <RecipeProvenanceStrip coffeeId={bean?.id} provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: 'aiden' } : recipeProvenance} />
           {attemptId && result?.status === 'uncertain' && onRetryAttempt && <Btn variant="ghost" onClick={onRetryAttempt} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Check Fellow again</Btn>}
           {attemptId && result?.status === 'uncertain' && onSendAsNewProfile && <Btn variant="ghost" onClick={onSendAsNewProfile} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Send as a new profile</Btn>}
           {attemptId && result?.status === 'profile_prepared' && onCompleteAttempt && <Btn variant="primary" onClick={handleAttemptComplete} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Start tasting</Btn>}

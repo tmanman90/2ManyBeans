@@ -29,6 +29,9 @@ async function writeActiveSession(db, uid, session, options = {}) {
   if (!db || !uid || !session) return;
   const normalized = normalizeAgentSession(session, options);
   const ref = activeSessionRef(db, uid);
+  // Replace each complete top-level field. A recursive merge can attach
+  // the previous recipe's launchItem to a different coffee's bean card.
+  const writeOptions = { mergeFields: Object.keys(normalized) };
   if (Number.isInteger(options.expectedBoundaryIndex)) {
     // New chat archives the active suffix transactionally. An older response
     // must not rewind that boundary when it finishes after the reset.
@@ -36,11 +39,11 @@ async function writeActiveSession(db, uid, session, options = {}) {
       const snapshot = await transaction.get(ref);
       const current = snapshot.exists ? normalizeAgentSession(snapshot.data()) : null;
       if ((current?.boundaryIndex || 0) !== options.expectedBoundaryIndex) return false;
-      transaction.set(ref, normalized, { merge: true });
+      transaction.set(ref, normalized, writeOptions);
       return true;
     });
   }
-  await ref.set(normalized, { merge: true });
+  await ref.set(normalized, writeOptions);
   return true;
 }
 

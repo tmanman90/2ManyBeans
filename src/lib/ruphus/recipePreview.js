@@ -7,7 +7,7 @@
 
 import { generateKalitaRecipe } from '../kalitaAdapter.js';
 import { validTimerEnd } from '../brewTimerSteps.js';
-import { createV60RatioExperiment, generateV60RecipeForTechnique } from '../v60Adapter.js';
+import { createV60RatioExperiment, generateV60RecipeForTechnique, resizeShopV60, usesShopDoseSchedule, V60_EXPLICIT_RATIO_RULE_ID } from '../v60Adapter.js';
 import { generateV60SwitchRecipe, resizeSwitchHybrid, switchResizeRatio } from '../v60SwitchAdapter.js';
 import { generateV60IcedRecipe } from '../v60IcedAdapter.js';
 import { generateKalitaIcedRecipe } from '../kalitaIcedAdapter.js';
@@ -113,8 +113,14 @@ function doseBounds(recipe, route) {
   return null;
 }
 
+// Shop timing changes even on a one-gram resize within a dose band.
+export function v60PreviewProfile(recipe, dose) {
+  if (usesShopDoseSchedule(recipe)) return `${recipe.technique}:${dose}`;
+  return dose <= 18 ? 'small-12-18' : dose <= 24 ? 'medium-19-24' : 'large-25-30';
+}
+
 function profileFor(recipe, route, dose) {
-  if (route === 'v60-hot') return dose <= 18 ? 'small-12-18' : dose <= 24 ? 'medium-19-24' : 'large-25-30';
+  if (route === 'v60-hot') return v60PreviewProfile(recipe, dose);
   if (route === 'kalita-hot') return dose > 30 ? 'large-185' : recipe.kalitaSize === '155' ? (dose > 18 ? '155-extended' : '155-small') : dose <= 22 ? '185-standard' : '185-large';
   if (route === 'kalita-iced') return recipe.kalitaSize === '155' ? 'wave-155-12-20' : dose > 30 ? 'wave-185-31-36' : 'wave-185-15-30';
   if (route === 'v60-switch-hot') return 'switch-15-30';
@@ -160,9 +166,11 @@ function recognizedV60Source(recipe) {
       return finitePositive(final) ? values.map((value) => value / final) : [];
     };
     const actualShape = scheduleShape(recipe.steps);
-    const generatedShape = scheduleShape(generated.steps);
+    const reference = usesShopDoseSchedule(recipe) && recipe.sourceLineage.adaptationRuleId === V60_EXPLICIT_RATIO_RULE_ID
+      ? createV60RatioExperiment(generated, recipe.ratio) : generated;
+    const generatedShape = scheduleShape(reference.steps);
     const actualWaterShape = scheduleWaterShape(recipe.steps);
-    const generatedWaterShape = scheduleWaterShape(generated.steps);
+    const generatedWaterShape = scheduleWaterShape(reference.steps);
     const sameWaterShape = actualWaterShape.length === generatedWaterShape.length
       && actualWaterShape.length > 0
       && actualWaterShape.every((value, index) => Math.abs(value - generatedWaterShape[index]) <= 0.015);
@@ -400,7 +408,7 @@ function regeneratedPreview(recipe, route, dose, ratio, options) {
     // ordinary profile boundary. Regenerate the source technique at the new
     // dose, then replay the explicit 10–25 experiment instead of silently
     // snapping back to the default 15–18.5 generation envelope.
-    if (ratio != null && recipe.sourceLineage?.adaptationRuleId === 'v60-explicit-ratio-adaptation-v1') {
+    if (ratio != null && recipe.sourceLineage?.adaptationRuleId === V60_EXPLICIT_RATIO_RULE_ID) {
       const techniqueId = recipe.sourceLineage?.technique || recipe.technique;
       const sourceIntent = { ...intent };
       delete sourceIntent.targetRatio;
@@ -547,7 +555,12 @@ export function createRecipePreview({ recipe, dose, requestedDose, ratio, target
     if (recognizedSource?.customizedSchedule) {
       throw new RecipePreviewError('technique-conflict', 'This saved V60 has customized pours, so I cannot safely resize it without replacing that schedule. Keep the current dose or choose the saved source-backed technique explicitly.');
     }
-    const regenerated = regeneratedPreview(recipe, route, targetDose, targetRatioValue, { intent, configuration });
+    // Regenerate at the card's own ratio. Rounding 200/13 to 15.4 for
+    // the display must not change water amounts on subsequent resizes.
+    const useShopDose = route === 'v60-hot' && usesShopDoseSchedule(recipe) && ratio == null && targetRatio == null;
+    const regenerated = useShopDose
+      ? resizeShopV60(recipe, targetDose, configuration, intent)
+      : regeneratedPreview(recipe, route, targetDose, targetRatioValue, { intent, configuration });
     const checkedGenerated = validateRecipePreview(regenerated, { dose: targetDose, targetRatio: targetRatioValue });
     if (!checkedGenerated.valid) throw new RecipePreviewError('invalid-derived-recipe', `Derived recipe preview is unavailable: ${checkedGenerated.errors.join(', ')}.`, checkedGenerated);
     if (recognizedSource && (regenerated.technique !== recognizedSource.techniqueId
@@ -569,6 +582,9 @@ export function createRecipePreview({ recipe, dose, requestedDose, ratio, target
       ? { ...regenerated, techniqueLabel: sourceTechniqueLabel }
       : regenerated;
     return annotate(displayRecipe, sourceRecipe, targetDose, targetRatioValue, route, true, normalized.normalization);
+  }
+  if (route === 'v60-hot' && usesShopDoseSchedule(recipe) && !ratioChanged && recipe.coffeeGrams === targetDose) {
+    return annotate(recipe, sourceRecipe, targetDose, targetRatioValue, route, false, normalized.normalization);
   }
   // Some published iced Kalita sources intentionally do not claim a final
   // beverage ratio because the source does not require complete ice melt.

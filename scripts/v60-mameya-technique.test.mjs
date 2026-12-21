@@ -42,15 +42,13 @@ assert.equal(exact.sourceLineage.parameterSources.temperature, 'mameya-three-pou
 assert.equal(exact.sourceLineage.parameterSources.cadence, 'mameya-three-pour-observed-v1');
 assert.match(exact.sourceLineage.adaptation, /^Observed method: Koffee Mameya/);
 
-// 20g: 100g pours (the staff's numbers). The staff said 95 s, but that left
-// 8 s of drain after a 17 s pour on a deeper bed; since 2026-12-12 the lift
-// keeps the card's 10 s drain and moves 2 s per gram (Tal's call): by 1:45.
+// The 20g home schedule keeps three equal pours and a longer lift window.
 const twenty = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 20 });
 assert.deepEqual(twenty.steps.map((step) => step.waterTotal), [100, 200, 300, 300]);
-assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 35, 70, 100]);
-assert.equal(twenty.guideTargetSeconds, 105);
-assert.match(twenty.steps.at(-1).action, /by 1:45/);
-assert.match(generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 15 }).steps.at(-1).action, /by 1:35/);
+assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 35, 70, 125]);
+assert.equal(twenty.guideTargetSeconds, 125);
+assert.match(twenty.steps.at(-1).action, /at 2:05.*2:00 and 2:10/);
+assert.match(generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 15 }).steps.at(-1).action, /at 1:45/);
 
 // Every dose keeps the 35 s clock, a slow pour with a real pause, and the early pull.
 for (const dose of [15, 20, 30]) {
@@ -66,9 +64,9 @@ for (const dose of [15, 20, 30]) {
   assert.ok(recipe.guideTargetSeconds - third.timeSeconds - Number(third.action.match(/over about (\d+) seconds/)[1]) >= 10, `${dose}g: the dripper comes off at least the card's 10 s after the last pour ends`);
   const pourSeconds = Number(first.action.match(/over about (\d+) seconds/)[1]);
   assert.ok(second.timeSeconds - pourSeconds >= 5, `${dose}g leaves a pause between pours`);
-  assert.ok(recipe.guideTargetSeconds >= 90 + (dose - 12) * 2 - 3 && recipe.guideTargetSeconds <= 90 + (dose - 12) * 2 + 5, `${dose}g total moves about 2 s per gram from the card's 90 s`);
+  assert.equal(recipe.guideTargetSeconds, { 15: 105, 20: 125, 30: 145 }[dose]);
   assert.equal(pull.waterTotal, recipe.waterGrams);
-  assert.equal(recipe.guideTargetSeconds, pull.timeSeconds + 5);
+  assert.equal(recipe.guideTargetSeconds, pull.timeSeconds);
   assert.ok(buildTimerSteps(recipe).length === 4);
 }
 

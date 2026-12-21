@@ -85,6 +85,9 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
   const { handleLearn, ruphusProps } = useProfessorRuphus(updateBean, tastings, getBeanById);
   const aiden = useAidenBrew(updateBean);
   const handBrew = useHandBrew(updateBean, saveHandBrewTiming);
+  // Generation can replace the active revision while the sheet stays open.
+  // The bean captured when opening can still point to the other V60 variant.
+  const currentBrewBean = beans.find(item => item.id === handBrew.handBrewBean?.id) || handBrew.handBrewBean;
   const espresso = useEspressoBrew();
   const { handleBrewEspresso } = espresso;
   const openEspressoChat = useCallback(() => {
@@ -661,12 +664,12 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
         onKalitaSizeChange={handBrew.handleKalitaSizeChange}
         onV60VariantChange={handBrew.handleV60VariantChange}
         onKalitaIcedChillingMethodChange={handBrew.handleKalitaIcedChillingMethodChange}
-        bean={handBrew.handBrewBean}
+        bean={currentBrewBean}
         attemptId={handBrew.attemptContext?.id || null}
         revisionId={handBrew.attemptContext?.revisionId || null}
         provenanceSource={handBrew.attemptContext?.source || null}
         autoStartAttempt={handBrew.autoStartAttempt}
-        recipeProvenance={handBrew.handBrewBean?.recipeProvenance?.[slotForRecipe(handBrew.handBrewRecipe)] || null}
+        recipeProvenance={currentBrewBean?.recipeProvenance?.[slotForRecipe(handBrew.handBrewRecipe)] || null}
         onOpenRuphus={agentV3Enabled ? onOpenRuphus : undefined}
         onStartTasting={onStartTastingSession}
         userCoffeeGrams={handBrew.userCoffeeGrams}

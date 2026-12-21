@@ -49,10 +49,8 @@ export function pullTarget(recipe) {
   return recipe?.device === 'sd1' ? 'paper filter' : 'dripper';
 }
 
-// When to lift, for a recipe that ends with a pull: the last timed step
-// (Glitch 2:20-2:30, Leaves 2:00-2:05, Mameya's five-pour 2:15-2:20), which
-// matches that step's own words. The guide window can open earlier (Leaves
-// opens at 1:35), so "lift now" must wait for this step. Null otherwise.
+// Use the last timed step for the actual lift cue. A guide range can
+// start before the lift, and an instant cue has zero duration.
 export function pullWindowSeconds(recipe) {
   if (!recipeEndsWithPull(recipe)) return null;
   const last = buildTimerSteps(recipe)?.at(-1);
@@ -77,7 +75,7 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
       ? 'Let it bloom. Next, pour faster in small circles inside the paper.'
       : 'Leave the bed still. Next, repeat the spiral with a faster stream.' };
     if (timerStep.index === 1) return { name: 'Wait', action: 'Pause. Hold the next pour steady in the center.' };
-    return { name: 'Drawdown', action: 'Let the coffee drain without swirling. Lift on cue, even if water remains.' };
+    return { name: 'Drawdown', action: stage.drawdownAction || 'Let the coffee drain without swirling. Lift on cue, even if water remains.' };
   }
   if (stage?.pourPath && stage.kind === 'pour') {
     if (!done) return { remainingMs };
@@ -92,7 +90,7 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
     };
   }
   if (recipe?.steps?.[timerStep.index + 1]?.name === 'Lift the dripper') {
-    return done ? { name: 'Drawdown', action: 'Let the coffee drain. Lift on cue, even if water remains.' } : { remainingMs };
+    return done ? { name: 'Drawdown', action: stage.drawdownAction || 'Let the coffee drain. Lift on cue, even if water remains.' } : { remainingMs };
   }
   const execution = recipe?.sourceProjection?.sourceExecution;
   if (recipe?.sourceProjection?.sourceId?.startsWith('mameya-wave-') && timerStep.index === execution?.stages?.length - 1) {

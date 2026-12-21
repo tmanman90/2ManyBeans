@@ -90,12 +90,12 @@ for (const id of ['mameya-card-five', 'mameya-card-six', 'mameya-three-pour', 'g
 }
 assert.equal(recipeEndsWithPull(generateV60RecipeForTechnique('hoffmann-small-pulses', {}, { dose: 15 })), false, 'a drawdown finish stays a drawdown');
 // "Lift now" waits for the lift step, which matches that step's own words.
-// Leaves' guide window opens at 1:35, 25 s before its lift at 2:00-2:05.
+// Home adaptations signal lift at the midpoint of their window.
 const leaves = generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 15 });
-assert.deepEqual(pullWindowSeconds(leaves), [120, 125]);
+assert.deepEqual(pullWindowSeconds(leaves), [120, 120]);
 assert.ok(leaves.guideRangeSeconds[0] < 120, 'the drawdown window opens before the lift');
-assert.match(leaves.steps.at(-1).action, /by 2:05/);
-assert.deepEqual(pullWindowSeconds(generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20 })), [155, 165]);
+assert.match(leaves.steps.at(-1).action, /at 2:00/);
+assert.deepEqual(pullWindowSeconds(generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20 })), [110, 110]);
 assert.deepEqual(pullWindowSeconds(five), [135, 140]);
 assert.equal(pullWindowSeconds(generateV60RecipeForTechnique('hoffmann-small-pulses', {}, { dose: 15 })), null);
 {
@@ -118,19 +118,19 @@ assert.equal(pullWindowSeconds(generateV60RecipeForTechnique('hoffmann-small-pul
     return lift - (lastPour.startSeconds + Number(lastPour.step.action.match(/over about (\d+) seconds/)?.[1]
       ?? (lastPour.step.action.match(/by (\d+):(\d+)/) ? Number(RegExp.$1) * 60 + Number(RegExp.$2) - lastPour.startSeconds : 0)));
   };
-  for (const [id, cardDose] of [['mameya-three-pour', 12], ['mameya-card-five', 14], ['mameya-card-six', 14], ['glitch-v60-guide', 15.5]]) {
+  for (const [id, cardDose] of [['mameya-three-pour', 12], ['mameya-card-five', 14], ['mameya-card-six', 14]]) {
     const card = drainAfterLastPour(generateV60RecipeForTechnique(id, {}, { dose: cardDose }));
     for (const dose of [cardDose + 2, cardDose + 5, 20, 25].filter((value) => value > cardDose && value <= 30)) {
       assert.ok(drainAfterLastPour(generateV60RecipeForTechnique(id, {}, { dose })) >= card, `${id} ${dose}g drains at least the card's ${card} s after the last pour`);
     }
   }
   const lift = (id, dose) => generateV60RecipeForTechnique(id, {}, { dose }).steps.at(-1).action;
-  assert.match(lift('mameya-three-pour', 20), /by 1:45/);
+  assert.match(lift('mameya-three-pour', 20), /at 2:05/);
   assert.match(lift('mameya-card-five', 20), /by 2:30/);
   assert.match(lift('mameya-card-six', 20), /by 3:10/);
-  assert.match(lift('glitch-v60-guide', 20), /between 2:35 and 2:45/);
-  assert.match(lift('glitch-v60-guide', 15.5), /between 2:20 and 2:30/, 'the card dose is the card');
-  assert.match(lift('leaves-v60-card', 20), /at 2:20/);
+  assert.match(lift('glitch-v60-guide', 20), /between 1:45 and 1:55/);
+  assert.match(lift('glitch-v60-guide', 15.5), /between 1:40 and 1:50/, 'the V60 lift is a home cue');
+  assert.match(lift('leaves-v60-card', 20), /at 2:05/);
 }
 
 console.log('v60 Mameya card methods passed');

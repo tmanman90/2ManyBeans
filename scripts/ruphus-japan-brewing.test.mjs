@@ -29,8 +29,8 @@ const uid = 'test';
 const turnId = 'new-turn';
 const grinder = 'fellow-ode-gen2';
 
-async function scenario({ size, userText = request, conversation, ledger, dose = null, prior = [], roastLevel = 'Dark', capabilities = addRuphusAgentCapabilities().commandCapabilities } = {}) {
-  const v60 = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20, grinder });
+async function scenario({ size, userText = request, conversation, ledger, dose = null, prior = [], roastLevel = 'Dark', capabilities = addRuphusAgentCapabilities().commandCapabilities,
+  v60 = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20, grinder }) } = {}) {
   const kalita = size && generateKalitaRecipe({}, { size, dose: 20, grinder });
   const bean = { id: 'bean2', name: 'Kenya', status: 'ACTIVE', jarSlot: 2, roastLevel, handBrewRecipes: { v60, ...(kalita ? { kalita } : {}) } };
   const repository = createMemoryRuphusRepository();
@@ -101,6 +101,33 @@ test('a fresh Mameya request uses the roast, keeping a specific dripper or older
     assert.equal(sd1 ? card.after.sourceProjection.sourceId : card.after.technique, expected);
     if (sd1) assert.equal(buildTimerSteps(card.after).at(-1).startSeconds, 245);
   }
+});
+
+test('a one-brew Mameya V60 trial keeps the saved Glitch pour and lift adjustments', async () => {
+  const v60 = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20, grinder });
+  Object.assign(v60.steps[1], { pourSeconds: 15, action: 'Pour in steady circles to 219g by 0:50.' });
+  Object.assign(v60.steps[2], { time: '1:15', timeSeconds: 75, pourSeconds: 15,
+    action: 'Pour gently in small circles to 335g by 1:30.', drawdownAction: 'Watch for a shallow pool.' });
+  Object.assign(v60.steps[3], { time: '1:50', timeSeconds: 110, pullWindowSeconds: 0, action: 'Finish at 1:50.' });
+  Object.assign(v60, { guideRangeSeconds: [105, 115], guideTargetSeconds: 110, totalBrewTime: '1:50', totalBrewTimeSeconds: 110 });
+  const original = structuredClone(v60);
+  const { run, store, repository, bean } = await scenario({ v60, dose: 20, roastLevel: 'Light',
+    userText: 'Try the Mameya three-pour recipe on V60 for jar 2 at 20g for one brew.' });
+  const result = await run();
+  assert.ok(result.ok);
+  const artifact = result.artifacts[0];
+  store.seedProposal(repository.getProposal(uid, artifact.id));
+  const { request: command } = resolveRuphusActionRequest({ uid, artifact, mode: 'brew_once' });
+  const { attempt } = store.execute(command);
+  assert.equal(attempt.snapshot.technique, 'mameya-three-pour');
+  assert.equal(attempt.snapshot.coffeeGrams, 20);
+  assert.equal(attempt.snapshot.waterGrams, 300);
+  const saved = store.getBean(bean.id).handBrewRecipes.v60;
+  assert.deepEqual(saved, original);
+  const timer = buildTimerSteps(saved);
+  assert.deepEqual(timer.map(t => t.startSeconds), [0, 35, 75, 110]);
+  assert.deepEqual(timer.slice(0, 3).map(t => t.step.gramsPerSecond), [5.9, 9.5, 7.7]);
+  assert.equal(activePourCue(saved, timer[2], 15000).action, saved.steps[2].drawdownAction);
 });
 
 test('Mameya defaults respect the named dripper, app support and carried method', async () => {

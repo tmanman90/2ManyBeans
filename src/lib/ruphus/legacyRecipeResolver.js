@@ -56,6 +56,17 @@ export function validateExecutableRecipe(recipe, slotKey) {
   if (hasManualSourceProjection(normalized)) return validateManualSourceRecipeSnapshot(normalized);
   return legacyValidator(normalized, slotKey);
 }
+// Presence only. The recipe reader still verifies the owner, revision and
+// executable data before returning settings or authorizing a change.
+export function savedRecipeSlots(bean) {
+  return SLOT_KEYS.filter(slotKey => {
+    const revision = bean?.activeRevisionIds?.[slotKey];
+    if (typeof revision === 'string' && revision.trim()) return true;
+    const mapped = atPath(bean, SLOT_DEFINITIONS[slotKey].path);
+    return mapped ? matchesMappedSlot(mapped, slotKey) : matches(bean?.handBrewRecipe, slotKey);
+  });
+}
+
 export function resolveLegacyRecipe(bean, slotKey) {
   if (!SLOT_KEYS.includes(slotKey)) return { ok: false, code: 'unsupported_slot', slotKey };
   const def = SLOT_DEFINITIONS[slotKey]; const mapped = atPath(bean, def.path);

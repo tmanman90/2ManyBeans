@@ -414,14 +414,14 @@ const GLITCH_WAVE_PATH = {
   third: 'Start with small circles, then pour straight down the center.',
 };
 
-// Home adaptation for a shallow bed that drained completely by 1:50.
-// The final pour ends at 1:35. Lift 5–8 seconds later with water still visible.
-// Apply the same window when displaying previously saved 12g recipes.
-const GLITCH_12G_LIFT = Object.freeze({ minSeconds: 100, maxSeconds: 103 });
+// Blend the 12g home lift after a 1:35 final pour into the 15g printed
+// window. Keep the home adjustment on the 155 at the card's 1:16 ratio.
 export function glitchLiftWindow(projection) {
-  return projection?.sourceId === 'glitch-origami-wave-155-2026'
-    && projection.coffeeGrams === 12 && projection.water?.value === 192
-    ? GLITCH_12G_LIFT : null;
+  const dose = projection?.coffeeGrams;
+  if (projection?.sourceId !== 'glitch-origami-wave-155-2026' || !Number.isFinite(dose)
+    || dose < 12 || dose >= 15 || projection.water?.value !== dose * 16) return null;
+  const fraction = (dose - 12) / 3;
+  return { minSeconds: Math.round(100 + 40 * fraction), maxSeconds: Math.round(103 + 47 * fraction) };
 }
 
 function recordWater(record) {

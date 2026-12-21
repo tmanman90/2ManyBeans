@@ -4,7 +4,7 @@ import { buildTimerSteps, isInstantLift, validTimerEnd } from './brewTimerSteps.
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v12-leaves-flow';
+export const V60_RULES_VERSION = 'v60-hot-rules-v13-shop-dose';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -21,16 +21,8 @@ const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 6
 const round = (value) => Math.round(value);
 const roundToFive = (value) => Math.round(value / 5) * 5;
 
-// When a shop recipe that ends with a lift on the clock (Glitch, Leaves,
-// Koffee Mameya) is brewed at another dose (2026-12-12). The lift moves 2 s
-// per gram from the card's dose: Hoffmann's 15g one-cup ends about 3:00 and
-// his 30g recipe about 3:30, and Kurasu found doubling 13g to 26g "extended
-// the total brewing time by about 30 seconds". And at a bigger dose the drain
-// after the last pour is never shorter than on the card (below the card's
-// dose it shrinks with the dose), because bigger pours end later on a deeper
-// bed. Mameya's staff once said 20g takes 95 s; at 20g that left 8 s of drain
-// after a 17 s pour, so Tal chose the longer lift (2026-12-12; Gemini 4
-// Carbon independently said 1:45-1:50). docs/data/v60-lift-drain-2026-12-12.md.
+// Default for the earlier shop cards. Calibrated home schedules below
+// replace this general rule for the three-pour V60 methods.
 function shopLiftSeconds({ cardLift, cardDose, cardLastPourEnd, dose, lastPourEnd }) {
   const cardDrain = Math.max(0, cardLift - cardLastPourEnd);
   const drain = cardDrain * Math.min(1, dose / cardDose);
@@ -134,11 +126,14 @@ const V60_CARRY_OVER = Object.freeze({
   registries: new Set(['v60-hot-sources-v4', 'v60-hot-sources-v5', 'v60-hot-sources-v6']),
   techniques: new Set(['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'rao-two-stage', 'gentle-main-pour', 'kurasu-controlled-pulses']),
 });
-export function v60RecipeCarriesOver(recipe, evidence = null) {
-  // Only Leaves changed since v11. Preserve other saved recipes and tuning.
-  if (recipe?.engineVersion === V60_ENGINE_VERSION && recipe.rulesVersion === 'v60-hot-rules-v11-lift-drain'
+export function v60RecipeCarriesOver(recipe, evidence = null, bean = null) {
+  if (recipe?.engineVersion === V60_ENGINE_VERSION
+      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow'].includes(recipe.rulesVersion)
       && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION) {
-    return recipe.technique !== 'leaves-v60-card';
+    const personalized = bean?.recipeProvenance?.v60_hot;
+    return !isTunedV60Technique(recipe.technique)
+      || (['apply', 'promote'].includes(personalized?.source) && !!personalized.revisionId
+        && personalized.revisionId === bean.activeRevisionIds?.v60_hot);
   }
   return Boolean(recipe)
     && recipe.engineVersion === V60_CARRY_OVER.engine
@@ -229,7 +224,6 @@ function grindFor(grinder, technique, intent, override = null) {
 function timedCardSchedule(source, dose, water) {
   const targets = source.pourTargets;
   const last = targets.at(-1);
-  const ceilToFive = (seconds) => Math.ceil(seconds / 5) * 5;
   const pours = [];
   targets.forEach((target, index) => {
     const previous = pours[index - 1];
@@ -245,6 +239,22 @@ function timedCardSchedule(source, dose, water) {
     dose, lastPourEnd: pours.at(-1).end,
   });
   return { pours, pullStart };
+}
+
+function isTunedV60Technique(id) {
+  return ['glitch-v60-guide', 'leaves-v60-card', 'mameya-three-pour'].includes(id);
+}
+
+// Interpolate between the roaster's reference dose and the 20g home brew.
+// Beyond 20g keep the calibrated flow and let the pour durations grow.
+function homeWeight(source, dose) {
+  return clamp((dose - source.doseGrams) / (20 - source.doseGrams), 0, 1);
+}
+const interpolate = (from, to, weight) => from + (to - from) * weight;
+const pourLength = (amount, rate) => Math.max(3, round(amount / rate));
+const ceilToFive = (seconds) => Math.ceil(seconds / 5) * 5;
+function homeLift(water, target, cue) {
+  return [target, water, `Aim to finish at ${timeLabel(target)}. Lift between ${timeLabel(target - 5)} and ${timeLabel(target + 5)} ${cue}`, 'Lift the dripper', { pullWindowSeconds: 0 }];
 }
 
 function techniqueShape(technique, dose, water, source, intent = {}) {
@@ -273,75 +283,82 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     [160, water, `Pour the final pulse to ${water}g total in the same small circles, then let it drain without swirling.`, 'Final pour'],
   ];
   if (technique.id === 'mameya-three-pour') {
-    // Mameya's cards: three equal pours 35 s apart, and the brew is over
-    // (dripper off) at 90 s for 12g, 10 s after the last pour ends. The slow
-    // observed flow (about 6 g/s) sets how long each pour lasts, capped inside
-    // the 35 s. Other doses lift by shopLiftSeconds: 15g by 1:35, 20g by 1:45.
+    // Keep the three equal pours 35 seconds apart. Allow more drawdown on deeper beds.
     const [first, second, third] = [round(water / 3), round((water * 2) / 3), water];
     const flowGramsPerSecond = source.pourTargets[0].grams / source.pourSeconds;
     const interval = source.intervalSeconds;
     const pourSeconds = Math.min(interval - 5, Math.max(source.pourSeconds, round(first / flowGramsPerSecond)));
-    const totalSeconds = shopLiftSeconds({
-      cardLift: source.guideSeconds, cardDose: source.doseGrams, cardLastPourEnd: interval * 2 + source.pourSeconds,
-      dose, lastPourEnd: interval * 2 + pourSeconds,
-    });
+    const totalSeconds = roundToFive(interpolate(source.guideSeconds, 125, homeWeight(source, dose)) + 2 * Math.max(0, dose - 20));
     const pullAt = totalSeconds - 5;
     return [
       [0, first, `Pour ${first}g over about ${pourSeconds} seconds with the spout low, below the dripper rim, and a thin, slow stream (about ${round(flowGramsPerSecond)}g per second). Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across, staying well off the paper. Do not stir or swirl.`, 'First pour', { pourSeconds }],
       [interval, second, `Pour to ${second}g total over about ${pourSeconds} seconds: small circles the whole way at the same pace, about one per second, spout low and stream thin.`, 'Second pour', { pourSeconds }],
-      [interval * 2, third, `Pour the last third to ${third}g total over about ${pourSeconds} seconds: small circles for the first half (one spiral out and back), then hold the spout still in the center for the rest. Then leave it alone.`, 'Third pour', { pourSeconds }],
-      [pullAt, third, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even though coffee is still on the bed. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
+      [interval * 2, third, `Pour the last third to ${third}g total over about ${pourSeconds} seconds: small circles for the first half (one spiral out and back), then hold the spout still in the center for the rest. Then leave it alone.`, 'Third pour', { pourSeconds, drawdownAction: 'Lift while water still covers the grounds. Do not wait for the bed to dry.' }],
+      dose > source.doseGrams ? homeLift(water, totalSeconds, 'while water still covers the grounds.') : [pullAt, third, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even though coffee is still on the bed. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
     ];
   }
   if (technique.id === 'leaves-v60-card') {
     // Keep the 13g card intact. On larger doses, ease the two quick pours
     // so the spiral can finish before the center pour starts.
     const [first, middle, last] = source.pourTargets;
-    const middleRate = dose > source.doseGrams ? 10 : middle.gramsPerSecond;
-    const lastRate = dose > source.doseGrams ? 8 : last.gramsPerSecond;
+    const adapted = dose > source.doseGrams;
+    const weight = homeWeight(source, dose);
+    const rate = (target, home) => round(10 * interpolate(target.gramsPerSecond, home, weight)) / 10;
+    const firstRate = rate(first, 5.1);
+    const middleRate = rate(middle, 9);
+    const lastRate = rate(last, 8);
     const grams = (target) => round((water * target.grams) / last.grams);
-    const pourLength = (amount, rate) => Math.max(3, round(amount / rate));
-    const ceilToFive = (seconds) => Math.ceil(seconds / 5) * 5;
     const bloom = grams(first);
     const second = grams(middle);
-    // Home trial on the V60 02. Keep the printed card and other doses intact.
-    const homeTrial = dose === 20 && water === 308;
-    const bloomSeconds = homeTrial ? 9 : pourLength(bloom, first.gramsPerSecond);
-    const firstRate = homeTrial ? round(10 * bloom / bloomSeconds) / 10 : first.gramsPerSecond;
+    const bloomSeconds = pourLength(bloom, firstRate);
     const secondStart = Math.max(middle.seconds, ceilToFive(bloomSeconds + 15));
     const secondSeconds = pourLength(second - bloom, middleRate);
-    const lastStart = Math.max(last.seconds, ceilToFive(secondStart + secondSeconds + 3));
+    const lastStart = Math.max(last.seconds, secondStart + secondSeconds + round(interpolate(8, 13, weight)));
     const lastSeconds = pourLength(water - second, lastRate);
-    const pullBy = homeTrial ? 140 : shopLiftSeconds({
+    const pullBy = adapted ? Math.max(ceilToFive(lastStart + lastSeconds + 50), roundToFive(source.guideSeconds + 5 * weight + 2 * Math.max(0, dose - 20))) : shopLiftSeconds({
       cardLift: source.guideSeconds, cardDose: source.doseGrams, cardLastPourEnd: last.seconds + pourLength(last.grams - middle.grams, last.gramsPerSecond),
       dose, lastPourEnd: lastStart + lastSeconds,
     });
     return [
-      [0, bloom, `Pour ${bloom}g over about ${bloomSeconds} seconds (about ${firstRate}g per second), drawing ${homeTrial ? 'controlled, even spirals' : 'an even spiral'} over the whole bed. Do not stir or swirl.`, 'First pour', { gramsPerSecond: firstRate, pourSeconds: bloomSeconds }],
-      [secondStart, second, `Pour to ${second}g total over about ${secondSeconds} seconds: a faster stream (about ${middleRate}g per second) in the same spiral.`, 'Second pour', { gramsPerSecond: middleRate, pourSeconds: secondSeconds }],
-      [lastStart, water, `Pour to ${water}g total over about ${lastSeconds} seconds (about ${lastRate}g per second), holding the stream in the center. Then leave it alone.`, 'Last pour (center)', { gramsPerSecond: lastRate, pourSeconds: lastSeconds, waitForPour: true }],
-      homeTrial
-        ? [pullBy, water, `Finish by lifting the dripper at ${timeLabel(pullBy)}, even if water remains above the grounds.`, 'Lift the dripper', { pullWindowSeconds: 0 }]
+      [0, bloom, `Pour ${bloom}g over about ${bloomSeconds} seconds (about ${firstRate}g per second), drawing ${adapted ? 'controlled, even spirals' : 'an even spiral'} over the whole bed. Do not stir or swirl.`, 'First pour', { gramsPerSecond: firstRate, pourSeconds: bloomSeconds }],
+      [secondStart, second, adapted
+        ? `Pour to ${second}g total over about ${secondSeconds} seconds in the same spiral (about ${middleRate}g per second). Pause until ${timeLabel(lastStart)}.`
+        : `Pour to ${second}g total over about ${secondSeconds} seconds: a faster stream (about ${middleRate}g per second) in the same spiral.`, 'Second pour', { gramsPerSecond: middleRate, pourSeconds: secondSeconds }],
+      [lastStart, water, `Pour to ${water}g total over about ${lastSeconds} seconds (about ${lastRate}g per second), holding the stream in the center. Then leave it alone.`, 'Last pour (center)', {
+        gramsPerSecond: lastRate, pourSeconds: lastSeconds, waitForPour: true,
+        ...(adapted ? { drawdownAction: 'Watch for the outer ring of grounds to appear while a shallow pool still covers the center.' } : {}),
+      }],
+      adapted
+        ? homeLift(water, pullBy, 'as the outer ring of grounds appears and a shallow pool still covers the center.')
         : [pullBy - 5, water, `Finish: lift the dripper off the server by ${timeLabel(pullBy)}, even if coffee is still on the bed. Leaves lifts the dripper before it drains, to keep the cup clear. If it drained well before ${timeLabel(pullBy - 30)}, grind finer next time; if a lot of water is still on the bed, grind coarser.`, 'Lift the dripper'],
     ];
   }
-  if (technique.id === 'glitch-card' || technique.id === 'glitch-v60-guide') {
-    // Glitch's two recipes give each pour a start time and a window: the
-    // printed Origami card (40g, to 140g, to 240g from 0:00, 0:35, 1:20) and
-    // the web guide's V60 recipe (60g and a stir, to 170g, to 260g from 0:00,
-    // 0:30, 1:20). Glitch cuts the brew by server weight (its scale weighs the server alone); a
-    // home scale sits under server and dripper, so the dripper comes off on
-    // the clock, at 2:20-2:30 (Glitch's card; Suzuki: about 2:30, never past
-    // 3:00). Weighing the cup is only an optional tip (buildRecipe).
+  if (technique.id === 'glitch-v60-guide') {
+    const [first, middle, last] = source.pourTargets;
+    const weight = homeWeight(source, dose);
+    const bloom = round(water * first.grams / last.grams);
+    const second = round(water * middle.grams / last.grams);
+    const firstSeconds = pourLength(bloom, interpolate(6, 5.9, weight));
+    const secondSeconds = pourLength(second - bloom, interpolate(11, 9.5, weight));
+    const lastSeconds = pourLength(water - second, interpolate(9, 7.7, weight));
+    const secondStart = Math.max(middle.seconds, firstSeconds + round(interpolate(first.restSeconds, 22, weight)));
+    // The long second rest ran dry at home. Shorten it as we approach the tested 20g brew.
+    const rest = interpolate(middle.restSeconds, 25, weight) * Math.min(1, dose / source.doseGrams);
+    const lastStart = secondStart + secondSeconds + round(rest);
+    const lastEnd = lastStart + lastSeconds;
+    // At 20g the tested lift is 20 seconds after the last pour.
+    const lift = roundToFive(lastEnd + dose);
+    return [
+      [0, bloom, `Pour ${bloom}g by ${timeLabel(firstSeconds)} in small circles from the center to wet the whole bed. Then stir 5 times with a spoon.`, 'First pour & stir', { pourSeconds: firstSeconds }],
+      [secondStart, second, `Pour ${second - bloom}g, to ${second}g total, by ${timeLabel(secondStart + secondSeconds)} in stronger, steady circles around the center. No more stirring.`, 'Second pour', { pourSeconds: secondSeconds }],
+      [lastStart, water, `Pour the last ${water - second}g, to ${water}g total, by ${timeLabel(lastEnd)}. Lower the spout and use slower, smaller circles around the center. Do not swirl.`, 'Third pour', { pourSeconds: lastSeconds, drawdownAction: 'Lift while a shallow pool still covers the grounds. Lift sooner if the bed is about to drain.' }],
+      homeLift(water, lift, 'while a shallow pool still covers the grounds.'),
+    ];
+  }
+  if (technique.id === 'glitch-card') {
     const { pours, pullStart } = timedCardSchedule(source, dose, water);
     const [first, second, third] = pours;
     const pullEnd = timeLabel(pullStart + source.pullWindowSeconds);
-    if (technique.id === 'glitch-v60-guide') return [
-      [0, first.total, `Pour ${first.total}g by ${timeLabel(first.end)} in small circles from the center, then stir 5 times with a spoon so every ground is wet.`, 'First pour & stir', { pourSeconds: first.end - first.start }],
-      [second.start, second.total, `Pour ${second.amount}g, to ${second.total}g total, by ${timeLabel(second.end)}, in steady circles around the center. No more stirring.`, 'Second pour', { pourSeconds: second.end - second.start }],
-      [third.start, water, `Pour the last ${third.amount}g, to ${water}g total, by ${timeLabel(third.end)}: a little slower and calmer, in small circles around the center. Then leave it alone.`, 'Third pour', { pourSeconds: third.end - third.start }],
-      [pullStart, water, `Finish between ${timeLabel(pullStart)} and ${pullEnd}: lift the dripper off the server, even if coffee is still on the bed. Glitch stops the brew before it drains, for a clean, sweet cup.`, 'Lift the dripper'],
-    ];
     return [
       [0, first.total, `Pour ${first.total}g by ${timeLabel(first.end)} with the spout low: start in the center and drift outward in small circles so every ground is wet. Do not stir or swirl.`, 'First pour', { pourSeconds: first.end - first.start }],
       [second.start, second.total, `Pour ${second.amount}g, to ${second.total}g total, by ${timeLabel(second.end)}, in small circles kept around the center.`, 'Second pour', { pourSeconds: second.end - second.start }],
@@ -493,6 +510,8 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     { action: `Add ${config.dose}g coffee, settle, and level the bed.`, phase: 'prep' },
   ];
   const steps = shape.map(([timeSeconds, waterTotal, action, name, pour]) => ({ timeSeconds, time: timeLabel(timeSeconds), waterTotal, action, name, phase: 'brew', ...pour }));
+  const tunedLift = isTunedV60Technique(technique.id) && isInstantLift(steps.at(-1));
+  const glitchGuide = technique.id === 'glitch-v60-guide';
   const sourceIds = technique.sourceRecipe ? [technique.sourceRecipe.id] : technique.structuredSource ? [technique.structuredSource.id, ...technique.sourceIds] : technique.sourceIds;
   const sourceSupportsV60 = source.supportedV60_02 !== false && !technique.structuredSource;
   const parameterRule = sourceSupportsV60 ? sourceIds[0] : V60_ADAPTATION_RULE_ID;
@@ -525,7 +544,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     : exactSourceProfile
     ? sourceGuide
     : clamp(sourceGuide + doseGuideAdjustment + contactGuideAdjustment, Math.max(120, finalAt + 30), 360);
-  const guideAdapted = guide !== sourceGuide;
+  const guideAdapted = glitchGuide || guide !== sourceGuide;
   const guideRangeShift = guide - sourceGuide;
   const rawGuideRange = Array.isArray(source.guideRangeSeconds)
     ? source.guideRangeSeconds.map((seconds) => seconds + guideRangeShift)
@@ -548,30 +567,38 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
       : sourceSupportsV60
         ? `${source.evidenceType === 'observed' ? 'Observed method' : 'Published method'}: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.${temperatureAssumed && !temperatureAdapted ? ` Kettle temperature was not recorded, so the app uses ${temperature}°C.` : ''}${brewerAdapted ? ` Written for ${source.sourceBrewer}; the app runs it on the V60 02.` : ''}${cadenceInferred ? ` ${source.inferredCadence}` : ''}`
         : `Adapted from ${source.author}’s V60 01 guide for V60 02 and ${config.dose}g.`;
+  const homeMethod = technique.id === 'leaves-v60-card' ? 'Leaves’ V60 01 card' : 'Koffee Mameya’s three-pour method';
   const lineage = {
     method: 'v60', mode: 'hot', configurationKey: V60_CONFIGURATION_KEY, technique: technique.id, structuredSource: Boolean(technique.sourceRecipe),
     ...(technique.sourceRecipe ? { canonicalUrls: [technique.sourceRecipe.canonicalUrl] } : {}),
-    sourceIds, sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, status, adaptation,
-    changedFields: [...scalingFields, ...cadenceFields, !scaled && guideAdapted && 'guide', (temperatureAdapted || temperatureAssumed) && 'temperature', ratioAdapted && 'ratio', grindAdapted && 'grind', (!sourceSupportsV60 || brewerAdapted) && 'brewer', !sourceSupportsV60 && 'dose', !sourceSupportsV60 && 'ratio', !sourceSupportsV60 && 'temperature', (!sourceSupportsV60 || !source.grind) && 'grind', !sourceSupportsV60 && 'geometry', !sourceSupportsV60 && 'cadence', !sourceSupportsV60 && 'agitation', adaptedTechnique && 'agitation'].filter(Boolean),
-    parameterSources: { ratio: ratioAdapted || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], dose: exactSourceDose ? sourceIds[0] : 'user-configuration', temperature: temperatureAdapted || temperatureAssumed || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], grind: grindAdapted || !sourceSupportsV60 || !source.grind ? V60_ADAPTATION_RULE_ID : sourceIds[0], geometry: sourceSupportsV60 ? sourceIds[0] : parameterRule, agitation: adaptedTechnique || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], water: scaled ? V60_SCALING_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule), bloom: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], cadence: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], guide: scaled ? V60_SCALING_RULE_ID : guideAdapted ? V60_ADAPTATION_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule) },
+    sourceIds, sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, status,
+    adaptation: glitchGuide
+      ? 'Adapted from Glitch’s 15.5 g V60 01 guide, including five stirs. The pour paths and timed lift are home adjustments for the V60 02.'
+      : tunedLift ? `Adapted from ${homeMethod} at ${source.doseGrams} g. The ${config.dose} g V60 02 pour timing and lift window are home adjustments.` : adaptation,
+    changedFields: [...scalingFields, ...cadenceFields, glitchGuide && 'geometry', !scaled && guideAdapted && 'guide', (temperatureAdapted || temperatureAssumed) && 'temperature', ratioAdapted && 'ratio', grindAdapted && 'grind', (!sourceSupportsV60 || brewerAdapted) && 'brewer', !sourceSupportsV60 && 'dose', !sourceSupportsV60 && 'ratio', !sourceSupportsV60 && 'temperature', (!sourceSupportsV60 || !source.grind) && 'grind', !sourceSupportsV60 && 'geometry', !sourceSupportsV60 && 'cadence', !sourceSupportsV60 && 'agitation', adaptedTechnique && 'agitation'].filter(Boolean),
+    parameterSources: { ratio: ratioAdapted || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], dose: exactSourceDose ? sourceIds[0] : 'user-configuration', temperature: temperatureAdapted || temperatureAssumed || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], grind: grindAdapted || !sourceSupportsV60 || !source.grind ? V60_ADAPTATION_RULE_ID : sourceIds[0], geometry: glitchGuide ? V60_ADAPTATION_RULE_ID : sourceSupportsV60 ? sourceIds[0] : parameterRule, agitation: adaptedTechnique || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], water: scaled ? V60_SCALING_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule), bloom: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], cadence: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], guide: scaled ? V60_SCALING_RULE_ID : guideAdapted ? V60_ADAPTATION_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule) },
   };
   return {
     method: 'pour-over', device: 'v60', mode: 'hot', isIced: false, configurationKey: V60_CONFIGURATION_KEY,
-    v60Size: '02', doseProfile: config.doseProfile, coffeeGrams: config.dose, waterGrams, ratio: `1:${displayRatio(ratio)}`,
+    v60Size: '02', doseProfile: config.doseProfile, coffeeGrams: config.dose, waterGrams, ratio: `1:${isTunedV60Technique(technique.id) && !ratioAdapted ? round(ratio * 10) / 10 : displayRatio(ratio)}`,
     waterTemp: { celsius: temperature, fahrenheit: Math.round(temperature * 9 / 5 + 32) }, grindSize: technique.sourceRecipe && !grindAdapted
       ? { setting: null, microns: null, description: source.grind, grinderSpecific: false, sourceExact: true }
       : grindFor(config.grinder, technique, intent, grindOverride),
     technique: technique.id, techniqueLabel: technique.label, techniqueInstruction: technique.id === 'direct-roaster-v60' ? `${source.geometry || 'Source cadence'}; ${source.agitation || 'source agitation'}.` : `${technique.label}: center start, low stream, keep water off the paper walls.`,
     prepSteps, steps, postBrewSteps: [], totalBrewTimeSeconds: guide, totalBrewTime: timeLabel(guide), guideTargetSeconds: guide,
-    guideRangeSeconds: guideRange, timerReady: true, phaseContractVersion: V60_PHASE_CONTRACT_VERSION,
+    guideRangeSeconds: tunedLift ? [guide - 5, guide + 5] : guideRange, timerReady: true, phaseContractVersion: V60_PHASE_CONTRACT_VERSION,
     candidate: true, doseTimingPolicy: 'generated-dose-v60-v3', engineVersion: V60_ENGINE_VERSION, rulesVersion: V60_RULES_VERSION,
     sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, sourceLineage: lineage, timingProfile: `v60:hot:${technique.id}`,
     reasonCodes: [...(intent.reasonCodes || []), technique.reasonCode, technique.explicitSelection && 'EXPLICIT_TECHNIQUE_SELECTION', fallback && 'V60_CONSERVATIVE_BASELINE'].filter(Boolean),
     fallback: Boolean(fallback), generationStatus: fallback ? 'fallback' : 'candidate',
-    reasoning: technique.id === 'leaves-v60-card' && isInstantLift(steps.at(-1))
-      ? `This ${config.dose}g adaptation of Leaves’ V60 card gives you ${steps[0].pourSeconds} seconds to wet the bed evenly. Finish in the center and lift at ${timeLabel(guide)}.`
-      : reasonForTechnique(technique, config, guide),
-    tips: cadenceGuide
+    reasoning: glitchGuide
+      ? `Glitch’s V60 guide calls for five spoon strokes after the first pour. Start the last pour at ${steps[2].time} and aim to lift at ${timeLabel(guide)}.`
+      : tunedLift && technique.id === 'leaves-v60-card'
+        ? `This ${config.dose} g adaptation of Leaves’ V60 card gives the bed ${steps[2].timeSeconds - steps[1].timeSeconds - steps[1].pourSeconds} seconds to settle after the second spiral. Start the center pour at ${steps[2].time}. Aim to lift at ${timeLabel(guide)}.`
+        : reasonForTechnique(technique, config, guide),
+    tips: tunedLift
+      ? `${steps[2].drawdownAction} Swirl the server gently before serving.`
+      : cadenceGuide
       ? `Lift the dripper on time even if it is still dripping. After brewing, give the server (not the dripper) a gentle swirl before you pour your cup: the first drips are much stronger than the last. If the cup tastes thin or sour, grind a little finer next time instead of letting it drain longer.${yieldTip(source, waterGrams)}`
       : 'Finish when the steady stream slows to occasional drips. Save the actual drawdown; taste decides what to change next time.',
     title: 'V60 02 recipe for this bean',
@@ -663,7 +690,7 @@ function ratioNumber(value) {
   return match ? Number(match[1]) : null;
 }
 
-function scaleRatioSteps(steps, targetWater, sourceWater) {
+function scaleRatioSteps(steps, targetWater, sourceWater, shopSchedule) {
   if (!Array.isArray(steps) || !steps.length || !Number.isFinite(sourceWater) || sourceWater <= 0) return [];
   const factor = targetWater / sourceWater;
   let previous = 0;
@@ -673,11 +700,18 @@ function scaleRatioSteps(steps, targetWater, sourceWater) {
     const scaledWater = index === steps.length - 1
       ? targetWater
       : Math.max(previous, Math.round(originalWater * factor));
+    const originalPour = originalWater - (steps[index - 1]?.waterTotal ?? 0);
+    const pour = scaledWater - previous;
     previous = scaledWater;
+    const rate = shopSchedule && step.pourSeconds && pour > 0 ? round(10 * pour / step.pourSeconds) / 10 : null;
     const action = typeof step.action === 'string'
-      ? step.action.replace(/(?<![\w.])(\d+(?:\.\d+)?)\s*(grams?|g)\b/gi, (match, amount, unit) => Number(amount) === originalWater ? `${scaledWater}${unit}` : match)
+      ? step.action.replace(/(?<![\w.])(\d+(?:\.\d+)?)\s*(grams?|g)\b( per second)?/gi, (match, amount, unit, perSecond) => {
+        if (perSecond) return rate ? `${rate}${unit}${perSecond}` : match;
+        if (Number(amount) === originalWater) return `${scaledWater}${unit}`;
+        return shopSchedule && Number(amount) === originalPour ? `${pour}${unit}` : match;
+      })
       : step.action;
-    return { ...structuredClone(step), waterTotal: scaledWater, ...(action !== undefined ? { action } : {}) };
+    return { ...structuredClone(step), waterTotal: scaledWater, ...(rate ? { gramsPerSecond: rate } : {}), ...(action !== undefined ? { action } : {}) };
   });
 }
 
@@ -706,7 +740,7 @@ export function createV60RatioExperiment(recipe, requestedRatio) {
     throw Object.assign(new Error('The selected V60 source cannot safely support an explicit ratio experiment.'), { code: 'ratio_experiment_unsupported' });
   }
   const targetWater = Math.round(recipe.coffeeGrams * ratio);
-  const steps = scaleRatioSteps(recipe.steps, targetWater, recipe.waterGrams);
+  const steps = scaleRatioSteps(recipe.steps, targetWater, recipe.waterGrams, usesShopDoseSchedule(recipe));
   if (!steps.length || steps.at(-1).waterTotal !== targetWater
     || steps.some((step, index) => index > 0 && Number(step.waterTotal) < Number(steps[index - 1].waterTotal))) {
     throw Object.assign(new Error('The V60 source schedule could not be scaled monotonically.'), { code: 'ratio_experiment_invalid_schedule' });
@@ -772,6 +806,29 @@ export function generateV60RecipeForTechnique(techniqueId, intent = {}, configur
 }
 
 export const generateV60TechniqueRecipe = generateV60RecipeForTechnique;
+
+export function usesShopDoseSchedule(recipe) {
+  return recipe?.device === 'v60' && recipe.mode === 'hot' && !recipe.isIced
+    && (recipe.variant || 'classic') === 'classic' && !recipe.sourceProjection
+    && isTunedV60Technique(recipe.technique) && recipe.sourceLineage?.technique === recipe.technique
+    && !!recipe.sourceLineage.sourceIds?.[0];
+}
+
+// Keep the chosen method and grinder. A rounded display ratio must never
+// become the input to the next resize.
+export function resizeShopV60(recipe, dose, configuration = {}, intent = {}) {
+  const lineage = recipe.sourceLineage;
+  const explicitRatio = lineage.adaptationRuleId === V60_EXPLICIT_RATIO_RULE_ID;
+  const nextIntent = { ...intent };
+  delete nextIntent.targetRatio;
+  if (!explicitRatio && lineage.parameterSources?.ratio !== lineage.sourceIds?.[0]) {
+    nextIntent.targetRatio = ratioNumber(recipe.ratio);
+  }
+  const grinder = configuration.grinder || recipe.grinder;
+  const grindSize = grinder && recipe.grinder && grinder !== recipe.grinder ? null : recipe.grindSize;
+  const resized = generateV60RecipeForTechnique(recipe.technique, nextIntent, { ...configuration, grinder, dose, grindSize });
+  return explicitRatio ? createV60RatioExperiment(resized, recipe.ratio) : resized;
+}
 
 export function generateV60Fallback(configuration = {}, reason = 'candidate-failed') {
   const config = normalizeV60Configuration(configuration);

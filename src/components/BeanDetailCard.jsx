@@ -772,7 +772,7 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
                           <div style={{ ...lbl, fontSize: 11, color: INK, marginBottom: 8 }}>Brew Profile</div>
                           {bean.aidenRecipe && (
                             <div style={{ marginBottom: handBrewRecipe ? 10 : 0 }}>
-                              <RecipeProvenanceStrip provenance={bean.recipeProvenance?.aiden} onUndo={onUndoRecipe ? () => onUndoRecipe(bean.recipeProvenance.aiden) : undefined} />
+                              <RecipeProvenanceStrip coffeeId={bean?.id} provenance={bean.recipeProvenance?.aiden} onUndo={onUndoRecipe ? () => onUndoRecipe(bean.recipeProvenance.aiden) : undefined} />
                               <div style={{ fontFamily: G, fontSize: 12.5, fontWeight: 700, color: '#3A3632', marginBottom: 2 }}>Aiden Recipe</div>
                               <div style={{ fontFamily: G, fontSize: 13, color: GRAY, lineHeight: 1.5 }}>
                                 {[bean.aidenRecipe.ratio && `Ratio ${bean.aidenRecipe.ratio}`, bean.aidenRecipe.bloomTime && `Bloom ${bean.aidenRecipe.bloomTime}`, bean.aidenRecipe.pulseCount && `${bean.aidenRecipe.pulseCount} pulses`, bean.aidenRecipe.grindRecommendation?.singleServe && `Grind ${bean.aidenRecipe.grindRecommendation.singleServe}`].filter(Boolean).join(' · ')}
@@ -781,7 +781,7 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
                           )}
                           {handBrewRecipe && (
                             <div>
-                              {(() => { const slotKey = slotForRecipe(handBrewRecipe); const provenance = bean.recipeProvenance?.[slotKey]; return <RecipeProvenanceStrip provenance={provenance} onUndo={onUndoRecipe ? () => onUndoRecipe(provenance) : undefined} />; })()}
+                              {(() => { const slotKey = slotForRecipe(handBrewRecipe); const provenance = bean.recipeProvenance?.[slotKey]; return <RecipeProvenanceStrip coffeeId={bean?.id} provenance={provenance} onUndo={onUndoRecipe ? () => onUndoRecipe(provenance) : undefined} />; })()}
                               <div style={{ fontFamily: G, fontSize: 12.5, fontWeight: 700, color: '#3A3632', marginBottom: 2 }}>{handBrewRecipe.title || 'Hand Brew'}</div>
                               <div style={{ fontFamily: G, fontSize: 13, color: GRAY, lineHeight: 1.5 }}>
                                 {[handBrewRecipe.device === 'sd1' ? 'Suprima SD1' : handBrewRecipe.method, handBrewRecipe.coffeeGrams && handBrewRecipe.waterGrams && `${handBrewRecipe.coffeeGrams}g / ${handBrewRecipe.waterGrams}g`, handBrewRecipe.ratio, handBrewRecipe.grindSize?.description && `Grind ${handBrewRecipe.grindSize.description}`].filter(Boolean).join(' · ')}
@@ -790,7 +790,7 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
                           )}
                           {bean.espressoRecipe && (
                             <div style={{ marginTop: bean.aidenRecipe || handBrewRecipe ? 10 : 0 }}>
-                              <RecipeProvenanceStrip provenance={bean.recipeProvenance?.espresso} onUndo={onUndoRecipe && bean.recipeProvenance?.espresso ? () => onUndoRecipe(bean.recipeProvenance.espresso) : undefined} />
+                              <RecipeProvenanceStrip coffeeId={bean?.id} provenance={bean.recipeProvenance?.espresso} onUndo={onUndoRecipe && bean.recipeProvenance?.espresso ? () => onUndoRecipe(bean.recipeProvenance.espresso) : undefined} />
                               <div style={{ fontFamily: G, fontSize: 12.5, fontWeight: 700, color: '#3A3632', marginBottom: 2 }}>Espresso</div>
                               <div style={{ fontFamily: G, fontSize: 11.5, color: GRAY }}>{[bean.espressoRecipe.doseGrams && `${bean.espressoRecipe.doseGrams}g`, bean.espressoRecipe.yieldGrams && `${bean.espressoRecipe.yieldGrams}g out`, bean.espressoRecipe.ratio && `1:${bean.espressoRecipe.ratio}`, bean.espressoRecipe.provenance?.label].filter(Boolean).join(' · ')}</div>
                             </div>

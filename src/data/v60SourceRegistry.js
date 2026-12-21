@@ -150,10 +150,8 @@ export const V60_SOURCES = Object.freeze([
     // beans and Ethiopian naturals never past 3:00; baristas at Jimbocho and
     // Osaka on video). The live page is the Japanese default; the /en/ page
     // still shows the 2023 Origami recipe.
-    // A home scale sits under server and dripper, so the app lifts on the
-    // clock at 2:20-2:30, the window of Glitch's printed card. Pour style from
-    // the shops on video: the early pours faster, the last one slower and
-    // calm; no swirl, tap or spin anywhere. The stir is the guide's own.
+    // The V60 guide specifies beverage yield only. The clock and pour paths
+    // are home cues. The printed Origami card has its own separate window.
     // Research: docs/data/glitch-research-2026-12-10.md.
     id: 'glitch-v60-guide-v1', author: 'GLITCH COFFEE & ROASTERS, Tokyo',
     canonicalUrl: 'https://shop.glitchcoffee.com/pages/brew-guide', publication: 'HARIO V60 hot recipe on the web BREW GUIDE (read 2026-12-10)',
@@ -163,9 +161,9 @@ export const V60_SOURCES = Object.freeze([
     // 86-90C on the guide; Suzuki: "this recipe is 90C". 90C is also the V60 floor.
     temperatureC: 90, temperatureRangeC: [86, 90], fixedTemperature: true,
     grind: 'not on the V60 guide; Glitch\'s 2022 guide says "medium" and Suzuki\'s 2023 slide says 中荒挽き (medium-coarse); the app starts at 800 microns',
-    guideSeconds: 150, guideRangeSeconds: [140, 150], earlyPull: true, pullWindowSeconds: 10, yieldGrams: [200, 210],
+    guideSeconds: 105, guideRangeSeconds: [100, 110], earlyPull: true, pullWindowSeconds: 0, yieldGrams: [200, 210],
     pourTargets: [{ seconds: 0, grams: 60, pourSeconds: 10, restSeconds: 20 }, { seconds: 30, grams: 170, pourSeconds: 10, restSeconds: 40 }, { seconds: 80, grams: 260, pourSeconds: 10 }],
-    geometry: 'pour 1 in small circles from the center, then the stir; pour 2 steady circles around the center; pour 3 slower and calm around the center', agitation: 'stir 5 times with a spoon after the first pour (the guide), nothing after; no swirl, tap or spin; the dripper comes off at 2:20-2:30 on the clock with coffee still on the bed', executableCadence: true,
+    geometry: 'pour 1 in small circles from the center, then the stir; pour 2 steady circles around the center; pour 3 slower and calm around the center', agitation: 'stir 5 times with a spoon after the first pour (the guide), nothing after; no swirl, tap or spin. At home lift while a shallow pool covers the grounds', executableCadence: true,
   },
   {
     // Koffee Mameya's per-bean V60 card method for light roasts. Every card

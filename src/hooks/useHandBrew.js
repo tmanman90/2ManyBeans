@@ -15,7 +15,7 @@ import { generateKalitaRecipe, KALITA_ENGINE_VERSION, KALITA_RULES_VERSION, KALI
 import { KALITA_ICED_ENGINE_VERSION, KALITA_ICED_RULES_VERSION, KALITA_ICED_PHASE_CONTRACT_VERSION, kalitaIcedConfigurationKey, validateKalitaIcedCandidate } from '../lib/kalitaIcedAdapter';
 import { KALITA_ICED_SOURCE_REGISTRY_VERSION } from '../data/kalitaIcedSourceRegistry';
 import { generateKalitaIcedWithFallback } from '../lib/kalitaIcedGeneration';
-import { V60_ENGINE_VERSION, V60_RULES_VERSION, V60_CONFIGURATION_KEY, V60_PHASE_CONTRACT_VERSION, validateV60Candidate, v60RecipeCarriesOver } from '../lib/v60Adapter';
+import { V60_ENGINE_VERSION, V60_RULES_VERSION, V60_CONFIGURATION_KEY, V60_PHASE_CONTRACT_VERSION, validateV60Candidate, v60RecipeCarriesOver, resizeShopV60, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { V60_ICED_ENGINE_VERSION, V60_ICED_RULES_VERSION, V60_ICED_CONFIGURATION_KEY, V60_ICED_PHASE_CONTRACT_VERSION, validateV60IcedCandidate } from '../lib/v60IcedAdapter';
 import { V60_SWITCH_ENGINE_VERSION, V60_SWITCH_RULES_VERSION, V60_SWITCH_PHASE_CONTRACT_VERSION, validateV60SwitchCandidate } from '../lib/v60SwitchAdapter';
 import { V60_SWITCH_CONFIGURATION_KEY } from '../data/v60SwitchConfiguration';
@@ -161,7 +161,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION;
       return recipe.mode === 'hot'
         && (recipe.variant || 'classic') === 'classic'
-        && (currentVersions || v60RecipeCarriesOver(recipe, bean ? normalizeRecipeEvidence(bean, null) : null))
+        && (currentVersions || v60RecipeCarriesOver(recipe, bean ? normalizeRecipeEvidence(bean, null) : null, bean))
         && recipe.configurationKey === V60_CONFIGURATION_KEY
         && recipe.phaseContractVersion === V60_PHASE_CONTRACT_VERSION
         && validateV60Candidate(recipe).valid;
@@ -548,6 +548,9 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         icedRecipe = icedResult.recipe;
         icedGenerationError = icedResult.recipe ? null : icedResult.error;
       }
+      if (device === 'v60' && !isV60Switch && usesShopDoseSchedule(generationOverrides.doseRecipe)) {
+        recipe = resizeShopV60(generationOverrides.doseRecipe, candidateDose, { grinder: grinderKey });
+      }
       if (device === 'v60' && !recipe) {
         const evidence = normalizeRecipeEvidence(bean, research);
         const hotResult = generateV60HotWithFallback({
@@ -836,7 +839,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       doseDebounceRef.current = setTimeout(() => {
         doseDebounceRef.current = null;
         if (!mountedRef.current || requestedFingerprintRef.current !== fingerprint) return;
-        handleBrewHandBrew(handBrewBean, handBrewResearch, true, handBrewRecipe.device, { doseOverride: newDose, chillingMethod });
+        handleBrewHandBrew(handBrewBean, handBrewResearch, true, handBrewRecipe.device, { doseOverride: newDose, chillingMethod, doseRecipe: handBrewRecipe });
       }, 350);
     }
   };

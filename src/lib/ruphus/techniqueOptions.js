@@ -116,7 +116,7 @@ const DIFFERENCES = Object.freeze({
   ],
   'glitch-v60-guide-v1': [
     'Glitch Coffee\'s own V60 recipe from their web brew guide: 15.5g to 260g (1:16.8); 60g by 0:10, then stir 5 times with a spoon; to 170g from 0:30 to 0:40; to 260g from 1:20 to 1:30.',
-    'Only the one stir, after the first pour; no swirl. The dripper comes off at 2:20-2:30 on the clock, before it drains (Glitch cuts at 200-210g in the server).',
+    'Stir five times after the first pour. Glitch gives a 200-210g yield for 15.5g of coffee. Follow the saved lift cue. The pour path and lift time are home adjustments.',
     'Water 90C (the guide says 86-90C). Written for the V60 01; the app runs it on the V60 02.',
   ],
   'mameya-card-five-v1': [
@@ -615,7 +615,7 @@ function scaledSourceTiming(projection) {
       ? Math.max(roundToFive(90 + (dose - 13) * 2), ceilToFive(lastPourEnd + 35))
       : Math.max(roundToFive(finish.minSeconds + (dose - sourceDose) * 2), ceilToFive(lastPourEnd + drain));
     const maxSeconds = lift?.maxSeconds ?? minSeconds + (finish.maxSeconds - finish.minSeconds);
-    const reason = lift ? 'Lift 5–8 seconds after the last pour while water still covers the grounds.'
+    const reason = lift ? 'Lift earlier on a shallower bed while water still covers the grounds.'
       : 'A pull on the clock moves 2 s per gram of dose: more coffee drains slower.';
     if (minSeconds !== finish.minSeconds) {
       const last = stages.length - 1;
@@ -666,7 +666,7 @@ export function applyManualSourceDosePolicy(projection) {
       ...(projection.adaptation.notes || []),
       adaptedClock ? 'Use the app clock for this dose.' : `The app keeps the source's start times at ${projection.coffeeGrams}g; this is an app guide, not an author-timed validation.`,
       ...(longerPours && !adaptedClock ? ['Each timed pour keeps the source\'s pour speed, so the bigger pours run a few seconds longer.'] : []),
-      ...(lift ? ['Try lifting with a shallow pool still covering the grounds, 5–8 seconds after the last pour.']
+      ...(lift ? [`Lift at ${clockLabel(lift.minSeconds)}–${clockLabel(lift.maxSeconds)} with a shallow pool still covering the grounds.`]
         : movedFinish ? [`The pull moves to ${clockLabel(timing.finish.minSeconds)}–${clockLabel(timing.finish.maxSeconds)}: the app moves a pull on the clock 2 s per gram, since more coffee drains slower.`] : []),
     ],
     disclosure: adaptedClock ? projection.sourceSnapshot.guideNote : `Water amounts and step wording are adjusted for this coffee dose while keeping the source's units and start times${longerPours ? '; the bigger pours keep the source\'s pour speed and run longer' : ''}${movedFinish ? '; the pull on the clock moves with the dose' : ''}. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.`,

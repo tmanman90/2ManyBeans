@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRuphusTools } from '../api/_lib/ruphusTools.js';
-import { generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
+import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
+import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
+import { buildTimerSteps, activePourCue } from '../src/lib/brewTimerSteps.js';
+import { generateV60RecipeForTechnique, v60RecipeCarriesOver } from '../src/lib/v60Adapter.js';
 
 // The agent must pick the same shop recipe as the Brew button. Before
 // 2026-12-10 its first V60 recipe and its resize ran the V60 adapter with no
@@ -71,12 +74,16 @@ test('the 20g Leaves preview uses the home spiral and exact lift', async () => {
   const recipe = await firstRecipe({ roaster: 'Leaves Coffee Roasters', origin: 'Mexico', process: 'Natural', roastLevel: 'Light' }, 20);
   assert.equal(recipe.steps[0].pourSeconds, 9);
   assert.equal(recipe.steps[0].gramsPerSecond, 5.1);
-  assert.equal(recipe.steps.at(-1).timeSeconds, 140);
-  assert.equal(recipe.totalBrewTimeSeconds, 140);
+  assert.equal(recipe.ratio, '1:15.4');
+  assert.equal(recipe.steps[1].pourSeconds, 17);
+  assert.equal(recipe.steps[2].timeSeconds, 60);
+  assert.equal(recipe.steps.at(-1).timeSeconds, 125);
+  assert.equal(recipe.totalBrewTimeSeconds, 125);
+  assert.deepEqual(recipe.guideRangeSeconds, [120, 130]);
 });
 
 test('a dose change on a saved shop recipe rebuilds it consistently (dose control)', async () => {
-  for (const [technique, dose, next] of [['mameya-card-five', 14, 16], ['glitch-v60-guide', 15.5, 18], ['leaves-v60-card', 13, 16], ['leaves-v60-card', 13, 20], ['leaves-v60-card', 20, 16]]) {
+  for (const [technique, dose, next] of [['mameya-card-five', 14, 16], ['glitch-v60-guide', 15.5, 18], ['glitch-v60-guide', 19, 20], ['glitch-v60-guide', 20, 21], ['mameya-three-pour', 20, 19], ['leaves-v60-card', 13, 16], ['leaves-v60-card', 13, 20], ['leaves-v60-card', 20, 16], ['leaves-v60-card', 19, 20], ['leaves-v60-card', 20, 24]]) {
     const saved = generateV60RecipeForTechnique(technique, {}, { dose, grinder: 'fellow-ode-gen2' });
     const tools = harness(saved, { roaster: 'Somebody' });
     await tools.call('read_recipe', { coffeeRef: 'c1', slot: 'v60_hot' });
@@ -89,13 +96,72 @@ test('a dose change on a saved shop recipe rebuilds it consistently (dose contro
     assert.equal(after.technique, technique, `${technique} keeps its method`);
     assert.equal(after.coffeeGrams, next);
     assert.equal(after.steps.at(-1).waterTotal, after.waterGrams, `${technique} last step ends at the brew water`);
-    if (technique === 'leaves-v60-card' && (dose === 20 || next === 20)) {
+    if (technique !== 'mameya-card-five') {
       const expected = generateV60RecipeForTechnique(technique, {}, { dose: next });
       assert.equal(after.ratio, expected.ratio);
       assert.equal(after.waterGrams, expected.waterGrams);
       assert.deepEqual(after.steps, expected.steps);
     } else {
       assert.equal(after.ratio, `1:${Math.round((after.waterGrams / next) * 10) / 10}`, `${technique} ratio label matches the water`);
+    }
+  }
+});
+
+const schedules = [
+  ['glitch-v60-guide', 'Glitch Coffee', 260 / 15.5, [77, 219, 335], [0, 35, 75, 110], [13, 15, 15], 90],
+  ['leaves-v60-card', 'Leaves Coffee Roasters', 200 / 13, [46, 200, 308], [0, 30, 60, 125], [9, 17, 14], 92],
+  ['mameya-three-pour', 'Koffee Mameya', 15, [100, 200, 300], [0, 35, 70, 125], [17, 17, 17], 90],
+];
+for (const [method, roaster, ratio, weights, starts, durations, temperature] of schedules) {
+  test(`${roaster} applies the home schedule to new coffees and scales each dose consistently`, async () => {
+    const base = await firstRecipe({ roaster, roastLevel: 'Light', origin: 'Kenya', process: 'Washed' }, 20);
+    assert.equal(base.technique, method);
+    assert.equal(base.waterTemp.celsius, temperature);
+    assert.deepEqual(base.steps.slice(0, 3).map(s => s.waterTotal), weights);
+    assert.deepEqual(base.steps.map(s => s.timeSeconds), starts);
+    assert.deepEqual(base.steps.slice(0, 3).map(s => s.pourSeconds), durations);
+    assert.deepEqual(base.guideRangeSeconds, [starts[3] - 5, starts[3] + 5]);
+    assert.match(base.sourceLineage.adaptation, /home adjustments/);
+    const saved = structuredClone(base);
+    for (let dose = 12; dose <= 30; dose += 0.5) {
+      const generated = generateV60RecipeForTechnique(method, {}, { dose });
+      const preview = createRecipePreview({ recipe: base, dose });
+      const displayed = scaleRecipeForDose(base, dose);
+      assert.equal(generated.waterGrams, Math.round(dose * ratio));
+      assert.deepEqual(preview.steps, generated.steps);
+      assert.deepEqual(displayed.steps, generated.steps);
+      assert.equal(preview.guideTargetSeconds, generated.guideTargetSeconds);
+      const timer = buildTimerSteps(preview);
+      assert.equal(timer.length, 4);
+      for (let i = 0; i < 3; i++) {
+        const { step, startSeconds } = timer[i];
+        const rest = timer[i + 1].startSeconds - startSeconds - step.pourSeconds;
+        assert.ok(rest >= (method === 'leaves-v60-card' ? 8 : 5), `${dose}g rest after pour ${i + 1}`);
+        assert.ok(step.gramsPerSecond > 0);
+      }
+      assert.equal(activePourCue(preview, timer[2], timer[2].step.pourSeconds * 1000).name, 'Drawdown');
+    }
+    assert.deepEqual(base, saved);
+    const legacy = { ...base, rulesVersion: 'v60-hot-rules-v11-lift-drain' };
+    const bean = { recipeProvenance: { v60_hot: { source: 'apply', revisionId: 'saved' } }, activeRevisionIds: { v60_hot: 'saved' } };
+    assert.equal(v60RecipeCarriesOver(legacy), false);
+    assert.equal(v60RecipeCarriesOver(legacy, null, bean), true);
+  });
+}
+
+test('changing the ratio then resizing preserves the new ratio and keeps flow and pour text in sync', () => {
+  for (const [technique] of schedules) {
+    const recipe = generateV60RecipeForTechnique(technique, {}, { dose: 20 });
+    const changed = createRecipePreview({ recipe, dose: 20, ratio: 17 });
+    const resized = createRecipePreview({ recipe: changed, dose: 21 });
+    assert.equal(resized.waterGrams, 357);
+    assert.equal(resized.ratio, '1:17');
+    let previous = 0;
+    for (const step of resized.steps.slice(0, 3)) {
+      const poured = step.waterTotal - previous;
+      assert.equal(step.gramsPerSecond, Math.round(10 * poured / step.pourSeconds) / 10);
+      if (technique === 'glitch-v60-guide') assert.ok(step.action.includes(`${poured}g`));
+      previous = step.waterTotal;
     }
   }
 });

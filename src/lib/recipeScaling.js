@@ -1,3 +1,4 @@
+import { resizeShopV60, usesShopDoseSchedule } from './v60Adapter.js';
 import { resizeSwitchHybrid, switchResizeRatio } from './v60SwitchAdapter.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration.js';
 
@@ -71,6 +72,10 @@ export function scaleRecipeForDose(recipe, newDose) {
   const originalDose = recipe.coffeeGrams;
   if (typeof originalDose !== 'number' || originalDose <= 0) return recipe;
   if (newDose === originalDose) return recipe;
+
+  if (usesShopDoseSchedule(recipe)) {
+    try { return resizeShopV60(recipe, newDose); } catch { return recipe; }
+  }
 
   const divisor = parseRatioDivisor(recipe.ratio);
   if (divisor == null) return recipe;

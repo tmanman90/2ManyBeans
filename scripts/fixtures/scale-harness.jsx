@@ -10,7 +10,9 @@ import { generateKalitaRecipe } from '../../src/lib/kalitaAdapter.js';
 import { generateManualSourceTechniqueOption } from '../../src/lib/ruphus/techniqueOptions.js';
 
 const params = new URLSearchParams(location.search);
-const recipe = params.has('leaves20')
+const recipe = params.has('glitchV60') || params.has('mameyaV60')
+  ? generateV60RecipeForTechnique(params.has('glitchV60') ? 'glitch-v60-guide' : 'mameya-three-pour', {}, { dose: 20 })
+  : params.has('leaves20')
   ? generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 20, grinder: 'fellow-ode-gen2' })
   : params.has('leavesWave')
   ? generateManualSourceTechniqueOption('leaves-pinn-wave-185-guide', {}, {

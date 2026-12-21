@@ -23,7 +23,7 @@ import {
   listV60SwitchTechniqueReferences,
   listV60TechniqueOptions,
 } from '../../src/lib/ruphus/techniqueOptions.js';
-import { createRecipePreview, normalizePreviewGrind, validateRecipePreview } from '../../src/lib/ruphus/recipePreview.js';
+import { createRecipePreview, normalizePreviewGrind, validateRecipePreview, v60PreviewProfile } from '../../src/lib/ruphus/recipePreview.js';
 import { toAidenProfile } from '../../src/lib/aidenProfileValidation.js';
 import { AIDEN_PROFILE_FIELDS, AIDEN_SYSTEM_PROMPT, repairAidenProfile } from '../../src/lib/aidenCore.js';
 import { createAidenProfilePreview } from '../../src/lib/ruphus/aidenProfilePreview.js';
@@ -402,9 +402,6 @@ function doseRecipeIntent(before, dose) {
     ...((fixedWaterRatio ?? ratioNumber(before.ratio)) != null ? { targetRatio: fixedWaterRatio ?? ratioNumber(before.ratio) } : {}),
     ...(Number.isFinite(before.waterTemp?.celsius) ? { targetTemperatureC: before.waterTemp.celsius } : {}),
   };
-}
-function v60DoseProfile(dose) {
-  return dose <= 18 ? 'small-12-18' : dose <= 24 ? 'medium-19-24' : 'large-25-30';
 }
 function scaleBrewWaterCopy(value, scale) {
   return String(value || '').replace(/\b(\d+(?:\.\d+)?)\s*g\b/gi, (_match, amount) => `${Math.round(Number(amount) * scale)}g`);
@@ -2427,7 +2424,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
         const sourceDose = Number(before.coffeeGrams ?? before.userCoffeeGrams ?? before.dose);
         const v60ProfileChanged = slotKey === 'v60_hot'
           && String(before.variant || before.v60Variant || '').toLowerCase() !== 'switch'
-          && v60DoseProfile(sourceDose) !== v60DoseProfile(requestedDose);
+          && v60PreviewProfile(before, sourceDose) !== v60PreviewProfile(before, requestedDose);
         after = hasManualSourceProjection(before)
           ? createRecipePreview({ recipe: before, dose: requestedDose })
           : v60ProfileChanged

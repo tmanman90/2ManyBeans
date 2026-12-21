@@ -386,6 +386,27 @@ test('proposal controls require both server allowlists, never just chat access',
   assert.deepEqual(enabledProposalActions('owner', env), ['apply_proposal', 'brew_once', 'keep_current']);
   assert.deepEqual(enabledProposalActions('other', env), []);
 });
+test('a new bean card replaces both launch maps without inheriting a prior recipe reference', async () => {
+  const old = { surface: 'recipe_kalita_v60', coffeeRef: 'first', launchItem: { kind: 'recipe', method: 'v60_hot', ref: 'old' } };
+  const next = { surface: 'bean_card', coffeeRef: 'second' };
+  for (const options of [{}, { expectedBoundaryIndex: 0 }]) {
+    let saved = { protocolVersion: 1, messages: [], contextRef: old, launchContext: old, boundaryIndex: 0 };
+    const ref = {
+      collection: () => ref, doc: () => ref,
+      get: async () => ({ exists: true, data: () => saved }),
+      set: (data, config) => {
+        assert.ok(config.mergeFields.includes('contextRef'));
+        assert.ok(config.mergeFields.includes('launchContext'));
+        for (const field of config.mergeFields) saved[field] = data[field];
+      },
+      runTransaction: callback => callback({ get: doc => doc.get(), set: (doc, ...args) => doc.set(...args) }),
+    };
+    await writeActiveSession(ref, 'owner', { protocolVersion: 1, messages: [], contextRef: next }, options);
+    assert.deepEqual(saved.contextRef, next);
+    assert.deepEqual(saved.launchContext, next);
+  }
+});
+
 test('typed recipe launch and active slot read the owner-scoped immutable revision and reject substitutes', async () => {
   const revision = { id: 'rev-1', coffeeId: 'bean-1', slotKey: 'v60_hot', snapshotHash: 'hash-1', snapshot: { method: 'v60', device: 'v60', mode: 'hot', dose: 15, water: 250 } };
   const db = { collection: (name) => ({ doc: (id) => ({ collection: (child) => ({ doc: (childId) => ({ get: async () => ({ exists: child === 'beans' || name === 'users' && child === 'recipeRevisions' && childId === 'rev-1', data: () => child === 'beans' ? { name: 'El Vergel', activeRevisionIds: { v60_hot: 'rev-1' } } : revision }) }) }) }) }) };

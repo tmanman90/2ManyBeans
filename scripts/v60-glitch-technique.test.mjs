@@ -91,20 +91,20 @@ assert.ok(option.differences.some((line) => /2:20-2:30 on the clock, even with c
 // 1:20-1:30 to 260g, yield 200-210g.
 const guide = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 15.5, grinder: 'fellow-ode-gen2' });
 assert.equal(validateV60Candidate(guide).valid, true);
-assert.deepEqual(guide.steps.map((step) => [step.timeSeconds, step.waterTotal]), [[0, 60], [30, 170], [80, 260], [140, 260]]);
+assert.deepEqual(guide.steps.map((step) => [step.timeSeconds, step.waterTotal]), [[0, 60], [30, 170], [80, 260], [105, 260]]);
 assert.equal(guide.waterGrams, 260);
 assert.equal(guide.waterTemp.celsius, 90);
-assert.equal(guide.steps[0].action, 'Pour 60g by 0:10 in small circles from the center, then stir 5 times with a spoon so every ground is wet.');
-assert.match(guide.steps[1].action, /^Pour 110g, to 170g total, by 0:40, .*No more stirring\.$/);
-assert.match(guide.steps[2].action, /^Pour the last 90g, to 260g total, by 1:30: a little slower and calmer/);
-assert.match(guide.steps[3].action, /^Finish between 2:20 and 2:30: lift the dripper off the server/);
+assert.equal(guide.steps[0].action, 'Pour 60g by 0:10 in small circles from the center to wet the whole bed. Then stir 5 times with a spoon.');
+assert.match(guide.steps[1].action, /^Pour 110g, to 170g total, by 0:40 in stronger, steady circles .*No more stirring\.$/);
+assert.match(guide.steps[2].action, /^Pour the last 90g, to 260g total, by 1:30.*slower, smaller circles/);
+assert.match(guide.steps[3].action, /^Aim to finish at 1:45.*shallow pool/);
 assert.ok(guide.steps.every((step) => !/swirl the|gentle swirl|weigh|server holds/i.test(step.action)));
-assert.match(guide.tips, /Optional: .*Glitch aims for about 200-210g/);
-assert.deepEqual(guide.sourceLineage.changedFields, ['brewer']);
-assert.match(guide.sourceLineage.adaptation, /Written for the Hario V60 01; the app runs it on the V60 02\.$/);
+assert.doesNotMatch(guide.tips, /weigh|yield/i);
+assert.deepEqual(guide.sourceLineage.changedFields, ['geometry', 'guide', 'brewer']);
+assert.match(guide.sourceLineage.adaptation, /pour paths and timed lift are home adjustments for the V60 02\.$/);
 assert.equal(getV60TechniqueOption('glitch-v60-guide').name, 'Glitch Coffee V60 Guide');
-// At 15g the pours scale with the water and keep the clock.
-assert.deepEqual(generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 15 }).steps.map((step) => [step.timeSeconds, step.waterTotal]), [[0, 58], [30, 165], [80, 252], [140, 252]]);
+// A smaller bed gets a shorter pause after pour two.
+assert.deepEqual(generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 15 }).steps.map((step) => [step.timeSeconds, step.waterTotal]), [[0, 58], [30, 165], [79, 252], [105, 252]]);
 
 // The chat quotes the engine's own recipes, with the no-swirl rule, so its
 // cards and the Brew button say the same thing.

@@ -15,7 +15,7 @@ assert.equal(validateV60Candidate(exact).valid, true, validateV60Candidate(exact
 assert.deepEqual(exact.steps.map((step) => step.timeSeconds), [0, 30, 45, 115]);
 assert.deepEqual(exact.steps.map((step) => step.waterTotal), [30, 130, 200, 200]);
 assert.equal(exact.waterGrams, 200);
-assert.equal(exact.ratio, '1:15.38');
+assert.equal(exact.ratio, '1:15.4');
 assert.equal(exact.guideTargetSeconds, 120, 'the card\'s 2:00 limit is the pull');
 assert.deepEqual(exact.guideRangeSeconds, [90, 120], 'the card\'s 1:30-2:00 window');
 assert.match(exact.steps[0].action, /^Pour 30g over about 4 seconds \(about 7\.5g per second\), drawing an even spiral/);
@@ -41,8 +41,7 @@ assert.equal(exact.sourceLineage.parameterSources.cadence, 'leaves-v60-card-v1')
 assert.match(exact.sourceLineage.adaptation, /^Published method: Leaves Coffee Roasters.*Written for the Hario V60 01; the app runs it on the V60 02\.$/);
 
 // Larger brews keep the proportions and ease the middle and center pours.
-// Only the 20g home trial has a slower first spiral and a single lift time.
-const pullBy = { 12: 120, 15: 125, 18: 130, 20: 140, 24: 140, 30: 155 };
+const pullBy = { 12: 120, 15: 120, 18: 125, 20: 125, 24: 135, 30: 145 };
 for (const dose of [12, 15, 18, 20, 24, 30]) {
   const recipe = generateV60RecipeForTechnique('leaves-v60-card', {}, { dose });
   assert.equal(validateV60Candidate(recipe).valid, true, `${dose}g: ${validateV60Candidate(recipe).errors.join(', ')}`);
@@ -54,27 +53,29 @@ for (const dose of [12, 15, 18, 20, 24, 30]) {
   assert.equal(second.waterTotal, Math.round(recipe.waterGrams * 130 / 200));
   assert.equal(last.waterTotal, recipe.waterGrams);
   assert.ok(second.timeSeconds >= 30 && second.timeSeconds - seconds(first) >= 15, `${dose}g rests after the first pour`);
-  assert.ok(last.timeSeconds >= 45 && last.timeSeconds - second.timeSeconds - seconds(second) >= 3, `${dose}g finishes pour 2 first`);
+  assert.ok(last.timeSeconds >= 45 && last.timeSeconds - second.timeSeconds - seconds(second) >= 8, `${dose}g finishes pour 2 first`);
   assert.equal(recipe.guideTargetSeconds, pullBy[dose], `${dose}g pull`);
-  assert.equal(pull.timeSeconds, recipe.guideTargetSeconds - (dose === 20 ? 0 : 5));
-  if (dose !== 20) assert.equal(first.gramsPerSecond, 7.5);
+  assert.equal(pull.timeSeconds, recipe.guideTargetSeconds - (dose > 13 ? 0 : 5));
+  if (dose <= 13) assert.equal(first.gramsPerSecond, 7.5);
   assert.ok(pull.timeSeconds - last.timeSeconds - seconds(last) >= 40, `${dose}g leaves time to drain`);
-  assert.deepEqual(recipe.guideRangeSeconds, [recipe.guideTargetSeconds - 30, recipe.guideTargetSeconds]);
+  assert.deepEqual(recipe.guideRangeSeconds, dose > 13 ? [pullBy[dose] - 5, pullBy[dose] + 5] : [recipe.guideTargetSeconds - 30, recipe.guideTargetSeconds]);
   assert.equal(recipe.waterTemp.celsius, 92);
 }
 
 const twenty = generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 20 });
-assert.deepEqual(twenty.steps.map(step => step.timeSeconds), [0, 30, 50, 140]);
+assert.deepEqual(twenty.steps.map(step => step.timeSeconds), [0, 30, 60, 125]);
+assert.equal(twenty.ratio, '1:15.4');
 assert.deepEqual(twenty.steps.map(step => step.waterTotal), [46, 200, 308, 308]);
-assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.pourSeconds), [9, 15, 14]);
-assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.gramsPerSecond), [5.1, 10, 8]);
+assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.pourSeconds), [9, 17, 14]);
+assert.deepEqual(twenty.steps.slice(0, 3).map(step => step.gramsPerSecond), [5.1, 9, 8]);
+assert.equal(twenty.steps[2].timeSeconds - twenty.steps[1].timeSeconds - twenty.steps[1].pourSeconds, 13);
 assert.match(twenty.steps[0].action, /controlled, even spirals/);
-assert.match(twenty.steps[3].action, /at 2:20, even if water remains/);
-assert.deepEqual(pullWindowSeconds(twenty), [140, 140]);
+assert.match(twenty.steps[3].action, /at 2:05.*2:00 and 2:10.*shallow pool/);
+assert.deepEqual(pullWindowSeconds(twenty), [125, 125]);
 assert.equal(buildTimerSteps(twenty).at(-1).openEnded, true);
-assert.equal(buildTimerSteps({ ...twenty, totalBrewTimeSeconds: 141 }), null);
+assert.equal(buildTimerSteps({ ...twenty, totalBrewTimeSeconds: 126 }), null);
 assert.equal(buildTimerSteps({ ...exact, totalBrewTimeSeconds: 115 }), null);
-assert.equal(validateV60Candidate({ ...twenty, guideTargetSeconds: 139 }).valid, false);
+assert.equal(validateV60Candidate({ ...twenty, guideTargetSeconds: 124 }).valid, false);
 for (const recipe of [twenty, exact]) {
   const timerSteps = buildTimerSteps(recipe);
   let previous = 0;
@@ -97,6 +98,7 @@ assert.equal(holdForPour({ ...middle, grams: 126, connected: false }), false);
 assert.equal(activePourCue(twenty, timerSteps[1], 18000, false).name, undefined);
 assert.equal(activePourCue(twenty, timerSteps[1], 12000, true).name, 'Wait');
 assert.equal(activePourCue(twenty, timerSteps[2], 14000).name, 'Drawdown');
+assert.match(activePourCue(twenty, timerSteps[2], 14000).action, /shallow pool/);
 assert.equal(activePourCue(twenty, timerSteps[2], 63000, true).name, 'Drawdown');
 const legacy = structuredClone(twenty);
 legacy.rulesVersion = 'v60-hot-rules-v11-lift-drain';
@@ -106,7 +108,7 @@ for (const step of legacy.steps) {
   delete step.waitForPour;
 }
 assert.equal(v60RecipeCarriesOver(legacy), false);
-assert.equal(v60RecipeCarriesOver({ ...legacy, technique: 'mameya-three-pour' }), true);
+assert.equal(v60RecipeCarriesOver({ ...legacy, technique: 'mameya-card-five' }), true);
 assert.deepEqual(buildTimerSteps(legacy).slice(0, 3).map(({ step }) => step.gramsPerSecond), [7.5, 15, 10]);
 assert.equal(legacy.steps[1].gramsPerSecond, undefined);
 

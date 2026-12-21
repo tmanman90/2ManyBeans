@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { buildRuphusOpening } from '../src/lib/ruphus/opening.js';
-import { buildRecipeLaunchContext, resolveTastingLaunchMethod } from '../src/lib/ruphus/launch.js';
+import { buildRecipeLaunchContext, handBrewRevisionReady, resolveTastingLaunchMethod } from '../src/lib/ruphus/launch.js';
 import { validateLaunchContext } from '../src/lib/ruphus/conversationContract.js';
 import { reconcileProposalArtifacts } from '../src/lib/ruphus/proposalArtifacts.js';
 
@@ -160,6 +160,18 @@ test('U4 launch producers send only the approved context shape', () => {
   assert.doesNotMatch(hand, /onOpenRuphus\([^)]*slotKey/);
   assert.doesNotMatch(aiden, /onOpenRuphus\([^)]*slotKey/);
 });
+test('a fresh Classic recipe cannot launch the previous Switch revision while saving', () => {
+  const bean = { activeRevisionIds: { v60_hot: 'switch' }, handBrewRecipes: { v60: { variant: 'switch', generatedAt: 'earlier' } } };
+  const classic = { device: 'v60', generatedAt: 'today' };
+  assert.equal(handBrewRevisionReady(bean, 'v60_hot', classic), false);
+  assert.equal(handBrewRevisionReady(bean, 'v60_hot', classic, 'attempt'), true);
+  bean.handBrewRecipes.v60 = { ...classic, generatedAt: 'earlier' };
+  assert.equal(handBrewRevisionReady(bean, 'v60_hot', classic), false);
+  bean.handBrewRecipes.v60 = classic;
+  bean.activeRevisionIds.v60_hot = 'classic';
+  assert.equal(handBrewRevisionReady(bean, 'v60_hot', classic), true);
+});
+
 test('recipe launch refs are optional only when absent and tasting methods never infer from coffee recipes', () => {
   for (const [slot, surface] of [['v60_hot', 'recipe_kalita_v60'], ['v60_iced', 'recipe_kalita_v60'], ['aiden', 'recipe_aiden']]) {
     const context = buildRecipeLaunchContext({ coffeeRef: 'coffee-1', surface, slot, ref: `revision-${slot}` });

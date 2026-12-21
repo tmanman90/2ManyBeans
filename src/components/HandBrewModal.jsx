@@ -13,13 +13,14 @@ import { GRINDER_LABELS } from '../lib/brewMethods';
 import { timerRecipeForMode } from '../lib/brewTimerRecipe';
 import { transformToFlashBrew } from '../lib/flashBrewTransform';
 import { isDeterministicV60Hot } from '../lib/v60Generation';
+import { usesShopDoseSchedule } from '../lib/v60Adapter';
 import { isDeterministicKalitaHot } from '../lib/kalitaIcedAdapter';
 import { kalitaDoseBounds } from '../data/kalitaConfiguration';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration';
 import { formatTimingMs, selectTimingMemory, timingContextFromRecipe } from '../lib/brewTimingMemory';
 import { buildTimerSteps, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
 import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
-import { buildRecipeLaunchContext } from '../lib/ruphus/launch.js';
+import { buildRecipeLaunchContext, handBrewRevisionReady } from '../lib/ruphus/launch.js';
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
 import { manualSourceDisplay, manualSourceGrindGuidance } from '../lib/manualSourceProjection.js';
 import { manualSourceRecipeView, sourceBrewerLabel } from '../lib/manualSourceRecipeView.js';
@@ -716,6 +717,10 @@ export const HandBrewModal = ({
   // Chat and persisted attempts open their exact recipe directly, including
   // iced recipes. They do not enter the optional hot-to-iced browsing flow.
   const directIcedRecipe = displayRecipe?.mode === 'iced' || displayRecipe?.isIced === true;
+  const displayRatio = usesShopDoseSchedule(displayRecipe) && typeof displayRecipe.ratio === 'string'
+    && displayRecipe.sourceLineage.parameterSources?.ratio === displayRecipe.sourceLineage.sourceIds?.[0]
+    ? displayRecipe.ratio.replace(/^1:(\d+\.\d{2,})$/, (_, value) => `1:${Math.round(Number(value) * 10) / 10}`)
+    : displayRecipe?.ratio;
   const displayedTechniqueReasoning = useMemo(() => {
     const reasoning = displayRecipe?.reasoning;
     if (!directIcedRecipe || recipe?.device !== 'v60' || typeof reasoning !== 'string') return reasoning;
@@ -756,11 +761,22 @@ export const HandBrewModal = ({
   const displayWaterLabel = displayRecipe?.sourceWaterLabel || (displayRecipe?.waterGrams != null ? `${displayRecipe.waterGrams}g` : null);
 
   const device = deviceKey || recipe?.device || sourceProjection?.sourceConfiguration?.device || 'v60';
-  const recipeLaunchContext = (mode, displayedRecipe, provenance = null) => {
+  const mainMode = directIcedRecipe ? 'iced' : 'hot';
+  const mainSlot = slotForRecipe({ device, mode: mainMode });
+  const mainRecipeReady = !doseUpdating && handBrewRevisionReady(bean, mainSlot, recipe, attemptId);
+  const recipeLaunchContext = (mode, displayedRecipe) => {
     const slot = slotForRecipe({ device, mode });
-    const ref = displayedRecipe?.revisionId || (mode === 'hot' ? revisionId || provenance?.revisionId : null) || bean?.activeRevisionIds?.[slot] || null;
+    const ref = attemptId ? revisionId || displayedRecipe?.revisionId
+      : bean?.activeRevisionIds?.[slot] || displayedRecipe?.revisionId || (mode === mainMode ? recipeProvenance?.revisionId : null);
     return buildRecipeLaunchContext({ coffeeRef: bean?.id, surface: 'recipe_kalita_v60', slot, ref });
   };
+  const askAboutRecipe = (mode, displayedRecipe, ready) => onOpenRuphus && (
+    <Btn variant="ghost" disabled={!ready}
+      onClick={() => onOpenRuphus(recipeLaunchContext(mode, displayedRecipe), mode === 'iced' ? 'How should I improve this iced recipe?' : 'How should I improve this recipe?')}
+      style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>
+      {ready ? 'Ask Ruphus about this recipe' : 'Waiting for this recipe to sync'}
+    </Btn>
+  );
 
   const icedRecipe = useMemo(
     () => {
@@ -943,8 +959,8 @@ export const HandBrewModal = ({
               </div>
             )}
           </div>
-          <RecipeProvenanceStrip provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: slotForRecipe({ device, mode: directIcedRecipe ? 'iced' : 'hot' }) } : (recipeProvenance || {})} />
-          {onOpenRuphus && <Btn variant="ghost" onClick={() => onOpenRuphus(recipeLaunchContext(directIcedRecipe ? 'iced' : 'hot', recipe, recipeProvenance), 'How should I improve this recipe?')} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Ask Ruphus about this recipe</Btn>}
+          {mainRecipeReady && <RecipeProvenanceStrip coffeeId={bean?.id} provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: mainSlot } : recipeProvenance} />}
+          {askAboutRecipe(mainMode, recipe, mainRecipeReady)}
 
           {recipe.device === 'kalita' && !sourceProjection && !previewMode && !attemptId && (
             <KalitaSizeSwitch
@@ -977,7 +993,7 @@ export const HandBrewModal = ({
             />}
             <ParamCard label={directIcedRecipe ? 'Brew water' : 'Water'} value={displayWaterLabel || 'Source amount'} icon={Droplets} iconColor={C.blue} />
             {directIcedRecipe && (!sourceProjection || displayRecipe.sourceIceLabel) && <ParamCard label="Recipe ice" value={displayRecipe.sourceIceLabel || `${displayRecipe.iceGrams}g`} icon={Snowflake} iconColor={C.frost} />}
-            {(displayRecipe.ratio || displayRecipe.hotExtractionRatio) && <ParamCard label={directIcedRecipe ? (displayRecipe.ratio ? 'Total ratio' : 'Hot extraction ratio') : 'Ratio'} value={displayRecipe.ratio || displayRecipe.hotExtractionRatio} icon={Scale} />}
+            {(displayRecipe.ratio || displayRecipe.hotExtractionRatio) && <ParamCard label={directIcedRecipe ? (displayRecipe.ratio ? 'Total ratio' : 'Hot extraction ratio') : 'Ratio'} value={displayRatio || displayRecipe.hotExtractionRatio} icon={Scale} />}
           </div>
           {directIcedRecipe && <div style={{ ...type.caption, color: C.textMuted, marginBottom: 14 }}>
             {sourceProjection
@@ -1322,7 +1338,7 @@ export const HandBrewModal = ({
                 )}
               </div>
             )}
-            {onOpenRuphus && <Btn variant="ghost" onClick={() => onOpenRuphus(recipeLaunchContext('iced', icedRecipe), 'How should I improve this iced recipe?')} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Ask Ruphus about this recipe</Btn>}
+            {askAboutRecipe('iced', icedRecipe, handBrewRevisionReady(bean, slotForRecipe({ device, mode: 'iced' }), icedRecipe, attemptId))}
           </div>
 
           {icedRecipe.device === 'kalita' && (

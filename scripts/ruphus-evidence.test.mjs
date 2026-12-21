@@ -3,6 +3,25 @@ import test from 'node:test';
 import { localDaysAgo as dayOffset } from './test-dates.mjs';
 import { MAX_SEALED_SHELF_BAGS, MAX_SEALED_SHELF_CHARS, MAX_SNAPSHOT_CHARS, appendLedger, buildRotationSnapshot, ledgerEntryFromEvidence, readCoffeeEvidence, sanitizeLedgerEntry } from '../api/_lib/ruphusEvidence.js';
 
+test('rotation discovers actual saved methods without exposing private revisions or settings', () => {
+  const bean = { id: 'owner-private-id', name: 'Alo Zero Wash', jarSlot: 1,
+    activeRevisionIds: { v60_hot: 'private-revision', kalita_hot: 'private-other', espresso: null, unknown: 'not-a-slot' },
+    handBrewRecipes: { v60: { device: 'v60', variant: 'switch', waterGrams: 330 }, sd1: { device: 'sd1' } },
+    handBrewIcedRecipes: { v60: { device: 'v60', mode: 'iced' }, kalita: { device: 'kalita', isIced: true } },
+    aidenRecipe: { title: 'private-title' } };
+  const snapshot = buildRotationSnapshot({ coffees: [bean] });
+  assert.deepEqual(snapshot.coffees[0].recipes, ['Aiden', 'hot V60', 'iced V60', 'hot Kalita', 'iced Kalita', 'Suprima SD1']);
+  assert.match(snapshot.text, /Alo Zero Wash.*hot V60/);
+  assert.doesNotMatch(JSON.stringify(snapshot.coffees) + snapshot.text, /private|330|no saved recipe/);
+  const legacy = buildRotationSnapshot({ coffees: [
+    { name: 'Legacy', handBrewRecipe: { device: 'kalita' }, recipes: ['aiden'], recipeSlots: ['aiden'] },
+    { name: 'Unverified', activeRevisionIds: { v60_hot: '' }, handBrewIcedRecipes: { v60: { device: 'v60', mode: 'iced', variant: 'switch' } } },
+  ] });
+  assert.deepEqual(legacy.coffees[0].recipes, ['Aiden', 'hot Kalita']);
+  assert.deepEqual(legacy.coffees[1].recipes, []);
+  assert.match(legacy.text, /Unverified.*recipe status unverified/);
+});
+
 test('snapshot is compact, ref-keyed, and carries setup plus jars', () => {
   const snapshot = buildRotationSnapshot({ setup: { defaultMethod: 'v60_hot', grinder: 'Ode 4.2', units: 'metric' }, coffees: [{ id: 'a', name: 'El Vergel', jarSlot: 1, status: 'ACTIVE', recipes: ['v60_hot'] }, { id: 'b', name: 'Other', jarSlot: 2, status: 'ACTIVE' }] });
   assert.match(snapshot.lines[0], /Setup/); assert.equal(snapshot.coffees.length, 2); assert.ok(Object.keys(snapshot.refs).length === 2); assert.ok(snapshot.lines.length <= 12); assert.ok(snapshot.text.length <= 600);

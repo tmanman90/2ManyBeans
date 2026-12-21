@@ -1,6 +1,7 @@
 import { projectBrewEvidence } from './ruphusBrewEvidence.js';
 import { canonicalHash, clone } from '../../src/lib/ruphus/contracts.js';
 import { SLOT_DISPLAY } from '../../src/lib/brewSlots.js';
+import { savedRecipeSlots } from '../../src/lib/ruphus/legacyRecipeResolver.js';
 import { formatBrewContext, isMilkDrink, snapshotBrewContext } from '../../src/lib/brewContext.js';
 import { daysSinceRoast, effectivePeakEnd, getPeakStatus } from '../../src/lib/peakStatus.js';
 import { sanitizeUserText } from '../../src/lib/sanitizeUserText.js';
@@ -202,7 +203,9 @@ function safeCoffee(coffee, refKey) {
     ...(placement.inRotation ? {} : { inRotation: false }),
     status: coffee?.status || null,
     daysOffRoast: daysAgo(coffee?.roastDate),
-    recipes: [...new Set([...(coffee?.recipes || coffee?.recipeSlots || []), coffee?.espressoRecipe ? 'espresso' : null].map((item) => slotDisplay[item] || text(item)).filter(Boolean))],
+    recipes: [...new Set([coffee?.recipes, coffee?.recipeSlots, savedRecipeSlots(coffee)]
+      .filter(Array.isArray).flat().filter(item => typeof item === 'string')
+      .map(item => Object.hasOwn(slotDisplay, item) ? slotDisplay[item] : text(item)).filter(Boolean))],
     lastBrewDate: coffee?.lastBrewDate || null,
   };
 }
@@ -302,7 +305,7 @@ export function buildRotationSnapshot({ coffees = [], setup = {} } = {}) {
     return safeCoffee(coffee, refKey);
   });
   const setupLine = `Setup: ${slotDisplay[setup.defaultMethod] || text(setup.defaultMethod || 'default method not set')}, ${text(setup.grinder || 'grinder not set')}, ${text(setup.units || 'metric')}.`;
-  const lines = [setupLine, ...visible.map((coffee) => `${coffee.jarSlot == null ? 'Saved, not in a jar' : `Jar ${coffee.jarSlot}`}: ${coffee.name || 'unnamed coffee'}${coffee.roaster ? `, ${coffee.roaster}` : ''}${coffee.origin ? `, ${coffee.origin}` : ''}; ${coffee.recipes.join(', ') || 'no saved recipe'}.`), `Rotation: ${visible.filter((coffee) => coffee.jarSlot != null).length} active jars.`];
+  const lines = [setupLine, ...visible.map((coffee) => `${coffee.jarSlot == null ? 'Saved, not in a jar' : `Jar ${coffee.jarSlot}`}: ${coffee.name || 'unnamed coffee'}${coffee.roaster ? `, ${coffee.roaster}` : ''}${coffee.origin ? `, ${coffee.origin}` : ''}; ${coffee.recipes.join(', ') || 'recipe status unverified'}.`), `Rotation: ${visible.filter((coffee) => coffee.jarSlot != null).length} active jars.`];
   const boundedLines = [];
   let chars = 0;
   for (const line of lines.slice(0, MAX_SNAPSHOT_LINES)) {
