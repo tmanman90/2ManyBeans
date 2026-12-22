@@ -5,12 +5,15 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrewTimer } from '../../src/components/BrewTimer.jsx';
 import { AuthContext } from '../../src/contexts/AuthContext.jsx';
+import { generateV60HotWithFallback } from '../../src/lib/v60Generation.js';
 import { generateV60RecipeForTechnique } from '../../src/lib/v60Adapter.js';
 import { generateKalitaRecipe } from '../../src/lib/kalitaAdapter.js';
 import { generateManualSourceTechniqueOption } from '../../src/lib/ruphus/techniqueOptions.js';
 
 const params = new URLSearchParams(location.search);
-const recipe = params.has('glitchV60') || params.has('mameyaV60')
+const recipe = params.has('kasuya')
+  ? generateV60HotWithFallback({ configuration: { variant: 'switch', dose: Number(params.get('kasuya')) || 20 } }).recipe
+  : params.has('glitchV60') || params.has('mameyaV60')
   ? generateV60RecipeForTechnique(params.has('glitchV60') ? 'glitch-v60-guide' : 'mameya-three-pour', {}, { dose: 20 })
   : params.has('leaves20')
   ? generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 20, grinder: 'fellow-ode-gen2' })

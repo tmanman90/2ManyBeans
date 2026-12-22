@@ -17,7 +17,8 @@ import { KALITA_ICED_SOURCE_REGISTRY_VERSION } from '../data/kalitaIcedSourceReg
 import { generateKalitaIcedWithFallback } from '../lib/kalitaIcedGeneration';
 import { V60_ENGINE_VERSION, V60_RULES_VERSION, V60_CONFIGURATION_KEY, V60_PHASE_CONTRACT_VERSION, validateV60Candidate, v60RecipeCarriesOver, resizeShopV60, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { V60_ICED_ENGINE_VERSION, V60_ICED_RULES_VERSION, V60_ICED_CONFIGURATION_KEY, V60_ICED_PHASE_CONTRACT_VERSION, validateV60IcedCandidate } from '../lib/v60IcedAdapter';
-import { V60_SWITCH_ENGINE_VERSION, V60_SWITCH_RULES_VERSION, V60_SWITCH_PHASE_CONTRACT_VERSION, validateV60SwitchCandidate } from '../lib/v60SwitchAdapter';
+import { parseRatioDivisor } from '../lib/recipeScaling.js';
+import { KASUYA_HYBRID, resizeSwitchHybrid, V60_SWITCH_ENGINE_VERSION, V60_SWITCH_RULES_VERSION, V60_SWITCH_PHASE_CONTRACT_VERSION, validateV60SwitchCandidate } from '../lib/v60SwitchAdapter';
 import { V60_SWITCH_CONFIGURATION_KEY } from '../data/v60SwitchConfiguration';
 import { V60_SOURCE_REGISTRY_VERSION } from '../data/v60SourceRegistry';
 import { V60_ICED_SOURCE_REGISTRY_VERSION } from '../data/v60IcedSourceRegistry';
@@ -551,6 +552,10 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       if (device === 'v60' && !isV60Switch && usesShopDoseSchedule(generationOverrides.doseRecipe)) {
         recipe = resizeShopV60(generationOverrides.doseRecipe, candidateDose, { grinder: grinderKey });
       }
+      const doseRecipe = generationOverrides.doseRecipe;
+      if (isV60Switch && doseRecipe?.technique === KASUYA_HYBRID && doseRecipe.grinder === grinderKey) {
+        recipe = resizeSwitchHybrid(doseRecipe, candidateDose, parseRatioDivisor(doseRecipe.ratio));
+      }
       if (device === 'v60' && !recipe) {
         const evidence = normalizeRecipeEvidence(bean, research);
         const hotResult = generateV60HotWithFallback({
@@ -743,13 +748,14 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       return;
     }
 
+    const switchDose = handBrewRecipe.variant === 'switch' ? handBrewRecipe.coffeeGrams : v60SwitchDefaultDose();
     setUserCoffeeGrams(undefined);
     await handleBrewHandBrew(
       handBrewBean,
       handBrewResearch,
       true,
       'v60',
-      { v60Variant: nextVariant, doseOverride: nextVariant === 'switch' ? v60SwitchDefaultDose() : 15 },
+      { v60Variant: nextVariant, doseOverride: nextVariant === 'switch' ? switchDose : 15 },
     );
   };
 
@@ -839,7 +845,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       doseDebounceRef.current = setTimeout(() => {
         doseDebounceRef.current = null;
         if (!mountedRef.current || requestedFingerprintRef.current !== fingerprint) return;
-        handleBrewHandBrew(handBrewBean, handBrewResearch, true, handBrewRecipe.device, { doseOverride: newDose, chillingMethod, doseRecipe: handBrewRecipe });
+        handleBrewHandBrew(handBrewBean, handBrewResearch, true, handBrewRecipe.device, { doseOverride: newDose, chillingMethod, doseRecipe: handBrewRecipe, v60Variant: handBrewRecipe.variant });
       }, 350);
     }
   };

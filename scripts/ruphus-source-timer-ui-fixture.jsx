@@ -9,6 +9,7 @@ import { UserPreferencesProvider } from '../src/hooks/useUserProfile.jsx';
 import { SWITCH_SOURCES } from '../src/data/manualSources/switch.js';
 import { KALITA_SOURCES } from '../src/data/manualSources/kalita.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
+import { generateV60HotWithFallback } from '../src/lib/v60Generation.js';
 import { generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 import { projectManualSource } from '../src/lib/manualSourceProjection.js';
 import { buildTimingEvent } from '../src/lib/brewTimingMemory.js';
@@ -16,6 +17,7 @@ import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/technique
 import { previewSavedSourceDose, savedSourceDosePersistence } from '../src/lib/savedSourceDose.js';
 
 const params = new URLSearchParams(window.location.search);
+const kasuya = params.has('kasuya');
 const ordinaryMode = params.has('ordinary');
 const onyx23 = params.has('onyx23');
 // ?glitch20: Glitch's Kalita card at 20g (longer pours, moved pull, lift copy).
@@ -55,12 +57,14 @@ function Fixture() {
   const [sourceOpen, setSourceOpen] = useState(!ordinaryMode);
   const [ordinaryReviewMode, setOrdinaryReviewMode] = useState(true);
   const [ordinarySaved, setOrdinarySaved] = useState(false);
-  const [ordinaryDose, setOrdinaryDose] = useState(v60Technique ? 15 : 13);
+  const [ordinaryDose, setOrdinaryDose] = useState(kasuya ? 20 : v60Technique ? 15 : 13);
   const [timingEvent, setTimingEvent] = useState(null);
   const [sourceRecipe, setSourceRecipe] = useState(initialSourceRecipe);
   const [sourceDoseUpdate, setSourceDoseUpdate] = useState(null);
   const ordinaryRecipe = useMemo(
-    () => v60Technique
+    () => kasuya
+      ? generateV60HotWithFallback({ configuration: { variant: 'switch', dose: ordinaryDose } }).recipe
+      : v60Technique
       ? generateV60RecipeForTechnique(v60Technique, {}, { dose: ordinaryDose })
       : generateKalitaRecipe({}, { size: '155', dose: ordinaryDose }),
     [ordinaryDose],

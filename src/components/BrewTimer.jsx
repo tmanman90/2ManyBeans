@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { assetUrl } from "../lib/assetUrl";
 import { createPortal } from 'react-dom';
-import { X, Pause, Play, SkipForward, SkipBack, Check } from 'lucide-react';
+import { X, Pause, Play, SkipForward, SkipBack, Check, Thermometer } from 'lucide-react';
 import { C, fonts, shadows, radius, glass, type as typeScale } from '../styles/theme';
 import { m, spring } from '../lib/motion';
 import { haptic } from './../lib/haptics';
@@ -937,6 +937,7 @@ const BrewTimerShell = ({
     globalElapsedMs,
     stepElapsedMs,
   }).remainingMs;
+  const cooling = timedCue?.coolingTarget != null;
   const scaleRingColor = phase === 'paused' ? C.accentLight : scaleState === 'reached' ? C.green : scaleState === 'over' ? C.amber : C.accent;
 
   const beanName = bean?.name || bean?.roasterName || '';
@@ -1251,7 +1252,16 @@ const BrewTimerShell = ({
           }}>
             {leavesAction || timedCue?.action || scalePourAction || pourStep?.action || ''}
           </div>
-          {!scaleLive && currentStep?.step?.waterTotal != null && (
+          {cooling && (
+            <div style={{ ...scaleBannerStyle, background: C.frostSoft, color: '#25546B', marginTop: 8, gap: 6 }}>
+              <Thermometer size={20} aria-hidden="true" />
+              <span role="status">Cool kettle to {timedCue.coolingTarget}°C</span>
+              <span style={{ marginLeft: 'auto', fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>
+                {Math.ceil(currentStepRemainingMs / 1000)}s left
+              </span>
+            </div>
+          )}
+          {!scaleLive && !cooling && currentStep?.step?.waterTotal != null && (
             <div style={{
               marginTop: 12,
               display: 'inline-flex',
@@ -1283,7 +1293,7 @@ const BrewTimerShell = ({
 
         {scaleLive && (
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {stepAfterPours ? (
+            {cooling ? null : stepAfterPours ? (
               <div style={{ ...scaleBannerStyle, background: C.accent }}>
                 <span role="status">{liftNow ? `Lift the ${pullNoun} now` : stepAfterPours}</span>
                 {sinceTarget && <span style={{ marginLeft: 'auto', fontSize: 13 }}>{sinceTarget}</span>}
@@ -1291,7 +1301,8 @@ const BrewTimerShell = ({
               </div>
             ) : scalePourDone ? (
               <div role="status" style={{ ...scaleBannerStyle, background: scaleState === 'over' ? C.amber : C.green }}>
-                <span>{scaleState === 'over' ? `Over by ${Math.round(scaleGrams - scaleTarget.targetG)} g` : isLastPour ? sinceTarget || 'Last pour done' : 'Stop pouring'}</span>
+                <span>{scaleState === 'over' ? `Over by ${Math.round(scaleGrams - scaleTarget.targetG)} g` : isLastPour ? timedCue?.name === 'Steep' ? 'Steep' : sinceTarget || 'Last pour done' : 'Stop pouring'}</span>
+                {isLastPour && timedCue?.name === 'Steep' && <span style={{ marginLeft: 'auto', fontSize: 14 }}>{formatMMSS(currentStepRemainingMs)} until open</span>}
                 {isLastPour && timedLift && <span style={{ marginLeft: 'auto', fontWeight: 600, fontSize: 13 }}>Lift {instantLift ? 'at' : 'by'} {formatMMSS(liftDeadlineMs)}</span>}
                 {nextPour && <span style={{ marginLeft: 'auto', fontWeight: 600, fontSize: 13, opacity: 0.9 }}>Next pour at {formatMMSS(nextPour.startSeconds * 1000)}</span>}
               </div>

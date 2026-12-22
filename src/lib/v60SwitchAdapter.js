@@ -1,9 +1,6 @@
 // Deterministic Hario V60 Switch 03 (hybrid) recipe adapter. Sibling to
 // v60Adapter.js — device stays 'v60', variant is 'switch'. Owns valve-schedule
-// physics (percolation -> close+steep -> open+drain), one kettle temperature, and
-// steep-aware grind. Mirrors kalitaAdapter.js's shape (reason codes,
-// configurationKey convention, recipe object contract, fail-closed
-// validation) per the plan's Key Technical Decisions.
+// timing, temperature changes and grinder settings.
 import { brewRoastBand } from './recipeEvidence.js';
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
 import {
@@ -15,14 +12,8 @@ import {
 import { V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceById } from '../data/v60SwitchSourceRegistry.js';
 
 export const V60_SWITCH_ENGINE_VERSION = 'v60-switch-engine-v1';
-// Bumped from 'v60-switch-rules-v1-phase1' by the 2026-08-16 single-temperature
-// revision (docs/research/2026-08-15-v60-switch-methodology-brief.md
-// "Revision 2026-08-16") — invalidates every cached dual-temp candidate
-// (which carried a non-null waterTemp2) so it regenerates under the new
-// single-temp + bean-driven-valve-timing rules on next read (R8).
-// v3 (2026-11-22) adds the timed closed-valve steep step after pour 2, so
-// cached v2 recipes (no steep step) regenerate on next read.
-export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v5-hybrid-dose';
+export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v6-kasuya';
+export const KASUYA_HYBRID = 'kasuya-new-hybrid-2025';
 export const V60_SWITCH_PHASE_CONTRACT_VERSION = 1;
 
 const GRINDER_RANGES = {
@@ -194,7 +185,13 @@ export function validateV60SwitchCandidate(recipe) {
   }
   if (!Array.isArray(recipe?.steps) || !recipe.steps.length || !Number.isFinite(recipe.totalBrewTimeSeconds) || recipe.totalBrewTimeSeconds <= lastTime) errors.push('invalid-total-duration');
   if (recipe?.steps?.length && recipe.steps.at(-1).waterTotal !== recipe.waterGrams) errors.push('final-water-mismatch');
-  if (recipe?.waterGrams > V60_SWITCH_WATER_CAP_GRAMS) {
+  if (recipe?.technique === KASUYA_HYBRID) {
+    const [bloom, second, third, last, drain] = recipe.steps || [];
+    if (recipe.steps?.length !== 5 || bloom?.phase !== 'immersion' || second?.phase !== 'percolation'
+      || third?.phase !== 'percolation' || last?.phase !== 'immersion' || drain?.phase !== 'drawdown'
+      || third.waterTotal > V60_SWITCH_WATER_CAP_GRAMS || last.waterTotal - third.waterTotal > SWITCH_MAX_CLOSED_POUR
+      || last.waterTotal !== recipe.waterGrams || recipe.waterTemp2?.celsius !== 80) errors.push('invalid-kasuya-hybrid');
+  } else if (recipe?.waterGrams > V60_SWITCH_WATER_CAP_GRAMS) {
     const open = recipe.steps?.findIndex(step => step.phase === 'percolation');
     const first = recipe.steps?.[open];
     const close = recipe.steps?.[open + 1];
@@ -224,6 +221,60 @@ export function switchResizeRatio(recipe, ratio) {
   return switchPresetRatio(preset, isAnaerobicProcess(recipe));
 }
 
+// 20g anchors: 0:00 / 0:40 / 1:30 / 2:10, release 2:45, finish 3:30.
+// Keep the closed bloom and the rests after pours 2–4. Scale the time actually
+// spent pouring at about 5g/s, so large doses still have time to cool the kettle.
+export function generateKasuyaSwitch(intent = {}, configuration = {}) {
+  const config = normalizeV60SwitchConfiguration(configuration);
+  const source = sourceById(KASUYA_HYBRID);
+  const { waterGrams, effectiveRatio } = resolveSwitchWater(config.dose, configuration.reviewedRatio ?? source.ratio);
+  const hot = configuration.reviewedTemperatureC ?? source.temperaturePhase1C;
+  const cool = source.temperaturePhase2C;
+  const targets = [round(config.dose * 2), round(waterGrams * 0.4), round(waterGrams * 2 / 3), waterGrams];
+  const durations = targets.map((grams, i) => Math.ceil((grams - (targets[i - 1] || 0)) / 5));
+  const thirdAt = 40 + durations[1] + 34;
+  const lastAt = thirdAt + durations[2] + 24;
+  const releaseAt = lastAt + durations[3] + 15;
+  const finish = releaseAt + 45;
+  const step = (i, at, name, phase, action) => ({
+    time: timeLabel(at), timeSeconds: at, name, phase, action, waterTotal: targets[i], pourSeconds: durations[i],
+  });
+  const steps = [
+    step(0, 0, 'Closed bloom', 'immersion', `Close the valve. Wet the whole bed to ${targets[0]}g at ${hot}°C.`),
+    step(1, 40, 'Open and pour', 'percolation', `Open the valve. Pour to ${targets[1]}g at ${hot}°C.`),
+    step(2, thirdAt, 'Pour 3', 'percolation', `Leave the valve open. Pour to ${targets[2]}g at ${hot}°C, then cool the kettle to ${cool}°C.`),
+    step(3, lastAt, 'Close and pour', 'immersion', `Close the valve. Pour to ${waterGrams}g at ${cool}°C. Open at ${timeLabel(releaseAt)}.`),
+    { time: timeLabel(releaseAt), timeSeconds: releaseAt, name: 'Drain', phase: 'drawdown',
+      action: 'Open the valve and let the coffee drain fully.', waterTotal: waterGrams },
+  ];
+  const temperature = celsius => ({ celsius, fahrenheit: round(celsius * 9 / 5 + 32) });
+  const recipe = {
+    method: 'pour-over', device: 'v60', variant: 'switch', mode: 'hot', isIced: false,
+    title: 'Kasuya Hybrid', technique: KASUYA_HYBRID,
+    v60Size: V60_SWITCH_SIZE, configurationKey: V60_SWITCH_CONFIGURATION_KEY,
+    roastPreset: config.roast, process: config.process || 'unspecified',
+    engineVersion: V60_SWITCH_ENGINE_VERSION, rulesVersion: V60_SWITCH_RULES_VERSION, candidate: true,
+    doseTimingPolicy: 'generated-dose-v60-switch-v1', coffeeGrams: config.dose, waterGrams, ratio: `1:${displayRatio(effectiveRatio)}`,
+    waterTemp: temperature(hot), waterTemp2: temperature(cool),
+    grindSize: buildGrind(config.grinder, 750 + clamp(Number(intent.grindAdjustmentMicrons) || 0, -45, 45)),
+    prepSteps: [
+      { action: `Rinse the filter, preheat the Switch and empty the server. Close the valve and add ${config.dose}g of coffee.`, phase: 'prep' },
+      { action: `Start at ${hot}°C. Keep room-temperature water handy. After pour 3, turn off the heat and add a little to the kettle until it reads ${cool}°C.`, phase: 'prep' },
+    ],
+    steps, postBrewSteps: [], phaseContractVersion: V60_SWITCH_PHASE_CONTRACT_VERSION,
+    totalBrewTime: timeLabel(finish), totalBrewTimeSeconds: finish, guideTargetSeconds: finish, timerReady: true,
+    reasonCodes: ['SWITCH_HYBRID_DEFAULT', 'SWITCH_KASUYA_2025'], confidence: intent.confidence || 'low', evidenceHash: intent.evidenceHash || null,
+    sourceRegistryVersion: V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceIds: [source.id, 'hario-primary'],
+    reasoning: 'Tetsu Kasuya’s 2025 Hybrid starts with a closed bloom. Two open pours lead into a cooler final steep.'
+      + (config.dose !== source.doseGrams ? ' Pour times are adapted from 20g to keep the same pace.' : ''),
+    tips: `The last pour counts toward the steep. Open at ${timeLabel(releaseAt)} and aim to finish draining around ${timeLabel(finish)}.`,
+  };
+  const validation = validateV60SwitchCandidate(recipe);
+  if (!validation.valid) throw new Error(`Invalid Kasuya Switch recipe: ${validation.errors.join(', ')}`);
+  return recipe;
+}
+
+// Retain the single-temperature engine for previously saved recipes and fallback.
 export function generateV60SwitchRecipe(intent = {}, configuration = {}) {
   const config = normalizeV60SwitchConfiguration(configuration);
   const preset = V60_SWITCH_ROAST_PRESETS[config.roast];
@@ -374,6 +425,12 @@ export function generateV60SwitchRecipe(intent = {}, configuration = {}) {
 // Preserve the reviewed cup, including the bean's valve bias and user grind,
 // while rebuilding pour, steep and drain cues together at the new dose.
 export function resizeSwitchHybrid(recipe, dose, ratio, temperatureC = recipe.waterTemp?.celsius) {
+  if (recipe.technique === KASUYA_HYBRID) {
+    const next = generateKasuyaSwitch({}, {
+      dose, roast: recipe.roastPreset, process: recipe.process, reviewedRatio: ratio, reviewedTemperatureC: temperatureC,
+    });
+    return { ...recipe, ...next, grindSize: recipe.grindSize, evidenceHash: recipe.evidenceHash, confidence: recipe.confidence };
+  }
   const codes = recipe.reasonCodes || [];
   const intent = codes.includes('SWITCH_CHRONICLER_TIMING_CLARITY')
     ? { confidence: 'high', cupDirection: { clarity: 'high' } }

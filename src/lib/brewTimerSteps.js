@@ -1,4 +1,5 @@
 import { glitchLiftWindow, manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
+import { KASUYA_HYBRID } from './v60SwitchAdapter.js';
 import { sourceById } from '../data/v60SourceRegistry.js';
 import { validateManualBrewState } from './ruphus/sourceTimerState.js';
 
@@ -68,6 +69,17 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
   const remainingMs = seconds * 1000 - elapsedMs;
   // With a scale, follow the water actually poured. Otherwise use the recipe clock.
   const done = scaleReached ?? (remainingMs <= 0);
+  if (recipe.technique === KASUYA_HYBRID) {
+    if (!done) return { remainingMs };
+    const next = recipe.steps[timerStep.index + 1];
+    if (timerStep.index === 0) return { name: 'Bloom', action: `Keep the valve closed until ${next.time}.` };
+    if (timerStep.index === 1) return { name: 'Wait', action: `Leave the valve open. Pour again at ${next.time}.` };
+    if (timerStep.index === 2) return {
+      name: 'Pour 3 complete', coolingTarget: recipe.waterTemp2.celsius,
+      action: `Leave the valve open. Close it at ${next.time} for the final pour.`,
+    };
+    return { name: 'Steep', action: `Keep the valve closed. Open at ${next.time} and let it drain.` };
+  }
   const wave = recipe?.sourceProjection?.sourceId?.startsWith('leaves-pinn-wave-');
   if (wave || recipe?.technique === 'leaves-v60-card') {
     if (!done) return { remainingMs };

@@ -16,6 +16,7 @@ import { isDeterministicV60Hot } from '../lib/v60Generation';
 import { usesShopDoseSchedule } from '../lib/v60Adapter';
 import { isDeterministicKalitaHot } from '../lib/kalitaIcedAdapter';
 import { kalitaDoseBounds } from '../data/kalitaConfiguration';
+import { KASUYA_HYBRID } from '../lib/v60SwitchAdapter';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration';
 import { formatTimingMs, selectTimingMemory, timingContextFromRecipe } from '../lib/brewTimingMemory';
 import { buildTimerSteps, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
@@ -717,6 +718,7 @@ export const HandBrewModal = ({
   // Chat and persisted attempts open their exact recipe directly, including
   // iced recipes. They do not enter the optional hot-to-iced browsing flow.
   const directIcedRecipe = displayRecipe?.mode === 'iced' || displayRecipe?.isIced === true;
+  const kasuya = displayRecipe?.technique === KASUYA_HYBRID && displayRecipe.waterTemp2;
   const displayRatio = usesShopDoseSchedule(displayRecipe) && typeof displayRecipe.ratio === 'string'
     && displayRecipe.sourceLineage.parameterSources?.ratio === displayRecipe.sourceLineage.sourceIds?.[0]
     ? displayRecipe.ratio.replace(/^1:(\d+\.\d{2,})$/, (_, value) => `1:${Math.round(Number(value) * 10) / 10}`)
@@ -977,6 +979,14 @@ export const HandBrewModal = ({
             />
           )}
 
+          {recipe.variant === 'switch' && !kasuya && !previewMode && !attemptId && onV60VariantChange && (
+            <button type="button" disabled={loading} onClick={() => onV60VariantChange('switch')}
+              style={{ ...type.body, width: '100%', marginBottom: 14, minHeight: 46, background: C.amberBg,
+                color: C.accent, border: `1px solid ${C.accentLight}`, borderRadius: radius.lg, fontWeight: 800 }}>
+              Use Kasuya Hybrid · 90°C → 80°C
+            </button>
+          )}
+
           {/* Param tiles */}
           <div style={{ display: 'grid', gridTemplateColumns: directIcedRecipe || !(displayRecipe.ratio || displayRecipe.hotExtractionRatio) ? '1fr 1fr' : '1fr 1fr 1fr', gap: 8, marginBottom: 14 }}>
             {attemptId || (sourceProjection && !previewMode && !onSourceCoffeeGramsChange) ? <ParamCard label="Coffee" value={`${displayRecipe.coffeeGrams}g`} icon={Coffee} iconColor={C.accent} /> : <DoseStepperCard
@@ -1008,7 +1018,7 @@ export const HandBrewModal = ({
               {recipe.generationStatus === 'fallback' ? ' · GPT fallback' : ''}
             </div>
           )}
-          {recipe.device === 'v60' && recipe.variant === 'switch' && !sourceProjection && (
+          {recipe.device === 'v60' && recipe.variant === 'switch' && !sourceProjection && !kasuya && (
             <div style={{ ...type.caption, color: C.textMuted, margin: '-4px 4px 14px', lineHeight: 1.5 }}>
               Switch 03 · {recipe.doseProfile || recipe.roastPreset || 'hybrid'}
               {recipe.candidate ? ' · Bean-specific engine' : ''}
@@ -1072,16 +1082,6 @@ export const HandBrewModal = ({
             </div>
           )}
 
-          {/* Temperature — single kettle temperature only (Revision
-              2026-08-16): every freshly generated Switch recipe carries a
-              single waterTemp and no waterTemp2, so this tile always renders
-              the plain single-temperature line for current candidates. The
-              waterTemp2 branch is kept ONLY as tolerant legacy-cache display:
-              if a stale cached dual-temp candidate from before the
-              single-temp mandate ever surfaces (should not happen — the
-              rulesVersion bump invalidates them), it still renders its
-              phase-1/phase-2 "hot → cool" line instead of crashing. Do not
-              remove this branch; it is the crash guard, not a live feature. */}
           {(displayRecipe.waterTemp || displayRecipe.sourceTemperatureLabel) && (
             <div style={{
               background: C.card,
@@ -1095,14 +1095,24 @@ export const HandBrewModal = ({
               gap: 10,
             }}>
               <Thermometer size={18} color={C.accent} />
-              <div>
-                <SectionLabel>{displayRecipe.sourceTemperatureRecommended ? 'Recommended water temperature'
-                  : displayRecipe.waterTemp2 ? 'Water Temperature (percolation → immersion)' : 'Water Temperature'}</SectionLabel>
-                <div style={{ fontFamily: fonts.heading, fontSize: 16, fontWeight: 600, color: C.text, marginTop: 2 }}>
-                  {displayRecipe.sourceTemperatureLabel || (displayRecipe.waterTemp2
-                    ? `${renderTemp(displayRecipe.waterTemp)} → ${renderTemp(displayRecipe.waterTemp2)}`
-                    : renderTemp(displayRecipe.waterTemp))}
-                </div>
+              <div style={{ flex: 1 }}>
+                <SectionLabel>{displayRecipe.sourceTemperatureRecommended ? 'Recommended water temperature' : 'Water temperature'}</SectionLabel>
+                {kasuya ? [
+                  ['Pours 1–3', displayRecipe.waterTemp],
+                  [`Final pour · ${displayRecipe.steps[3].time}`, displayRecipe.waterTemp2],
+                ].map(([label, temp], index) => (
+                  <div key={label} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between',
+                    gap: 4, alignItems: 'center', marginTop: 7, color: index ? '#25546B' : C.text }}>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>{label}</span>
+                    <strong style={{ fontFamily: fonts.heading, fontSize: 16 }}>{renderTemp(temp)}</strong>
+                  </div>
+                )) : (
+                  <div style={{ fontFamily: fonts.heading, fontSize: 16, fontWeight: 600, color: C.text, marginTop: 2 }}>
+                    {displayRecipe.sourceTemperatureLabel || (displayRecipe.waterTemp2
+                      ? `${renderTemp(displayRecipe.waterTemp)} → ${renderTemp(displayRecipe.waterTemp2)}`
+                      : renderTemp(displayRecipe.waterTemp))}
+                  </div>
+                )}
                 {displayRecipe.sourceTemperatureRange && (
                   <div style={{ ...type.caption, color: C.textMuted, marginTop: 4 }}>
                     Published range {displayRecipe.sourceTemperatureRange}

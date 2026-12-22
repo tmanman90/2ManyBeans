@@ -39,6 +39,31 @@ const createHarnessContext = async () => {
   return harnessContext;
 };
 try {
+  const kasuyaContext = await createHarnessContext();
+  const kasuya = await kasuyaContext.newPage();
+  kasuya.setDefaultTimeout(6500);
+  await kasuya.goto(`${baseUrl}/scripts/ruphus-source-timer-ui-fixture.html?ordinary&kasuya`);
+  await kasuya.getByRole('button', { name: 'View recipe', exact: true }).click();
+  await waitForRenderedRecipeModal(kasuya);
+  await kasuya.getByText('Pours 1–3', { exact: true }).waitFor();
+  await kasuya.getByText('Final pour · 2:10', { exact: true }).waitFor();
+  await kasuya.getByText('80°C / 176°F', { exact: true }).waitFor();
+  await kasuya.getByRole('button', { name: 'Increase coffee dose' }).click();
+  await kasuya.getByText('315g', { exact: true }).waitFor();
+  await kasuya.getByText('Final pour · 2:12', { exact: true }).waitFor();
+  await kasuya.getByRole('button', { name: 'Save recipe', exact: true }).click();
+  await kasuya.clock.install();
+  await kasuya.getByRole('button', { name: 'Start brew timer', exact: true }).click();
+  await kasuya.getByRole('button', { name: 'Finish brew', exact: true }).waitFor();
+  for (const seconds of [41, 51, 18]) {
+    await kasuya.clock.fastForward(seconds * 1000 - 300);
+    await kasuya.clock.runFor(300);
+  }
+  await kasuya.getByText('Cool kettle to 80°C').waitFor();
+  await kasuya.clock.fastForward(23000);
+  await kasuya.getByText(/Close the valve. Pour to 315g at 80°C/).last().waitFor();
+  assert.equal(await kasuya.getByText('Cool kettle to 80°C').count(), 0);
+  await kasuyaContext.close();
   const context = await createHarnessContext();
   const glitch = await context.newPage();
   await glitch.goto(`${baseUrl}/scripts/ruphus-source-timer-ui-fixture.html?glitch12`, { waitUntil: 'domcontentloaded' });

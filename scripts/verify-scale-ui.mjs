@@ -114,6 +114,26 @@ try {
     await brew.getByText('Timer started on your first pour').waitFor();
     return brew;
   }
+  const kasuya = await startScaleRecipe('kasuya');
+  const advanceKasuya = async seconds => {
+    await kasuya.clock.fastForward(seconds * 1000 - 300);
+    await kasuya.clock.runFor(300);
+  };
+  await advanceKasuya(41);
+  await advanceKasuya(50);
+  await kasuya.getByText(/Leave the valve open. Pour to 200g/).waitFor();
+  await advanceKasuya(17);
+  await kasuya.getByText('Cool kettle to 80°C').waitFor();
+  assert.equal(await kasuya.getByText('Stop pouring').count(), 0);
+  if (shots) await kasuya.screenshot({ path: shots + '/kasuya-cool.png', animations: 'disabled' });
+  await advanceKasuya(23);
+  await kasuya.getByText(/Close the valve. Pour to 300g at 80°C/).waitFor();
+  await advanceKasuya(20);
+  await kasuya.getByText(/until open/).waitFor();
+  await advanceKasuya(15);
+  await kasuya.getByText(/Open the valve and let the coffee drain fully/).waitFor();
+  await kasuya.close();
+
   const leaves = await startScaleRecipe('leaves20');
   const jump = async (seconds) => {
     await leaves.clock.fastForward(seconds * 1000 - 200);

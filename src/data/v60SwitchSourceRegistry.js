@@ -9,6 +9,13 @@ export const V60_SWITCH_SOURCE_REGISTRY_VERSION = 'v60-switch-hot-sources-v1';
 
 export const V60_SWITCH_SOURCES = Object.freeze([
   {
+    id: 'kasuya-new-hybrid-2025', author: 'Tetsu Kasuya',
+    canonicalUrl: 'https://www.youtube.com/watch?v=4FeUp_zNiiY&t=317s', publication: 'New Hybrid Method (2025)',
+    evidenceType: 'adapted-secondary', evidenceTier: 'adapted-secondary-corroborated', status: 'adapted', brewer: 'Switch',
+    doseGrams: 20, ratio: 15, temperaturePhase1C: 90, temperaturePhase2C: 80,
+    notes: 'Closed bloom, two open pours, then a cooler closed pour. App uses 40g bloom and 80°C final water at 20g. Pour rates and other doses are home estimates.',
+  },
+  {
     id: 'kasuya-hybrid-resolved', author: 'Tetsu Kasuya (God/Devil Method)',
     canonicalUrl: 'https://www.comoricoffee.com/en/kasuyas-hario-switch-recipe-en', publication: 'Kasuya hybrid (resolved timing)',
     evidenceType: 'adapted-secondary', evidenceTier: 'adapted-secondary-corroborated', status: 'adapted', brewer: 'Switch 03',
