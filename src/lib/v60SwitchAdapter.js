@@ -12,7 +12,7 @@ import {
 import { V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceById } from '../data/v60SwitchSourceRegistry.js';
 
 export const V60_SWITCH_ENGINE_VERSION = 'v60-switch-engine-v1';
-export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v6-kasuya';
+export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v7-kasuya-flow';
 export const KASUYA_HYBRID = 'kasuya-new-hybrid-2025';
 export const V60_SWITCH_PHASE_CONTRACT_VERSION = 1;
 
@@ -186,8 +186,14 @@ export function validateV60SwitchCandidate(recipe) {
   if (!Array.isArray(recipe?.steps) || !recipe.steps.length || !Number.isFinite(recipe.totalBrewTimeSeconds) || recipe.totalBrewTimeSeconds <= lastTime) errors.push('invalid-total-duration');
   if (recipe?.steps?.length && recipe.steps.at(-1).waterTotal !== recipe.waterGrams) errors.push('final-water-mismatch');
   if (recipe?.technique === KASUYA_HYBRID) {
-    const [bloom, second, third, last, drain] = recipe.steps || [];
-    if (recipe.steps?.length !== 5 || bloom?.phase !== 'immersion' || second?.phase !== 'percolation'
+    const [bloom, second, third, fourth, fifth, steep, seventh] = recipe.steps || [];
+    const legacy = recipe.steps?.length === 5 && recipe.rulesVersion !== V60_SWITCH_RULES_VERSION;
+    const last = legacy ? fourth : fifth;
+    const drain = legacy ? fifth : seventh;
+    if (!legacy && (recipe.steps?.length !== 7 || fourth?.phase !== 'percolation' || steep?.phase !== 'immersion'
+      || fourth.waterTotal !== third?.waterTotal || steep.waterTotal !== last?.waterTotal
+      || !fourth.waitForPour || !steep.waitForPour)) errors.push('invalid-kasuya-rests');
+    if (bloom?.phase !== 'immersion' || second?.phase !== 'percolation'
       || third?.phase !== 'percolation' || last?.phase !== 'immersion' || drain?.phase !== 'drawdown'
       || third.waterTotal > V60_SWITCH_WATER_CAP_GRAMS || last.waterTotal - third.waterTotal > SWITCH_MAX_CLOSED_POUR
       || last.waterTotal !== recipe.waterGrams || recipe.waterTemp2?.celsius !== 80) errors.push('invalid-kasuya-hybrid');
@@ -221,9 +227,8 @@ export function switchResizeRatio(recipe, ratio) {
   return switchPresetRatio(preset, isAnaerobicProcess(recipe));
 }
 
-// 20g anchors: 0:00 / 0:40 / 1:30 / 2:10, release 2:45, finish 3:30.
-// Keep the closed bloom and the rests after pours 2–4. Scale the time actually
-// spent pouring at about 5g/s, so large doses still have time to cool the kettle.
+// Scale pouring time, keeping the rests separate. At 20g the last two
+// pours take about 8s and 9s, with 37s to cool and 24s to steep.
 export function generateKasuyaSwitch(intent = {}, configuration = {}) {
   const config = normalizeV60SwitchConfiguration(configuration);
   const source = sourceById(KASUYA_HYBRID);
@@ -231,19 +236,33 @@ export function generateKasuyaSwitch(intent = {}, configuration = {}) {
   const hot = configuration.reviewedTemperatureC ?? source.temperaturePhase1C;
   const cool = source.temperaturePhase2C;
   const targets = [round(config.dose * 2), round(waterGrams * 0.4), round(waterGrams * 2 / 3), waterGrams];
-  const durations = targets.map((grams, i) => Math.ceil((grams - (targets[i - 1] || 0)) / 5));
+  const rates = [5, 5, 10, 11];
+  const durations = targets.map((grams, i) => {
+    const seconds = (grams - (targets[i - 1] || 0)) / rates[i];
+    return i < 2 ? Math.ceil(seconds) : Math.round(seconds);
+  });
   const thirdAt = 40 + durations[1] + 34;
-  const lastAt = thirdAt + durations[2] + 24;
-  const releaseAt = lastAt + durations[3] + 15;
+  const coolAt = thirdAt + durations[2];
+  const lastAt = coolAt + 37;
+  const steepAt = lastAt + durations[3];
+  const steepSeconds = 24;
+  const releaseAt = steepAt + steepSeconds;
   const finish = releaseAt + 45;
   const step = (i, at, name, phase, action) => ({
     time: timeLabel(at), timeSeconds: at, name, phase, action, waterTotal: targets[i], pourSeconds: durations[i],
+    ...(i >= 2 && { gramsPerSecond: rates[i] }),
   });
   const steps = [
     step(0, 0, 'Closed bloom', 'immersion', `Close the valve. Wet the whole bed to ${targets[0]}g at ${hot}°C.`),
     step(1, 40, 'Open and pour', 'percolation', `Open the valve. Pour to ${targets[1]}g at ${hot}°C.`),
-    step(2, thirdAt, 'Pour 3', 'percolation', `Leave the valve open. Pour to ${targets[2]}g at ${hot}°C, then cool the kettle to ${cool}°C.`),
-    step(3, lastAt, 'Close and pour', 'immersion', `Close the valve. Pour to ${waterGrams}g at ${cool}°C. Open at ${timeLabel(releaseAt)}.`),
+    step(2, thirdAt, 'Pour 3', 'percolation', `Leave the valve open. Pour to ${targets[2]}g at ${hot}°C in about ${durations[2]}s (10 g/s).`),
+    { time: timeLabel(coolAt), timeSeconds: coolAt, name: 'Cool kettle', phase: 'percolation',
+      waterTotal: targets[2], coolingTarget: cool, waitForPour: true, startOnTarget: true,
+      action: `Keep the valve open. Turn off the heat. Add room-temperature water to the kettle a little at a time until it reads ${cool}°C.` },
+    step(3, lastAt, 'Close and pour', 'immersion', `Close the valve. Pour to ${waterGrams}g at ${cool}°C in about ${durations[3]}s (10–12 g/s).`),
+    { time: timeLabel(steepAt), timeSeconds: steepAt, name: 'Steep', phase: 'immersion',
+      waterTotal: waterGrams, waitForPour: true, startOnTarget: true,
+      action: `Keep the valve closed for ${steepSeconds}s after pouring. Open when the countdown ends.` },
     { time: timeLabel(releaseAt), timeSeconds: releaseAt, name: 'Drain', phase: 'drawdown',
       action: 'Open the valve and let the coffee drain fully.', waterTotal: waterGrams },
   ];
@@ -267,7 +286,7 @@ export function generateKasuyaSwitch(intent = {}, configuration = {}) {
     sourceRegistryVersion: V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceIds: [source.id, 'hario-primary'],
     reasoning: 'Tetsu Kasuya’s 2025 Hybrid starts with a closed bloom. Two open pours lead into a cooler final steep.'
       + (config.dose !== source.doseGrams ? ' Pour times are adapted from 20g to keep the same pace.' : ''),
-    tips: `The last pour counts toward the steep. Open at ${timeLabel(releaseAt)} and aim to finish draining around ${timeLabel(finish)}.`,
+    tips: `Steep for ${steepSeconds}s after the final pour. With a connected scale, cooling and steeping start at the water targets. Aim to finish draining around ${timeLabel(finish)}.`,
   };
   const validation = validateV60SwitchCandidate(recipe);
   if (!validation.valid) throw new Error(`Invalid Kasuya Switch recipe: ${validation.errors.join(', ')}`);

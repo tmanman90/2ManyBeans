@@ -127,15 +127,20 @@ export function FlowCard({ gps, target }) {
 }
 
 // One chip per pour: done (sage, actual grams), current (caramel), upcoming.
-export function PourChips({ targets, current, reached = {} }) {
+export function PourChips({ targets, current, reached = {}, onSelect }) {
   if (!targets.length) return null;
+  const Chip = onSelect ? 'button' : 'div';
   return (
     <div style={{ display: 'flex', gap: 6, width: '100%' }}>
       {targets.map((target) => {
         const isCurrent = target === current;
         const done = !isCurrent && Number.isFinite(reached[target.stepIndex]);
         return (
-          <div key={target.stepIndex} style={{
+          <Chip key={target.stepIndex} {...(onSelect && {
+            type: 'button', 'aria-label': `Preview ${target.label}, ${target.targetG} g`, 'aria-pressed': isCurrent,
+            onClick: () => onSelect(target.stepIndex),
+          })} style={{
+            ...(onSelect && { fontFamily: 'inherit', minHeight: 48, cursor: 'pointer' }),
             flex: 1, minWidth: 0, textAlign: 'center', padding: '8px 0 7px', borderRadius: 12,
             border: `1px solid ${isCurrent ? C.accentLight : done ? 'transparent' : C.hairline}`,
             background: isCurrent ? C.accentSoft : done ? C.greenBg : 'transparent',
@@ -146,7 +151,7 @@ export function PourChips({ targets, current, reached = {} }) {
             <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2, fontVariantNumeric: 'tabular-nums', color: isCurrent ? C.accent : done ? C.green : C.textMuted }}>
               {Math.round(target.targetG)} g
             </div>
-          </div>
+          </Chip>
         );
       })}
     </div>

@@ -1099,7 +1099,7 @@ export const HandBrewModal = ({
                 <SectionLabel>{displayRecipe.sourceTemperatureRecommended ? 'Recommended water temperature' : 'Water temperature'}</SectionLabel>
                 {kasuya ? [
                   ['Pours 1–3', displayRecipe.waterTemp],
-                  [`Final pour · ${displayRecipe.steps[3].time}`, displayRecipe.waterTemp2],
+                  [`Final pour · ${displayRecipe.steps.find(step => step.waterTotal === displayRecipe.waterGrams)?.time}`, displayRecipe.waterTemp2],
                 ].map(([label, temp], index) => (
                   <div key={label} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between',
                     gap: 4, alignItems: 'center', marginTop: 7, color: index ? '#25546B' : C.text }}>

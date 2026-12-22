@@ -26,6 +26,8 @@ const recipe = params.has('kasuya')
     device: 'kalita', size: '155', mode: 'hot', dose: 12, grinder: 'fellow-ode-gen2',
   }).recipe
   : generateKalitaRecipe({}, { size: '185', dose: 20, grinder: 'fellow-ode-gen2' });
+// Simulate a 28s or 5s final pour while keeping the planned 9s step.
+if (params.has('finalRate')) recipe.steps.find(step => step.name === 'Close and pour').gramsPerSecond = Number(params.get('finalRate'));
 const earlierCurve = Array.from({ length: 200 }, (_, second) => Math.min(318, second < 12 ? second * 5 : second < 40 ? 60 : second < 58 ? 60 + (second - 40) * 4.6 : second < 90 ? 144 : 144 + (second - 90) * 5));
 const bean = {
   id: 'fixture-kenya',

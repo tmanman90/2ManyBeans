@@ -123,6 +123,7 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
   // for a pour) keeps running; later steps keep their own lengths, so the
   // guide total grows by the time held.
   const holdStepRef = options.holdStepRef || null;
+  const pourReachedRef = options.pourReachedRef || null;
   const holdingRef = useRef(false);
   const [holding, setHolding] = useState(false);
   const [heldMs, setHeldMs] = useState(0);
@@ -232,7 +233,11 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
 
       if (currentStep) {
         const isFinalStep = state.stepIndex + 1 >= (timerSteps?.length || 0);
-        if (!isFinalStep && step >= currentStepDurationMs) {
+        // Only a fresh reading can end a pour early. Rewinding must not
+        // immediately skip the step because of a previous target crossing.
+        const early = step < currentStepDurationMs && pourReachedRef?.current != null
+          && pourReachedRef.current >= stepStartedAtRef.current;
+        if (!isFinalStep && (step >= currentStepDurationMs || early)) {
           if (holdStepRef?.current?.(state.stepIndex)) {
             if (!holdingRef.current) {
               holdingRef.current = true;
@@ -240,7 +245,10 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
             }
             return;
           }
-          if (holdingRef.current) {
+          if (early) {
+            setHeldMs(total => total + step - currentStepDurationMs);
+            stepStartedAtRef.current = Date.now();
+          } else if (holdingRef.current) {
             // A held step ends now, so the next step starts now with its
             // full length.
             releaseHold(step);
@@ -270,7 +278,7 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
       alive = false;
       clearInterval(id);
     };
-  }, [state.phase, state.stepIndex, currentStep, currentStepDurationMs, timerSteps, readGlobalMs, readStepMs, holdStepRef, releaseHold]);
+  }, [state.phase, state.stepIndex, currentStep, currentStepDurationMs, timerSteps, readGlobalMs, readStepMs, holdStepRef, pourReachedRef, releaseHold]);
 
   // Recompute on visibility change so foreground resume doesn't wait up to
   // 100ms for the next interval fire. Matches Capacitor's JS suspension model.

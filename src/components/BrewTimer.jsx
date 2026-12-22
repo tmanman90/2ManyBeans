@@ -523,7 +523,8 @@ const BrewTimerShell = ({
   const timerOwner = user?.uid || 'demo';
   // Filled below once the scale exists; the timer asks it before each step ends.
   const holdStepRef = useRef(null);
-  const standardTimer = useBrewTimer(recipe, attemptId, { sourceTimerState, sourceTimerBinding, restoredSession, holdStepRef });
+  const pourReachedRef = useRef(null);
+  const standardTimer = useBrewTimer(recipe, attemptId, { sourceTimerState, sourceTimerBinding, restoredSession, holdStepRef, pourReachedRef });
   const timer = timerOverride || standardTimer;
   const {
     phase, stepIndex, timerSteps, currentStep, currentStepDurationMs,
@@ -544,6 +545,8 @@ const BrewTimerShell = ({
   const scale = scaleBrew.scale;
   const scaleLive = scaleBrew.stage === 'live' && (phase === 'running' || phase === 'paused');
   useLayoutEffect(() => {
+    pourReachedRef.current = scaleLive && scale.status === 'connected' && timerSteps?.[stepIndex + 1]?.step?.startOnTarget
+      ? scaleBrew.reached[stepIndex] : null;
     holdStepRef.current = scaleLive
       ? (index) => holdForPour({
         timerSteps, stepIndex: index, target: scaleBrew.target, reachedAtMs: scaleBrew.reached,
@@ -593,7 +596,9 @@ const BrewTimerShell = ({
   // the projected time visible without calling for an early lift.
   const waveDrainHint = recipe?.device === 'kalita' && !recipe.isIced && !finishIsPull && !isConfirmedSource && guideWindowText
     ? `Lift when the flow slows to drips · ~${guideWindowText}` : null;
-  const scaleFinishHint = timedLift && timer.holding ? 'Finish this pour before the center pour'
+  const scaleFinishHint = timer.holding && timerSteps?.[stepIndex + 1]?.step?.startOnTarget
+    ? `Finish pouring to start ${timerSteps[stepIndex + 1].step.coolingTarget ? 'cooling' : 'the steep'}`
+    : timedLift && timer.holding ? 'Finish this pour before the center pour'
     : liftHint || waveDrainHint || (guideWindowText && !isConfirmedSource ? `Expected drawdown ${guideWindowText}` : null);
 
   // Freeze the effective render-time recipe as the session opens. This is
@@ -937,7 +942,8 @@ const BrewTimerShell = ({
     globalElapsedMs,
     stepElapsedMs,
   }).remainingMs;
-  const cooling = timedCue?.coolingTarget != null;
+  const coolingTarget = pourStep?.coolingTarget ?? timedCue?.coolingTarget;
+  const cooling = coolingTarget != null;
   const scaleRingColor = phase === 'paused' ? C.accentLight : scaleState === 'reached' ? C.green : scaleState === 'over' ? C.amber : C.accent;
 
   const beanName = bean?.name || bean?.roasterName || '';
@@ -1077,7 +1083,7 @@ const BrewTimerShell = ({
             scale={scale}
             doseGrams={doseGrams}
             iced={Boolean(recipe?.isIced)}
-            firstStep={timerSteps?.[0]?.step}
+            timerSteps={timerSteps}
             targets={scaleBrew.targets}
             onTare={scaleBrew.tare}
             onStartNow={scaleBrew.startNow}
@@ -1099,7 +1105,7 @@ const BrewTimerShell = ({
               </div>
             )}
             <ScaleRing progress={pourProgress(scaleGrams, scaleBrew.targets, scaleTarget)} color={scaleRingColor}>
-              <RingLabel color={scaleState === 'reached' ? C.green : scaleState === 'over' ? C.amber : C.accent}>{timedCue?.name || (liftNow ? 'Finish' : stepAfterPours) || (!scaleTarget ? 'Water' : scaleTarget.label === 'Bloom' ? 'Bloom pour' : scaleTarget.label)}</RingLabel>
+              <RingLabel color={scaleState === 'reached' ? C.green : scaleState === 'over' ? C.amber : C.accent}>{timedCue?.name || (cooling && pourStep.name) || (liftNow ? 'Finish' : stepAfterPours) || (!scaleTarget ? 'Water' : scaleTarget.label === 'Bloom' ? 'Bloom pour' : scaleTarget.label)}</RingLabel>
               <BigGrams grams={scale.grams} />
               <RingSub>
                 {scale.status === 'connecting' ? 'Scale reconnecting'
@@ -1255,7 +1261,7 @@ const BrewTimerShell = ({
           {cooling && (
             <div style={{ ...scaleBannerStyle, background: C.frostSoft, color: '#25546B', marginTop: 8, gap: 6 }}>
               <Thermometer size={20} aria-hidden="true" />
-              <span role="status">Cool kettle to {timedCue.coolingTarget}°C</span>
+              <span role="status">Cool kettle to {coolingTarget}°C</span>
               <span style={{ marginLeft: 'auto', fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>
                 {Math.ceil(currentStepRemainingMs / 1000)}s left
               </span>
@@ -1297,7 +1303,9 @@ const BrewTimerShell = ({
               <div style={{ ...scaleBannerStyle, background: C.accent }}>
                 <span role="status">{liftNow ? `Lift the ${pullNoun} now` : stepAfterPours}</span>
                 {sinceTarget && <span style={{ marginLeft: 'auto', fontSize: 13 }}>{sinceTarget}</span>}
-                {!liftNow && currentStepRemainingMs > 0 && <span style={{ marginLeft: 'auto', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{formatMMSS(currentStepRemainingMs)} left</span>}
+                {!liftNow && currentStepRemainingMs > 0 && <span style={{ marginLeft: 'auto', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                  {formatMMSS(Math.ceil(currentStepRemainingMs / 1000) * 1000)} {stepAfterPours === 'Steep' ? 'until open' : 'left'}
+                </span>}
               </div>
             ) : scalePourDone ? (
               <div role="status" style={{ ...scaleBannerStyle, background: scaleState === 'over' ? C.amber : C.green }}>

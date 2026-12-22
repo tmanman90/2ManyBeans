@@ -72,6 +72,7 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
   if (recipe.technique === KASUYA_HYBRID) {
     if (!done) return { remainingMs };
     const next = recipe.steps[timerStep.index + 1];
+    if (next?.startOnTarget) return next;
     if (timerStep.index === 0) return { name: 'Bloom', action: `Keep the valve closed until ${next.time}.` };
     if (timerStep.index === 1) return { name: 'Wait', action: `Leave the valve open. Pour again at ${next.time}.` };
     if (timerStep.index === 2) return {

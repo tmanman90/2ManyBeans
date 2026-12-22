@@ -111,28 +111,60 @@ try {
     await brew.getByRole('button', { name: 'Connect', exact: true }).first().click();
     await brew.getByText('Tare to start').waitFor();
     await brew.getByRole('button', { name: 'Tare', exact: true }).click();
+    if (query === 'kasuya') {
+      await brew.getByRole('button', { name: /Preview Pour 3/ }).click();
+      await brew.getByRole('button', { name: 'Next stage' }).click();
+      await brew.getByText('Preview 4 of 7 · 1:38').waitFor();
+      await brew.getByText(/room-temperature water/).waitFor();
+      if (shots) await brew.screenshot({ path: shots + '/kasuya-preview.png', animations: 'disabled' });
+      await brew.getByRole('button', { name: /Preview Pour 4/ }).click();
+      await brew.getByRole('button', { name: 'Next stage' }).click();
+      await brew.getByText(/24s after pouring/).waitFor();
+      await brew.getByRole('button', { name: 'Next stage' }).click();
+      await brew.getByText('Preview 7 of 7 · 2:48').waitFor();
+      await brew.getByRole('button', { name: 'Previous stage' }).click();
+      await brew.getByText('Timer starts when you pour').waitFor();
+    }
+    if (query.includes('manualStart')) {
+      await brew.getByRole('button', { name: /Preview Pour 4/ }).click();
+      await brew.getByRole('button', { name: 'Start timer now' }).click();
+      await brew.getByText(/Wet the whole bed to 40g/).waitFor();
+      return brew;
+    }
     await brew.getByText('Timer started on your first pour').waitFor();
+    if (query === 'kasuya') await brew.getByText(/Wet the whole bed to 40g/).waitFor();
     return brew;
   }
-  const kasuya = await startScaleRecipe('kasuya');
-  const advanceKasuya = async seconds => {
-    await kasuya.clock.fastForward(seconds * 1000 - 300);
-    await kasuya.clock.runFor(300);
-  };
-  await advanceKasuya(41);
-  await advanceKasuya(50);
-  await kasuya.getByText(/Leave the valve open. Pour to 200g/).waitFor();
-  await advanceKasuya(17);
-  await kasuya.getByText('Cool kettle to 80°C').waitFor();
-  assert.equal(await kasuya.getByText('Stop pouring').count(), 0);
-  if (shots) await kasuya.screenshot({ path: shots + '/kasuya-cool.png', animations: 'disabled' });
-  await advanceKasuya(23);
-  await kasuya.getByText(/Close the valve. Pour to 300g at 80°C/).waitFor();
-  await advanceKasuya(20);
-  await kasuya.getByText(/until open/).waitFor();
-  await advanceKasuya(15);
-  await kasuya.getByText(/Open the valve and let the coffee drain fully/).waitFor();
-  await kasuya.close();
+  for (const query of ['kasuya', 'kasuya&finalRate=3.6', 'kasuya&finalRate=20&manualStart']) {
+    const slow = query.includes('3.6');
+    const early = query.includes('manualStart');
+    const kasuya = await startScaleRecipe(query);
+    const advanceKasuya = async seconds => {
+      await kasuya.clock.fastForward(seconds * 1000 - 300);
+      await kasuya.clock.runFor(300);
+    };
+    await advanceKasuya(41);
+    await advanceKasuya(50);
+    await kasuya.getByText(/Leave the valve open. Pour to 200g/).waitFor();
+    await kasuya.clock.runFor(early ? 11500 : 8500);
+    await kasuya.getByText('Cool kettle to 80°C').waitFor();
+    assert.equal(await kasuya.getByText('Stop pouring').count(), 0);
+    if (shots) await kasuya.screenshot({ path: shots + '/kasuya-cool.png', animations: 'disabled' });
+    await advanceKasuya(37);
+    await kasuya.getByText(/Close the valve. Pour to 300g at 80°C/).waitFor();
+    if (slow) {
+      await advanceKasuya(21);
+      await kasuya.getByText('Finish pouring to start the steep').waitFor();
+    }
+    await kasuya.clock.runFor(early ? 6000 : 8500);
+    await kasuya.getByText(/until open/).waitFor();
+    if (shots && slow) await kasuya.screenshot({ path: shots + '/kasuya-steep.png', animations: 'disabled' });
+    await advanceKasuya(18);
+    await kasuya.getByText(/until open/).waitFor();
+    await advanceKasuya(6);
+    await kasuya.getByText(/Open the valve and let the coffee drain fully/).waitFor();
+    await kasuya.close();
+  }
 
   const leaves = await startScaleRecipe('leaves20');
   const jump = async (seconds) => {

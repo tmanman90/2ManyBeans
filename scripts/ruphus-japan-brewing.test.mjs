@@ -152,12 +152,12 @@ test('Switch defaults to Kasuya Hybrid and preserves bean context without changi
     assert.equal(recipe.roastPreset, roast);
     assert.equal(recipe.waterTemp.celsius, 90);
     assert.equal(recipe.waterTemp2.celsius, 80);
-    assert.deepEqual(recipe.steps.map(s => [s.timeSeconds, s.waterTotal]), [[0,40],[40,120],[90,200],[130,300],[165,300]]);
-    assert.equal(recipe.totalBrewTimeSeconds, 210);
+    assert.deepEqual(recipe.steps.map(s => [s.timeSeconds, s.waterTotal]), [[0,40],[40,120],[90,200],[98,200],[135,300],[144,300],[168,300]]);
+    assert.equal(recipe.totalBrewTimeSeconds, 213);
   }
 });
 
-test('Kasuya dose changes preserve cooling time and count the final pour toward immersion', () => {
+test('Kasuya dose changes preserve active cooling and the full post-pour steep', () => {
   const generate = dose => generateV60HotWithFallback({ configuration: { variant: 'switch', dose, grinder } }).recipe;
   const base = generate(20);
   const original = structuredClone(base);
@@ -172,22 +172,31 @@ test('Kasuya dose changes preserve cooling time and count the final pour toward 
       assert.equal(resized.totalBrewTimeSeconds, recipe.totalBrewTimeSeconds);
     }
     const timer = buildTimerSteps(recipe);
-    assert.deepEqual(timer.map(t => t.step.phase), ['immersion', 'percolation', 'percolation', 'immersion', 'drawdown']);
+    assert.deepEqual(timer.map(t => t.step.phase), ['immersion', 'percolation', 'percolation', 'percolation', 'immersion', 'immersion', 'drawdown']);
     assert.equal(pourTargets(timer).length, 4);
     assert.deepEqual(pourTargets(timer).map(t => t.targetG), [Math.round(dose*2), Math.round(recipe.waterGrams*.4), Math.round(recipe.waterGrams*2/3), recipe.waterGrams]);
-    assert.ok(timer.slice(0,4).every(t => t.step.gramsPerSecond <= 5 && t.step.gramsPerSecond >= 4));
-    assert.equal(timer[2].durationSeconds - timer[2].step.pourSeconds, 24);
-    assert.equal(timer[3].durationSeconds - timer[3].step.pourSeconds, 15);
+    assert.ok(timer.slice(0,2).every(t => t.step.gramsPerSecond <= 5 && t.step.gramsPerSecond >= 4));
+    assert.ok(Math.abs(timer[2].step.gramsPerSecond - 10) < 1);
+    assert.ok(timer[4].step.gramsPerSecond >= 10 && timer[4].step.gramsPerSecond <= 12);
+    assert.equal(timer[3].durationSeconds, 37);
+    assert.equal(timer[5].durationSeconds, 24);
+    for (const stepIndex of [2, 4]) {
+      const target = pourTargets(timer).find(t => t.stepIndex === stepIndex);
+      const pouring = { timerSteps: timer, stepIndex, target, connected: true, grams: target.targetG - 20 };
+      assert.equal(holdForPour(pouring), true);
+      assert.equal(holdForPour({ ...pouring, reachedAtMs: { [stepIndex]: 5000 } }), false);
+      assert.equal(timer[stepIndex + 1].step.startOnTarget, true);
+    }
     const end = timer[2].step.pourSeconds * 1000;
     assert.equal(activePourCue(recipe, timer[2], end - 1).coolingTarget, undefined);
     assert.equal(activePourCue(recipe, timer[2], end).coolingTarget, 80);
     assert.equal(activePourCue(recipe, timer[2], end + 1, false).coolingTarget, undefined);
     assert.equal(activePourCue(recipe, timer[2], end - 1, true).coolingTarget, 80);
-    assert.ok(activePourCue(recipe, timer[3], 5000, true).action.includes(recipe.steps[4].time));
-    assert.equal(timer[4].durationSeconds, 45);
+    assert.match(activePourCue(recipe, timer[4], 5000, true).action, /24s after pouring/);
+    assert.equal(timer[6].durationSeconds, 45);
   }
   assert.deepEqual(base, original);
-  assert.deepEqual(generate(23.3).steps.map(s => s.waterTotal), [47,140,233,350,350]);
+  assert.deepEqual(generate(23.3).steps.map(s => s.waterTotal), [47,140,233,233,350,350,350]);
 });
 
 test('jar 2 after V60 returns only the requested Wave adaptation and can resize it', async () => {
