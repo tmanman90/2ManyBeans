@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateV60Recipe, generateV60RecipeForTechnique, isMameyaV60Family, mameyaHomeVariation, validateV60Candidate } from '../src/lib/v60Adapter.js';
+import { generateV60Recipe, generateV60RecipeForTechnique, isMameyaV60Family, mameyaHomeVariation, validateV60Candidate, v60RecipeCarriesOver } from '../src/lib/v60Adapter.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
 import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
@@ -78,15 +78,14 @@ for (const dose of [15, 20, 30]) {
   assert.ok(buildTimerSteps(recipe).length === 4);
 }
 
-// Abstract intents with no light washed bean behind them never land on it.
+// Abstract intents with no light roast behind them never land on it.
 const intents = [{}, { finesRisk: 'high' }, { finesRisk: 'low', energyTendency: 'higher' }, { energyTendency: 'lower' },
   { techniquePreference: 'bloom-led-pulse' }, { techniquePreference: 'low-agitation-center' }, { desiredStrength: 'stronger' }];
 for (const intent of intents) {
   for (const dose of [12, 15, 20, 30]) assert.notEqual(generateV60Recipe(intent, { dose }).technique, 'mameya-three-pour');
 }
 
-// The bean family (2026-11-27): light, washed and delicate like the Alo Zero
-// Washed gets Mameya automatically. Tal: not every light roast, "the ones like that".
+// Light roasts get Mameya across processes, origins and doses.
 const technique = (bean, research = null, dose = 15) => generateV60Recipe(buildExtractionIntent(bean, research), { dose }).technique;
 const alo = { name: 'Alo Zero Washed', origin: 'Ethiopia', process: 'Washed', roastLevel: 'light' };
 for (const dose of [12, 15, 20, 24]) {
@@ -101,33 +100,47 @@ assert.equal(technique({ ...alo, roastLevel: 'Ultra-Light' }, aloResearch), 'mam
 assert.equal(technique({ ...alo, origin: 'Colombia', variety: 'Gesha' }, { cupStructureFamily: 'washed-floral-clarity' }), 'mameya-three-pour');
 assert.equal(isMameyaV60Family(buildExtractionIntent(alo, aloResearch)), true);
 
-// Outside the family: naturals and other fruit-forward processes, anything with
-// medium or dark in the roast, unknown roast, heavier cup families, big doses,
-// and beans with explicit flow-risk guidance keep their usual recipes.
 const tresDragones = { name: 'Tres Dragones', origin: 'Colombia', process: 'Natural', roastLevel: 'light' };
-const outside = [
+const lights = [
   [tresDragones, { cupStructureFamily: 'clean-natural-fruit' }],
   [{ ...alo, process: 'Natural' }, aloResearch],
   [{ ...alo, process: 'Honey' }, aloResearch],
   [{ ...alo, process: 'Washed Anaerobic' }, aloResearch],
   [alo, { ...aloResearch, processingNuance: 'co-fermented with fruit' }],
+  [{ ...alo, origin: 'Kenya' }, { cupStructureFamily: 'washed-kenya-clarity' }],
+  [{ ...alo, origin: 'Colombia' }, { cupStructureFamily: 'generic-washed' }],
+  [alo, { cupStructureFamily: 'processed-clarity' }],
+  [alo, { cupStructureFamily: 'medium-washed' }],
+  [alo, null],
+  [{ roastLevel: '浅煎り' }, null],
+  [{ ...alo, process: 'Washed Anaerobic', brewingRec: 'This coffee can stall; watch for slow drawdown.' }, { cupStructureFamily: 'processed-clarity' }],
+];
+for (const [bean, research] of lights) {
+  for (const dose of [12, 15, 20, 23.3, 25, 30]) {
+    const card = generateV60Recipe(buildExtractionIntent(bean, research), { dose });
+    assert.equal(card.technique, 'mameya-three-pour', JSON.stringify({ bean, research }));
+    assert.equal(card.waterGrams, Math.round(15 * dose));
+    assert.equal(card.waterTemp.celsius, 90);
+    if (dose === 20) assert.deepEqual(card.steps.map(s => s.timeSeconds), [0, 35, 70, 100]);
+  }
+}
+const outside = [
   [{ ...alo, roastLevel: 'medium' }, aloResearch],
   [{ ...alo, roastLevel: 'light-medium' }, aloResearch],
   [{ ...alo, roastLevel: 'medium-light' }, aloResearch],
   [{ ...alo, roastLevel: 'dark' }, aloResearch],
   [{ ...alo, roastLevel: '' }, aloResearch],
-  // Not every light washed coffee: other cup families keep their recipes.
-  [{ ...alo, origin: 'Kenya' }, { cupStructureFamily: 'washed-kenya-clarity' }],
-  [{ ...alo, origin: 'Colombia' }, { cupStructureFamily: 'generic-washed' }],
-  [alo, { cupStructureFamily: 'processed-clarity' }],
-  [alo, { cupStructureFamily: 'medium-washed' }],
-  [alo, null], // no bean research yet, so no cup family to go on
-  [{ ...alo, brewingRec: 'This coffee can stall; watch for slow drawdown.' }, aloResearch],
 ];
 for (const [bean, research] of outside) {
   assert.notEqual(technique(bean, research), 'mameya-three-pour', JSON.stringify({ bean, research }));
 }
-assert.equal(technique(alo, aloResearch, 25), 'hoffmann-large-batch', '25g+ keeps the large-batch profile');
+const old = { ...generateV60Recipe({ finesRisk: 'high' }, { dose: 20 }), rulesVersion: 'v60-hot-rules-v14-mameya' };
+assert.equal(v60RecipeCarriesOver(old, null, alo), false);
+assert.equal(v60RecipeCarriesOver(old, null, { roastLevel: 'medium' }), true);
+assert.equal(v60RecipeCarriesOver(old, null, { ...alo, recipeProvenance: { v60_hot: { source: 'apply', revisionId: 'chosen' } }, activeRevisionIds: { v60_hot: 'chosen' } }), true);
+assert.equal(v60RecipeCarriesOver({ ...old, reasonCodes: ['EXPLICIT_TECHNIQUE_SELECTION'] }, null, alo), true);
+assert.equal(v60RecipeCarriesOver({ ...old, recipePreview: { version: 1 } }, null, alo), true);
+assert.equal(v60RecipeCarriesOver({ ...exact, rulesVersion: old.rulesVersion }, null, alo), true);
 // A roaster's own complete V60 recipe still wins over the family rule.
 const roasterRecipe = { id: 'roaster-v60', mode: 'hot', device: 'v60', configuration: 'V60 02', status: 'original', canonicalUrl: 'https://roaster.example/v60', doseGrams: 15, ratio: 16, temperatureC: 94, grind: 'medium', geometry: 'center spiral', cadence: '45s', agitation: 'low', guideSeconds: 180, steps: [{ timeSeconds: 0, waterTotal: 45, action: 'Bloom with a small spiral.' }, { timeSeconds: 45, waterTotal: 240, action: 'Pour a center spiral.' }] };
 assert.equal(generateV60Recipe(buildExtractionIntent(alo, aloResearch), { dose: 15 }, { sourceInsights: { brewRecipes: [roasterRecipe] } }).technique, 'direct-roaster-v60');

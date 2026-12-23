@@ -33,11 +33,13 @@ export function brewRoastBand(value) {
 export function normalizeRecipeEvidence(bean = {}, research = null) {
   const source = normalizeSourceInsights(bean.sourceInsights);
   const normalizedResearch = normalizeResearchResult(research);
+  // Preserve a Japanese roast label before the ASCII text filter strips it.
+  const roast = /浅|中煎|中深|深煎/.test(bean.roastLevel) ? brewRoastBand(bean.roastLevel) : bean.roastLevel;
   const facts = [
     sourceFact('brewGuidance', source?.brewGuidance),
     sourceFact('sensoryDescriptors', source?.sensoryDescriptors?.join(', '), source?.sensoryDescriptors?.length ? 'high' : undefined),
     sourceFact('roasterContext', source?.roasterContext),
-    storedFact('process', bean.process), storedFact('roastLevel', bean.roastLevel),
+    storedFact('process', bean.process), storedFact('roastLevel', roast),
     storedFact('bagNotes', bean.bagNotes), storedFact('brewingRec', bean.brewingRec),
     storedFact('origin', bean.origin), storedFact('altitude', bean.altitude),
     modelFact('cupStructureFamily', normalizedResearch.value?.cupStructureFamily),

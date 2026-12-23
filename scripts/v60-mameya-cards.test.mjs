@@ -53,7 +53,8 @@ assert.equal(pick({ ...base, roaster: 'Tokado', sourcedBy: 'Koffee Mameya', proc
 assert.equal(pick({ ...base, roaster: 'Tokado', sourcedBy: 'KOFFEE MAMEYA', roastLevel: 'Medium' }), 'mameya-card-six');
 assert.equal(pick({ ...base, roaster: 'Bontain', sourcedBy: 'Koffee Mameya Kakeru', roastLevel: 'Dark' }), 'mameya-card-six');
 assert.equal(pick({ ...base, roaster: 'Koffee Mameya', roastLevel: 'Light-Medium', process: 'Honey' }), 'mameya-three-pour');
-assert.notEqual(pick({ ...base, roaster: 'Onyx', sourcedBy: '豆屋 Coffee', process: 'Natural' }), 'mameya-three-pour', '豆屋 alone is a generic word');
+assert.equal(isMameyaCoffee({ roaster: 'Onyx', sourcedBy: '豆屋 Coffee' }), false, '豆屋 alone is a generic word');
+assert.equal(pick({ ...base, roaster: 'Onyx', sourcedBy: '豆屋 Coffee', process: 'Natural' }), 'mameya-three-pour', 'the light roast gets the default regardless of shop');
 assert.equal(isMameyaCoffee({ roaster: 'Rose', sourcedBy: null }), false);
 assert.equal(isMameyaCoffee({ roaster: 'Rose', sourcedBy: 'Mameya' }), true, 'a bare "Mameya" counts in sourced-by');
 assert.equal(isMameyaCoffee({ roaster: 'Mameya', sourcedBy: null }), false, 'but not as a roaster name on its own');

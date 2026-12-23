@@ -4,7 +4,7 @@ import { buildTimerSteps, isInstantLift, validTimerEnd } from './brewTimerSteps.
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v14-mameya';
+export const V60_RULES_VERSION = 'v60-hot-rules-v15-light-roast';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -73,20 +73,14 @@ function executableSourceRecipe(recipe) {
   return recipe.steps.at(-1).waterTotal === expectedWater && recipe.guideSeconds > lastTime ? recipe : null;
 }
 
-// The bean family Koffee Mameya brews on the V60: light, washed and delicate,
-// like the Alo Zero Washed (Ethiopia) Tal had there on 2026-11-27. The staff
-// said light roasts brew fast on the V60 while other coffees take about 4
-// minutes on a second brewer; Tal asked for "the ones like that", not every
-// light roast. So the bean needs a light roast (nothing with medium or dark),
-// a washed process (no natural, honey, anaerobic or co-ferment), and bean
-// research placing the cup in a delicate washed-clarity family.
-const MAMEYA_CUP_FAMILIES = new Set(['washed-ethiopia-clarity', 'washed-floral-clarity']);
+// The app's hot Classic preference. A process or missing research should
+// never disqualify a light roast. Keep transitional roasts separate.
+function isLightRoast(roast) {
+  return brewRoastBand(roast) === 'light' && !/medium/i.test(roast);
+}
 
 export function isMameyaV60Family(intent = {}) {
-  const priors = intentValue(intent, 'softPriors', {}) || {};
-  const roast = String(priors.roast || '').toLowerCase();
-  const lightRoast = /light/.test(roast) && !/medium|dark/.test(roast);
-  return lightRoast && priors.process === 'washed' && MAMEYA_CUP_FAMILIES.has(intentValue(intent, 'family', ''));
+  return isLightRoast(intentValue(intent, 'softPriors', {})?.roast);
 }
 
 export function roasterCardTechnique(roaster) {
@@ -127,14 +121,23 @@ const V60_CARRY_OVER = Object.freeze({
   techniques: new Set(['hoffmann-small-pulses', 'hoffmann-large-batch', 'kasuya-coarse-pulses', 'rao-two-stage', 'gentle-main-pour', 'kurasu-controlled-pulses']),
 });
 export function v60RecipeCarriesOver(recipe, evidence = null, bean = null) {
+  const personalized = bean?.recipeProvenance?.v60_hot;
+  const selected = ['apply', 'promote'].includes(personalized?.source) && !!personalized.revisionId
+    && personalized.revisionId === bean.activeRevisionIds?.v60_hot;
+  // Refresh only old automatic defaults. Explicit experiments, edited
+  // recipes, and shop cards retain their own technique and dial-in.
+  if (V60_CARRY_OVER.techniques.has(recipe?.technique) && !selected
+    && !recipe.recipePreview && !recipe.sourceProjection
+    && !recipe.reasonCodes?.includes('EXPLICIT_TECHNIQUE_SELECTION')
+    && isLightRoast(bean?.roastLevel || bean?.beanResearch?.roastLevel)
+    && !sourceRecipesFor(evidence).length && !roasterCardTechnique(evidence?.roaster)) return false;
   if (recipe?.engineVersion === V60_ENGINE_VERSION
-      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow', 'v60-hot-rules-v13-shop-dose'].includes(recipe.rulesVersion)
+      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow', 'v60-hot-rules-v13-shop-dose', 'v60-hot-rules-v14-mameya'].includes(recipe.rulesVersion)
       && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION) {
-    const personalized = bean?.recipeProvenance?.v60_hot;
-    return (recipe.rulesVersion === 'v60-hot-rules-v13-shop-dose' && recipe.technique !== 'mameya-three-pour')
+    return recipe.rulesVersion === 'v60-hot-rules-v14-mameya'
+      || (recipe.rulesVersion === 'v60-hot-rules-v13-shop-dose' && recipe.technique !== 'mameya-three-pour')
       || !isTunedV60Technique(recipe.technique)
-      || (['apply', 'promote'].includes(personalized?.source) && !!personalized.revisionId
-        && personalized.revisionId === bean.activeRevisionIds?.v60_hot);
+      || selected;
   }
   return Boolean(recipe)
     && recipe.engineVersion === V60_CARRY_OVER.engine
@@ -158,12 +161,12 @@ export function selectV60Technique(intent = {}, configuration = {}, evidence = n
   const roasterCard = roasterCardTechnique(evidence?.roaster);
   if (roasterCard) return { ...roasterCard, reasonCode: 'ROASTER_OWN_CARD' };
   if (isMameyaCoffee(evidence)) return mameyaTechniqueFor(intent);
+  if (isMameyaV60Family(intent)) return { ...V60_TECHNIQUES.mameya, reasonCode: 'LIGHT_ROAST_MAMEYA_PROFILE' };
   const finesRisk = intentValue(intent, 'finesRisk', 'unknown');
   const energy = intentValue(intent, 'energyTendency', 'conservative');
   const cupDirection = intentValue(intent, 'cupDirection', {});
   if (config.dose >= 25) return { ...V60_TECHNIQUES.largeBatch, reasonCode: 'LARGE_DOSE_DEDICATED_PROFILE' };
   if (finesRisk === 'high') return { ...V60_TECHNIQUES.gentle, reasonCode: 'HIGH_FINES_LOW_AGITATION' };
-  if (isMameyaV60Family(intent)) return { ...V60_TECHNIQUES.mameya, reasonCode: 'LIGHT_WASHED_MAMEYA_PROFILE' };
   if (intentValue(intent, 'techniquePreference') === 'bloom-led-pulse') return { ...V60_TECHNIQUES.coarse46, reasonCode: 'COARSE_PULSE_SOLUBILITY_PROFILE' };
   if (energy === 'higher' && finesRisk !== 'high') return { ...V60_TECHNIQUES.twoStage, reasonCode: 'HIGH_ENERGY_LOW_FINES_PROFILE' };
   if (intentValue(intent, 'techniquePreference') === 'center-to-spiral-pulse') return { ...V60_TECHNIQUES.smallPulse, reasonCode: 'CENTER_SPIRAL_PULSE_PROFILE' };
@@ -511,7 +514,7 @@ function reasonForTechnique(technique, config, guide) {
     case 'HIGH_ENERGY_LOW_FINES_PROFILE': return 'This coffee can handle more brewing energy, so two staged pours and controlled spins support an even extraction.';
     case 'CENTER_SPIRAL_PULSE_PROFILE': return 'This coffee suits small, controlled spiral pulses that balance clarity and sweetness.';
     case 'FULLER_CONTROLLED_PULSE_PROFILE': return 'This coffee benefits from controlled pulses that support body while keeping the pour repeatable.';
-    case 'LIGHT_WASHED_MAMEYA_PROFILE': return 'A delicate light washed coffee like this is what Koffee Mameya brews on the V60: three gentle spiral pours 35 seconds apart with no stirring, and the dripper comes off early for a clean, light cup.';
+    case 'LIGHT_ROAST_MAMEYA_PROFILE': return 'Koffee Mameya Three-Pour is the app’s light roast V60 default. Start each pour 35 seconds apart and lift before the bed drains.';
     case 'GLITCH_CARD_PROFILE': return 'Glitch’s printed Origami recipe adapted to the V60. Use three gentle pours without stirring. Lift before the bed drains for a clean finish.';
     case 'GLITCH_V60_GUIDE_PROFILE':
     case 'ROASTER_OWN_CARD': return technique.id === 'glitch-v60-guide'

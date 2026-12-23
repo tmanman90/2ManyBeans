@@ -215,8 +215,7 @@ export const V60_TECHNIQUES = Object.freeze({
   twoStage: { id: 'rao-two-stage', sourceIds: ['rao-two-stage-v1'], label: 'high-energy two-stage brewing' },
   gentle: { id: 'gentle-main-pour', sourceIds: ['heart-continuous-v1'], label: 'gentle continuous main pour' },
   controlled: { id: 'kurasu-controlled-pulses', sourceIds: ['kurasu-controlled-pulses-v1'], label: 'controlled low-radius pulses' },
-  // Default for light or unclassified Mameya coffees and delicate washed
-  // lights from other shops. Available on request for any bean.
+  // Hot Classic default for light roasts and unclassified Mameya coffees.
   mameya: { id: 'mameya-three-pour', sourceIds: ['mameya-three-pour-observed-v1'], label: 'three equal pours 35 seconds apart with an early lift', shop: 'mameya' },
   // Earlier cards remain available. Use six pours for medium and darker
   // Mameya coffees when the chosen brewer is the classic V60.

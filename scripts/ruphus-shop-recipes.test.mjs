@@ -35,7 +35,11 @@ test('a first V60 recipe from the agent follows the coffee\'s shop', async () =>
   assert.equal((await firstRecipe({ roaster: 'Leaves Coffee Roasters', origin: 'Mexico', process: 'Natural', roastLevel: 'Light' })).technique, 'leaves-v60-card');
   assert.equal((await firstRecipe({ roaster: 'Tokado', sourcedBy: 'Koffee Mameya', origin: 'Ethiopia', process: 'Washed', roastLevel: 'Medium' })).technique, 'mameya-card-six');
   assert.equal((await firstRecipe({ roaster: 'Tokado', sourcedBy: 'Koffee Mameya', origin: 'Kenya', process: 'Natural', roastLevel: 'Light' })).technique, 'mameya-three-pour');
-  assert.ok(!['glitch-v60-guide', 'leaves-v60-card', 'mameya-card-five', 'mameya-card-six'].includes((await firstRecipe({ roaster: 'Onyx Coffee Lab', origin: 'Colombia', process: 'Washed', roastLevel: 'Light' })).technique));
+  assert.equal((await firstRecipe({ roaster: 'Onyx Coffee Lab', origin: 'Colombia', process: 'Washed', roastLevel: 'Light' })).technique, 'mameya-three-pour');
+  const bean = { roaster: 'PHILOCOFFEA', origin: 'Ethiopia', process: 'Washed Anaerobic', roastLevel: 'Light', brewingRec: 'Tends to clog at the end.' };
+  const card = await firstRecipe(bean, 20, bean);
+  assert.equal(card.technique, 'mameya-three-pour');
+  assert.deepEqual(card.steps.map(step => step.timeSeconds), [0, 35, 70, 100]);
 });
 
 test('resizing a saved shop recipe keeps that shop\'s method', async () => {

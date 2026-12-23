@@ -546,7 +546,11 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       // request skips iced generation entirely rather than falling through
       // to the classic V60 02 iced engine, which would silently pair a
       // classic-derived iced recipe with a Switch hot recipe.
-      if (device === 'v60' && candidateMode === 'candidate' && !isV60Switch) {
+      // A new hot default must not replace a compatible saved iced recipe.
+      const keepIced = !forceRegenerate && device === 'v60' && candidateIcedValid;
+      if (keepIced) {
+        setHandBrewIcedRecipe(candidateIced);
+      } else if (device === 'v60' && candidateMode === 'candidate' && !isV60Switch) {
         const icedResult = generateV60IcedWithFallback({ intent: sharedIntent, configuration: { dose: candidateDose, grinder: grinderKey } });
         icedRecipe = icedResult.recipe;
         icedGenerationError = icedResult.recipe ? null : icedResult.error;
