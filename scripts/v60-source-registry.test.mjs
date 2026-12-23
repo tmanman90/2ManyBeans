@@ -13,7 +13,7 @@ assert.equal(mameya.evidenceType, 'observed');
 assert.deepEqual(mameya.pourTargets, [{ seconds: 0, grams: 60 }, { seconds: 35, grams: 120 }, { seconds: 70, grams: 180 }]);
 assert.equal(mameya.intervalSeconds, 35);
 assert.match(mameya.grind, /medium to medium-fine/);
-assert.deepEqual(mameya.staffTotals.map((point) => [point.doseGrams, point.waterGrams, point.totalSeconds]), [[12, 180, 90], [20, 300, 95]]);
+assert.deepEqual(mameya.staffTotals.map((point) => [point.doseGrams, point.waterGrams, point.totalSeconds]), [[12, 180, 90], [20, 300, 100]]);
 assert.equal(mameya.doseGrams * mameya.ratio, 180);
 assert.equal(mameya.temperatureC, 90);
 assert.equal(mameya.fixedTemperature, true);

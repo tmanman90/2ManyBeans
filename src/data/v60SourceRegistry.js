@@ -64,11 +64,10 @@ export const V60_SOURCES = Object.freeze([
     // staff wrote for Tal agree: 12g to 180ml (1:15), 90C, "60ml x3 / 35sec",
     // 90 s total, grind "medium" on one and "medium fine" on the other. His two
     // counter videos show the same clock (pours at 0:00, 0:35 and 1:10) and the
-    // dripper lifted at about 1:30 with coffee still on the bed. The staff also
-    // said 20g uses 100g pours and takes 95 s (staffTotals, kept as a record;
-    // since 2026-12-12 the lift follows shopLiftSeconds in v60Adapter.js, 1:45
-    // at 20g, by Tal's call). ("A pour every 30 seconds", said
-    // out loud, was rounded: the cards and both videos say 35.) Audit notes:
+    // dripper lifted at about 1:30 with coffee still on the bed. The staff's initial 95s estimate for 20g was superseded
+    // by written guidance for the V60 02: 3 x 100g in 10s each, lift around
+    // 1:40. The cards and videos remain the source for heat and pour path.
+    // Audit notes:
     // docs/data/mameya-v60-observation-2026-11-27.md.
     id: 'mameya-three-pour-observed-v1', author: 'Koffee Mameya, Tokyo',
     canonicalUrl: 'https://koffee-mameya.com/', publication: 'omakase V60 recipe cards and counter videos (2026-11-27)',
@@ -78,8 +77,8 @@ export const V60_SOURCES = Object.freeze([
     ratio: 15, temperatureC: 90, fixedTemperature: true, grind: 'medium to medium-fine (the two cards); about 800 microns',
     guideSeconds: 90, guideRangeSeconds: [85, 95], earlyPull: true,
     pourTargets: [{ seconds: 0, grams: 60 }, { seconds: 35, grams: 120 }, { seconds: 70, grams: 180 }], pourSeconds: 10, intervalSeconds: 35,
-    staffTotals: [{ doseGrams: 12, waterGrams: 180, totalSeconds: 90 }, { doseGrams: 20, waterGrams: 300, totalSeconds: 95 }],
-    geometry: 'spout below the dripper rim, thin stream about 6 g/s; pour 1 holds the center 2-3 s then small circles about once a second, pour 2 small circles throughout, pour 3 circles for about 5 s then holds still in the center; circles about 3 cm across', agitation: 'no stir and no swirl; the dripper is lifted off before it finishes draining', executableCadence: true,
+    staffTotals: [{ doseGrams: 12, waterGrams: 180, totalSeconds: 90 }, { doseGrams: 20, waterGrams: 300, totalSeconds: 100 }],
+    geometry: 'spout below the dripper rim, about 6 g/s at 12g and 10 g/s at 20g; pour 1 holds the center 2-3 s then small circles about once a second, pour 2 small circles throughout, pour 3 circles for about 5 s then holds still in the center; circles about 3 cm across', agitation: 'no stir and no swirl; the dripper is lifted off before it finishes draining', executableCadence: true,
   },
   {
     // Leaves Coffee Roasters' own V60 card, packed with every bag until mid
@@ -218,7 +217,7 @@ export const V60_TECHNIQUES = Object.freeze({
   controlled: { id: 'kurasu-controlled-pulses', sourceIds: ['kurasu-controlled-pulses-v1'], label: 'controlled low-radius pulses' },
   // Default for light or unclassified Mameya coffees and delicate washed
   // lights from other shops. Available on request for any bean.
-  mameya: { id: 'mameya-three-pour', sourceIds: ['mameya-three-pour-observed-v1'], label: 'three gentle spiral pours 35 seconds apart with an early pull', shop: 'mameya' },
+  mameya: { id: 'mameya-three-pour', sourceIds: ['mameya-three-pour-observed-v1'], label: 'three equal pours 35 seconds apart with an early lift', shop: 'mameya' },
   // Earlier cards remain available. Use six pours for medium and darker
   // Mameya coffees when the chosen brewer is the classic V60.
   mameyaFive: { id: 'mameya-card-five', sourceIds: ['mameya-card-five-v1'], label: 'five equal pours with a 30-second bloom', shop: 'mameya' },

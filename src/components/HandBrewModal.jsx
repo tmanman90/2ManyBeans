@@ -13,7 +13,7 @@ import { GRINDER_LABELS } from '../lib/brewMethods';
 import { timerRecipeForMode } from '../lib/brewTimerRecipe';
 import { transformToFlashBrew } from '../lib/flashBrewTransform';
 import { isDeterministicV60Hot } from '../lib/v60Generation';
-import { usesShopDoseSchedule } from '../lib/v60Adapter';
+import { mameyaHomeVariation, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { isDeterministicKalitaHot } from '../lib/kalitaIcedAdapter';
 import { kalitaDoseBounds } from '../data/kalitaConfiguration';
 import { KASUYA_HYBRID } from '../lib/v60SwitchAdapter';
@@ -679,6 +679,7 @@ export const HandBrewModal = ({
   const grinderName = GRINDER_LABELS[grinderKey] || preferences?.grinderCustomName || 'Grinder';
   const msg = phaseMessages[phase] || phaseMessages.recipe;
   const [timerOpen, setTimerOpen] = useState(false);
+  const [homeTiming, setHomeTiming] = useState(false);
   const [icedMode, setIcedMode] = useState(false);
   const [timerRecipeOverride, setTimerRecipeOverride] = useState(null);
   const modalContentRef = useRef(null);
@@ -709,12 +710,17 @@ export const HandBrewModal = ({
     [recipe, attemptId, effectiveDose, sourceProjection]
   );
   const roastLevel = bean?.roastLevel || bean?.beanResearch?.roastLevel;
-  const displayRecipe = useMemo(
+  const baseRecipe = useMemo(
     () => sourceProjection
       ? manualSourceRecipeView(recipe, { dose: effectiveDose, roastLevel })
       : normalizeRecipePhases(scaledRecipe),
     [recipe, effectiveDose, scaledRecipe, sourceProjection, roastLevel]
   );
+  const homeRecipe = useMemo(() => !previewMode && !attemptId && !doseUpdating && !sourceProjection
+    ? mameyaHomeVariation(baseRecipe) : null, [previewMode, attemptId, doseUpdating, sourceProjection, baseRecipe]);
+  const usingHome = homeTiming && !!homeRecipe;
+  const displayRecipe = usingHome ? homeRecipe : baseRecipe;
+  useEffect(() => { setHomeTiming(false); }, [open, bean?.id, effectiveDose, recipe?.technique, attemptId]);
   // Chat and persisted attempts open their exact recipe directly, including
   // iced recipes. They do not enter the optional hot-to-iced browsing flow.
   const directIcedRecipe = displayRecipe?.mode === 'iced' || displayRecipe?.isIced === true;
@@ -961,8 +967,8 @@ export const HandBrewModal = ({
               </div>
             )}
           </div>
-          {mainRecipeReady && <RecipeProvenanceStrip coffeeId={bean?.id} provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: mainSlot } : recipeProvenance} />}
-          {askAboutRecipe(mainMode, recipe, mainRecipeReady)}
+          {!usingHome && mainRecipeReady && <RecipeProvenanceStrip coffeeId={bean?.id} provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: mainSlot } : recipeProvenance} />}
+          {!usingHome && askAboutRecipe(mainMode, recipe, mainRecipeReady)}
 
           {recipe.device === 'kalita' && !sourceProjection && !previewMode && !attemptId && (
             <KalitaSizeSwitch
@@ -977,6 +983,18 @@ export const HandBrewModal = ({
               onChange={onV60VariantChange}
               disabled={loading}
             />
+          )}
+
+          {homeRecipe && (
+            <div role="group" aria-label="Mameya timing for this brew" style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
+              {['Mameya · 1:40', 'Home · 2:05'].map((label, index) => {
+                const selected = usingHome === (index === 1);
+                return <button key={label} type="button" aria-pressed={selected} onClick={() => setHomeTiming(index === 1)}
+                  style={{ ...type.body, flex: 1, minHeight: 46, fontWeight: 700, fontSize: 14, borderRadius: radius.lg,
+                    border: `1px solid ${selected ? C.accent : C.hairline}`, color: selected ? '#fff' : C.textMuted,
+                    background: selected ? C.accent : C.card }}>{label}</button>;
+              })}
+            </div>
           )}
 
           {recipe.variant === 'switch' && !kasuya && !previewMode && !attemptId && onV60VariantChange && (

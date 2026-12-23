@@ -110,7 +110,7 @@ test('a dose change on a saved shop recipe rebuilds it consistently (dose contro
 const schedules = [
   ['glitch-v60-guide', 'Glitch Coffee', 260 / 15.5, [77, 219, 335], [0, 35, 75, 110], [13, 15, 15], 90],
   ['leaves-v60-card', 'Leaves Coffee Roasters', 200 / 13, [46, 200, 308], [0, 30, 60, 125], [9, 17, 14], 92],
-  ['mameya-three-pour', 'Koffee Mameya', 15, [100, 200, 300], [0, 35, 70, 125], [17, 17, 17], 90],
+  ['mameya-three-pour', 'Koffee Mameya', 15, [100, 200, 300], [0, 35, 70, 100], [10, 10, 10], 90],
 ];
 for (const [method, roaster, ratio, weights, starts, durations, temperature] of schedules) {
   test(`${roaster} applies the home schedule to new coffees and scales each dose consistently`, async () => {
@@ -121,7 +121,10 @@ for (const [method, roaster, ratio, weights, starts, durations, temperature] of 
     assert.deepEqual(base.steps.map(s => s.timeSeconds), starts);
     assert.deepEqual(base.steps.slice(0, 3).map(s => s.pourSeconds), durations);
     assert.deepEqual(base.guideRangeSeconds, [starts[3] - 5, starts[3] + 5]);
-    assert.match(base.sourceLineage.adaptation, /home adjustments/);
+    const mameya = method === 'mameya-three-pour';
+    assert.match(base.sourceLineage.adaptation, mameya ? /confirmed the 20 g/ : /home adjustments/);
+    const previous = { ...base, rulesVersion: 'v60-hot-rules-v13-shop-dose' };
+    assert.equal(v60RecipeCarriesOver(previous), !mameya);
     const saved = structuredClone(base);
     for (let dose = 12; dose <= 30; dose += 0.5) {
       const generated = generateV60RecipeForTechnique(method, {}, { dose });
@@ -138,6 +141,11 @@ for (const [method, roaster, ratio, weights, starts, durations, temperature] of 
         const rest = timer[i + 1].startSeconds - startSeconds - step.pourSeconds;
         assert.ok(rest >= (method === 'leaves-v60-card' ? 8 : 5), `${dose}g rest after pour ${i + 1}`);
         assert.ok(step.gramsPerSecond > 0);
+        if (mameya) {
+          assert.equal(step.pourSeconds, Math.max(10, Math.ceil(dose / 2)));
+          if (i < 2) assert.equal(rest, 35 - step.pourSeconds);
+          else if (dose >= 20) assert.equal(rest, 20);
+        }
       }
       assert.equal(activePourCue(preview, timer[2], timer[2].step.pourSeconds * 1000).name, 'Drawdown');
     }

@@ -166,6 +166,21 @@ try {
     await kasuya.close();
   }
 
+  const mameya = await startScaleRecipe('mameyaV60');
+  await mameya.getByText('Lift at 1:40', { exact: true }).waitFor();
+  for (const seconds of [0, 33, 33]) {
+    if (seconds) await mameya.clock.fastForward(seconds * 1000);
+    await mameya.clock.runFor(2000);
+    await mameya.getByText('Steady · Aim 10 g/s').waitFor();
+  }
+  await mameya.clock.fastForward(12000);
+  await mameya.clock.runFor(300);
+  await mameya.getByText(/water still covers/).waitFor();
+  await mameya.clock.fastForward(17000);
+  await mameya.clock.runFor(300);
+  await mameya.getByRole('button', { name: 'Dripper Lifted' }).waitFor();
+  await mameya.close();
+
   const leaves = await startScaleRecipe('leaves20');
   const jump = async (seconds) => {
     await leaves.clock.fastForward(seconds * 1000 - 200);
@@ -290,7 +305,7 @@ try {
   if (shots) await plain.screenshot({ path: shots + '/leaves-manual.png', animations: 'disabled' });
   for (const [query, timing, lift, cue] of [
     ['glitchV60', [36, 40, 15, 17], '1:50', /shallow pool/],
-    ['mameyaV60', [36, 35, 17, 35], '2:05', /water still covers/],
+    ['mameyaV60', [36, 35, 10, 17], '1:40', /water still covers/],
   ]) {
     await plain.goto(url + '?' + query);
     await plain.getByText('BREWING', { exact: true }).waitFor();

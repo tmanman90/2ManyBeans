@@ -124,6 +124,7 @@ test('a one-brew Mameya V60 trial keeps the saved Glitch pour and lift adjustmen
   assert.equal(attempt.snapshot.technique, 'mameya-three-pour');
   assert.equal(attempt.snapshot.coffeeGrams, 20);
   assert.equal(attempt.snapshot.waterGrams, 300);
+  assert.deepEqual(buildTimerSteps(attempt.snapshot).map(t => t.startSeconds), [0, 35, 70, 100]);
   const saved = store.getBean(bean.id).handBrewRecipes.v60;
   assert.deepEqual(saved, original);
   const timer = buildTimerSteps(saved);

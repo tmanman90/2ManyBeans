@@ -4,7 +4,7 @@ import { buildTimerSteps, isInstantLift, validTimerEnd } from './brewTimerSteps.
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v13-shop-dose';
+export const V60_RULES_VERSION = 'v60-hot-rules-v14-mameya';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -128,10 +128,11 @@ const V60_CARRY_OVER = Object.freeze({
 });
 export function v60RecipeCarriesOver(recipe, evidence = null, bean = null) {
   if (recipe?.engineVersion === V60_ENGINE_VERSION
-      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow'].includes(recipe.rulesVersion)
+      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow', 'v60-hot-rules-v13-shop-dose'].includes(recipe.rulesVersion)
       && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION) {
     const personalized = bean?.recipeProvenance?.v60_hot;
-    return !isTunedV60Technique(recipe.technique)
+    return (recipe.rulesVersion === 'v60-hot-rules-v13-shop-dose' && recipe.technique !== 'mameya-three-pour')
+      || !isTunedV60Technique(recipe.technique)
       || (['apply', 'promote'].includes(personalized?.source) && !!personalized.revisionId
         && personalized.revisionId === bean.activeRevisionIds?.v60_hot);
   }
@@ -257,6 +258,50 @@ function homeLift(water, target, cue) {
   return [target, water, `Aim to finish at ${timeLabel(target)}. Lift between ${timeLabel(target - 5)} and ${timeLabel(target + 5)} ${cue}`, 'Lift the dripper', { pullWindowSeconds: 0 }];
 }
 
+// Mameya gave two reference brews. Between them change the stream, not
+// the 10s pour duration. Above 20g allow longer pours at about 10g/s
+// and keep 20s after the last pour. Other doses are home adaptations.
+function mameyaShape(source, dose, water, home = false) {
+  const [card, large] = source.staffTotals;
+  const first = round(water / 3);
+  const second = round(water * 2 / 3);
+  const interval = source.intervalSeconds;
+  const maxRate = large.waterGrams / 3 / source.pourSeconds;
+  const pourSeconds = home ? 17 : Math.max(source.pourSeconds, Math.ceil(first / maxRate));
+  const rate = round(10 * first / pourSeconds) / 10;
+  const weight = clamp((dose - card.doseGrams) / (large.doseGrams - card.doseGrams), 0, 1);
+  const lift = home ? 125 : round(interpolate(card.totalSeconds, large.totalSeconds, weight))
+    + pourSeconds - source.pourSeconds;
+  const drawdownAction = 'Lift while water still covers the grounds. Do not wait for the bed to dry.';
+  return [
+    [0, first, `Pour ${first}g over about ${pourSeconds} seconds (about ${rate}g per second). Keep the spout low. Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across. Stay off the paper. Do not stir or swirl.`, 'First pour', { pourSeconds }],
+    [interval, second, `Pour to ${second}g total over about ${pourSeconds} seconds. Keep the spout low and pour small circles the whole way, about one per second.`, 'Second pour', { pourSeconds }],
+    [interval * 2, water, `Pour to ${water}g total over about ${pourSeconds} seconds. Use small circles for the first half (one spiral out and back), then hold the spout still in the center.`, 'Third pour', { pourSeconds, drawdownAction }],
+    dose === card.doseGrams
+      ? [lift - 5, water, `Finish on time. Lift the dripper off the server by ${timeLabel(lift)}, even if water remains above the grounds.`, 'Lift the dripper']
+      : [lift, water, `Finish around ${timeLabel(lift)}. Lift the dripper even if water remains above the grounds.`, 'Lift the dripper', { pullWindowSeconds: 0 }],
+  ];
+}
+
+const brewStep = ([timeSeconds, waterTotal, action, name, pour]) => ({ timeSeconds, time: timeLabel(timeSeconds), waterTotal, action, name, phase: 'brew', ...pour });
+
+// One-brew comparison only. Keep the selected bean's grind and temperature.
+export function mameyaHomeVariation(recipe) {
+  if (!usesShopDoseSchedule(recipe) || recipe.technique !== 'mameya-three-pour'
+    || recipe.coffeeGrams !== 20 || recipe.waterGrams !== 300 || recipe.guideTargetSeconds !== 100) return null;
+  const steps = mameyaShape(sourceById('mameya-three-pour-observed-v1'), 20, 300, true).map(brewStep);
+  const guide = steps.at(-1).timeSeconds;
+  const lineage = recipe.sourceLineage;
+  return {
+    ...recipe, steps, totalBrewTime: timeLabel(guide), totalBrewTimeSeconds: guide, guideTargetSeconds: guide,
+    guideRangeSeconds: [guide - 5, guide + 5], timingProfile: 'v60:hot:mameya-three-pour:home',
+    reasoning: 'For this brew, take about 17 seconds per pour and lift around 2:05.',
+    sourceLineage: { ...lineage, status: 'adapted', adaptation: 'Home variation for this brew only. Mameya recommends a 1:40 lift at 20 g.',
+      changedFields: [...new Set([...(lineage.changedFields || []), 'cadence', 'guide'])],
+      parameterSources: { ...lineage.parameterSources, cadence: V60_ADAPTATION_RULE_ID, guide: V60_ADAPTATION_RULE_ID } },
+  };
+}
+
 function techniqueShape(technique, dose, water, source, intent = {}) {
   const bloom = round(dose * 3);
   if (technique.id === 'direct-roaster-v60' && technique.sourceRecipe?.steps?.length) {
@@ -282,21 +327,7 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     [130, round(water * 0.8), `Pour gently in the same small circles to ${round(water * 0.8)}g total over about 10 seconds.`, 'Fourth pour', { pourSeconds: 10 }],
     [160, water, `Pour the final pulse to ${water}g total in the same small circles, then let it drain without swirling.`, 'Final pour'],
   ];
-  if (technique.id === 'mameya-three-pour') {
-    // Keep the three equal pours 35 seconds apart. Allow more drawdown on deeper beds.
-    const [first, second, third] = [round(water / 3), round((water * 2) / 3), water];
-    const flowGramsPerSecond = source.pourTargets[0].grams / source.pourSeconds;
-    const interval = source.intervalSeconds;
-    const pourSeconds = Math.min(interval - 5, Math.max(source.pourSeconds, round(first / flowGramsPerSecond)));
-    const totalSeconds = roundToFive(interpolate(source.guideSeconds, 125, homeWeight(source, dose)) + 2 * Math.max(0, dose - 20));
-    const pullAt = totalSeconds - 5;
-    return [
-      [0, first, `Pour ${first}g over about ${pourSeconds} seconds with the spout low, below the dripper rim, and a thin, slow stream (about ${round(flowGramsPerSecond)}g per second). Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across, staying well off the paper. Do not stir or swirl.`, 'First pour', { pourSeconds }],
-      [interval, second, `Pour to ${second}g total over about ${pourSeconds} seconds: small circles the whole way at the same pace, about one per second, spout low and stream thin.`, 'Second pour', { pourSeconds }],
-      [interval * 2, third, `Pour the last third to ${third}g total over about ${pourSeconds} seconds: small circles for the first half (one spiral out and back), then hold the spout still in the center for the rest. Then leave it alone.`, 'Third pour', { pourSeconds, drawdownAction: 'Lift while water still covers the grounds. Do not wait for the bed to dry.' }],
-      dose > source.doseGrams ? homeLift(water, totalSeconds, 'while water still covers the grounds.') : [pullAt, third, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even though coffee is still on the bed. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
-    ];
-  }
+  if (technique.id === 'mameya-three-pour') return mameyaShape(source, dose, water);
   if (technique.id === 'leaves-v60-card') {
     // Keep the 13g card intact. On larger doses, ease the two quick pours
     // so the spiral can finish before the center pour starts.
@@ -509,13 +540,15 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     { action: 'Rinse and preheat the V60 02 filter and server; discard rinse water.', phase: 'prep' },
     { action: `Add ${config.dose}g coffee, settle, and level the bed.`, phase: 'prep' },
   ];
-  const steps = shape.map(([timeSeconds, waterTotal, action, name, pour]) => ({ timeSeconds, time: timeLabel(timeSeconds), waterTotal, action, name, phase: 'brew', ...pour }));
+  const steps = shape.map(brewStep);
   const tunedLift = isTunedV60Technique(technique.id) && isInstantLift(steps.at(-1));
   const glitchGuide = technique.id === 'glitch-v60-guide';
   const sourceIds = technique.sourceRecipe ? [technique.sourceRecipe.id] : technique.structuredSource ? [technique.structuredSource.id, ...technique.sourceIds] : technique.sourceIds;
   const sourceSupportsV60 = source.supportedV60_02 !== false && !technique.structuredSource;
   const parameterRule = sourceSupportsV60 ? sourceIds[0] : V60_ADAPTATION_RULE_ID;
-  const exactSourceDose = sourceSupportsV60 && config.dose === source.doseGrams;
+  const mameya = technique.id === 'mameya-three-pour';
+  const reference = mameya && source.staffTotals.find(point => point.doseGrams === config.dose && point.waterGrams === waterGrams);
+  const exactSourceDose = sourceSupportsV60 && (config.dose === source.doseGrams || !!reference);
   const scaled = sourceSupportsV60 && !exactSourceDose;
   const adaptedTechnique = technique.id === 'gentle-main-pour' && intent.finesRisk === 'high';
   // A card can give the pours but not when each one starts (Mameya's cards);
@@ -523,8 +556,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const cadenceInferred = typeof source.inferredCadence === 'string';
   const sourceCadenceExact = technique.sourceRecipe ? true : source.executableCadence === true && !cadenceInferred;
   const temperatureAdapted = Number.isFinite(source.temperatureC) && temperature !== source.temperatureC;
-  // An observed source can lack a value the app still needs (Mameya's kettle
-  // temperature was not visible). That value is an app rule, never the source's.
+  // Distinguish an assumed temperature from a documented one.
   const temperatureAssumed = (source.assumedFields || []).includes('temperature');
   // A source can be written for another dripper (Leaves: the V60 01).
   const brewerAdapted = source.brewerAdapted === true;
@@ -535,7 +567,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const grindAdapted = Boolean(grindOverride && typeof grindOverride === 'object');
   const exactSourceProfile = exactSourceDose && sourceCadenceExact && !adaptedTechnique && !temperatureAdapted && !ratioAdapted && !grindAdapted;
   const cadenceGuide = source.earlyPull === true;
-  const sourceGuide = round(source.guideSeconds || 210);
+  const sourceGuide = round(reference?.totalSeconds || source.guideSeconds || 210);
   const doseGuideAdjustment = round((config.dose - (Number(source.doseGrams) || config.dose)) * 2);
   const contactGuideAdjustment = clamp(round(Number(intentValue(intent, 'contactTimeAdjustmentSeconds', 0)) || 0), -15, 15);
   // Early-pull methods end on the clock at the pull step, not at drawdown.
@@ -567,14 +599,17 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
       : sourceSupportsV60
         ? `${source.evidenceType === 'observed' ? 'Observed method' : 'Published method'}: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.${temperatureAssumed && !temperatureAdapted ? ` Kettle temperature was not recorded, so the app uses ${temperature}°C.` : ''}${brewerAdapted ? ` Written for ${source.sourceBrewer}; the app runs it on the V60 02.` : ''}${cadenceInferred ? ` ${source.inferredCadence}` : ''}`
         : `Adapted from ${source.author}’s V60 01 guide for V60 02 and ${config.dose}g.`;
-  const homeMethod = technique.id === 'leaves-v60-card' ? 'Leaves’ V60 01 card' : 'Koffee Mameya’s three-pour method';
   const lineage = {
     method: 'v60', mode: 'hot', configurationKey: V60_CONFIGURATION_KEY, technique: technique.id, structuredSource: Boolean(technique.sourceRecipe),
     ...(technique.sourceRecipe ? { canonicalUrls: [technique.sourceRecipe.canonicalUrl] } : {}),
     sourceIds, sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, status,
     adaptation: glitchGuide
       ? 'Adapted from Glitch’s 15.5 g V60 01 guide, including five stirs. The pour paths and timed lift are home adjustments for the V60 02.'
-      : tunedLift ? `Adapted from ${homeMethod} at ${source.doseGrams} g. The ${config.dose} g V60 02 pour timing and lift window are home adjustments.` : adaptation,
+      : mameya && tunedLift
+        ? reference
+          ? 'Koffee Mameya confirmed the 20 g V60 02 timing. The temperature and pour path come from the cards and counter videos.'
+          : 'The app adapts Mameya’s 12 g and 20 g V60 02 recipes to this brew.'
+      : tunedLift ? `Adapted from Leaves’ V60 01 card at ${source.doseGrams} g. The ${config.dose} g V60 02 pour timing and lift window are home adjustments.` : adaptation,
     changedFields: [...scalingFields, ...cadenceFields, glitchGuide && 'geometry', !scaled && guideAdapted && 'guide', (temperatureAdapted || temperatureAssumed) && 'temperature', ratioAdapted && 'ratio', grindAdapted && 'grind', (!sourceSupportsV60 || brewerAdapted) && 'brewer', !sourceSupportsV60 && 'dose', !sourceSupportsV60 && 'ratio', !sourceSupportsV60 && 'temperature', (!sourceSupportsV60 || !source.grind) && 'grind', !sourceSupportsV60 && 'geometry', !sourceSupportsV60 && 'cadence', !sourceSupportsV60 && 'agitation', adaptedTechnique && 'agitation'].filter(Boolean),
     parameterSources: { ratio: ratioAdapted || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], dose: exactSourceDose ? sourceIds[0] : 'user-configuration', temperature: temperatureAdapted || temperatureAssumed || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], grind: grindAdapted || !sourceSupportsV60 || !source.grind ? V60_ADAPTATION_RULE_ID : sourceIds[0], geometry: glitchGuide ? V60_ADAPTATION_RULE_ID : sourceSupportsV60 ? sourceIds[0] : parameterRule, agitation: adaptedTechnique || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], water: scaled ? V60_SCALING_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule), bloom: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], cadence: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], guide: scaled ? V60_SCALING_RULE_ID : guideAdapted ? V60_ADAPTATION_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule) },
   };
@@ -591,12 +626,16 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, sourceLineage: lineage, timingProfile: `v60:hot:${technique.id}`,
     reasonCodes: [...(intent.reasonCodes || []), technique.reasonCode, technique.explicitSelection && 'EXPLICIT_TECHNIQUE_SELECTION', fallback && 'V60_CONSERVATIVE_BASELINE'].filter(Boolean),
     fallback: Boolean(fallback), generationStatus: fallback ? 'fallback' : 'candidate',
-    reasoning: glitchGuide
+    reasoning: mameya && tunedLift
+      ? `Start the three equal pours 35 seconds apart. Take about ${steps[0].pourSeconds} seconds per pour. Finish in the center and lift around ${timeLabel(guide)}.`
+      : glitchGuide
       ? `Glitch’s V60 guide calls for five spoon strokes after the first pour. Start the last pour at ${steps[2].time} and aim to lift at ${timeLabel(guide)}.`
       : tunedLift && technique.id === 'leaves-v60-card'
         ? `This ${config.dose} g adaptation of Leaves’ V60 card gives the bed ${steps[2].timeSeconds - steps[1].timeSeconds - steps[1].pourSeconds} seconds to settle after the second spiral. Start the center pour at ${steps[2].time}. Aim to lift at ${timeLabel(guide)}.`
         : reasonForTechnique(technique, config, guide),
-    tips: tunedLift
+    tips: mameya && tunedLift
+      ? 'If the water drains slowly or the cup tastes bitter or drying, grind slightly coarser. Keep the same pour times.'
+      : tunedLift
       ? `${steps[2].drawdownAction} Swirl the server gently before serving.`
       : cadenceGuide
       ? `Lift the dripper on time even if it is still dripping. After brewing, give the server (not the dripper) a gentle swirl before you pour your cup: the first drips are much stronger than the last. If the cup tastes thin or sour, grind a little finer next time instead of letting it drain longer.${yieldTip(source, waterGrams)}`

@@ -125,7 +125,7 @@ assert.equal(pullWindowSeconds(generateV60RecipeForTechnique('hoffmann-small-pul
     }
   }
   const lift = (id, dose) => generateV60RecipeForTechnique(id, {}, { dose }).steps.at(-1).action;
-  assert.match(lift('mameya-three-pour', 20), /at 2:05/);
+  assert.match(lift('mameya-three-pour', 20), /around 1:40/);
   assert.match(lift('mameya-card-five', 20), /by 2:30/);
   assert.match(lift('mameya-card-six', 20), /by 3:10/);
   assert.match(lift('glitch-v60-guide', 20), /between 1:45 and 1:55/);

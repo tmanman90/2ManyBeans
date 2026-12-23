@@ -1,6 +1,10 @@
 # Koffee Mameya V60 observation (2026-11-27)
 
-**December 12 update.** The 95-second estimate below records the original conversation. The [current scaling rule](v60-lift-drain-2026-12-12.md) gives a 1:45 lift at 20g. The 12g card still finishes at 1:30.
+**December 22 update.** Koffee Mameya confirmed the 20 g V60 02 schedule in a written reply shared by Tal. Use 300 g of water. Pour 100 g in about 10 seconds at 0:00, 0:35 and 1:10. Start with a lift around 1:40. For slow drainage, bitterness or a drying finish, grind slightly coarser and keep the pour times.
+
+The cards and counter videos supply the 90°C temperature and pour path. The reply did not specify a water level at lift. It supersedes the spoken 95-second estimate and the [December 12 calculation](v60-lift-drain-2026-12-12.md). The 2:05 home timing remains an optional comparison.
+
+The app interpolates the lift from 1:30 at 12 g to 1:40 at 20 g. Above 20 g, it allows longer pours at about 10 g/s and leaves 20 seconds after the last pour. These intermediate and larger brews are estimates.
 
 Sources: a 4:10 phone video Tal recorded at the omakase counter of Koffee Mameya, Tokyo, plus a photo of the ground coffee, a second 2:28 video and photo (Alo Zero Washed), and the staff's answers to Tal. None of the media is in this repo. Tal gave the dose and water: 12g coffee, 180g water (1:15). Times below are from first water on the customer's brewer (video 1:10.5).
 
@@ -18,7 +22,7 @@ The staff wrote Tal two recipe cards (photographed 2026-12-09). Both say:
 | Temperature | 90°C | 90°C (194°F) |
 | Grind | Medium fine | Medium |
 
-So the pours start 35 seconds apart: 0:00, 0:35 and 1:10, and the brew is over at 1:30. Both videos show exactly that clock (second and third pours about 34 to 36 seconds in). Out loud the staff had said "a pour every 30 seconds"; the cards and videos agree on 35, so the app follows them (changed 2026-12-09; it used 0:00, 0:30 and 1:00 before). For 20g the staff said they pour 100g each time (300g, still 1:15) and the whole brew takes 95 seconds. Other doses interpolate between those two totals, and the dripper never comes off sooner than 8 seconds after the last pour ends (the 12g and 20g brews both leave 8 to 10 seconds).
+The cards and both videos agree on the start times of 0:00, 0:35 and 1:10. Staff rounded the spacing to 30 seconds in conversation. For 20 g they initially suggested three 100 g pours in 95 seconds overall. The later written reply above sets the current target.
 
 Mameya writes a card for each bean and guest, so this is its recipe for this kind of coffee, not one recipe for everything. Other published Mameya cards are slower: 14g to 210g in 2:30 for a medium Kenya, 6 pours over about 3 minutes for darker roasts (emgoto.com, indoor-jinji.com, note.com). None of them says why the dripper comes off early; the Japanese practice of "落とし切らない" (not letting it drain) keeps the weak, uneven last drips out of the cup.
 

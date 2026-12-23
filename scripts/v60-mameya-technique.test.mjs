@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateV60Recipe, generateV60RecipeForTechnique, isMameyaV60Family, validateV60Candidate } from '../src/lib/v60Adapter.js';
+import { generateV60Recipe, generateV60RecipeForTechnique, isMameyaV60Family, mameyaHomeVariation, validateV60Candidate } from '../src/lib/v60Adapter.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
 import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
@@ -42,21 +42,29 @@ assert.equal(exact.sourceLineage.parameterSources.temperature, 'mameya-three-pou
 assert.equal(exact.sourceLineage.parameterSources.cadence, 'mameya-three-pour-observed-v1');
 assert.match(exact.sourceLineage.adaptation, /^Observed method: Koffee Mameya/);
 
-// The 20g home schedule keeps three equal pours and a longer lift window.
+// Direct 20g guidance from the shop supersedes the earlier home schedule.
 const twenty = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 20 });
 assert.deepEqual(twenty.steps.map((step) => step.waterTotal), [100, 200, 300, 300]);
-assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 35, 70, 125]);
-assert.equal(twenty.guideTargetSeconds, 125);
-assert.match(twenty.steps.at(-1).action, /at 2:05.*2:00 and 2:10/);
-assert.match(generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 15 }).steps.at(-1).action, /at 1:45/);
+assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 35, 70, 100]);
+assert.equal(twenty.guideTargetSeconds, 100);
+assert.match(twenty.steps.at(-1).action, /around 1:40/);
+assert.match(twenty.tips, /coarser.*same pour times/);
+const home = mameyaHomeVariation(twenty);
+assert.equal(validateV60Candidate(home).valid, true);
+assert.deepEqual(home.steps.map(s => s.timeSeconds), [0, 35, 70, 125]);
+assert.deepEqual(home.steps.slice(0, 3).map(s => s.pourSeconds), [17, 17, 17]);
+assert.equal(home.sourceLineage.status, 'adapted');
+assert.equal(mameyaHomeVariation(exact), null);
+assert.equal(twenty.steps[0].pourSeconds, 10);
+assert.deepEqual(buildTimerSteps(twenty).slice(0, 3).map(t => t.step.gramsPerSecond), [10,10,10]);
 
-// Every dose keeps the 35 s clock, a slow pour with a real pause, and the early pull.
+// Both reference doses and larger home adaptations keep real pauses.
 for (const dose of [15, 20, 30]) {
   const recipe = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose });
   assert.equal(validateV60Candidate(recipe).valid, true, `${dose}g: ${validateV60Candidate(recipe).errors.join(', ')}`);
-  assert.equal(recipe.sourceLineage.status, 'scaled');
+  assert.equal(recipe.sourceLineage.status, dose === 20 ? 'original' : 'scaled');
   assert.equal(recipe.waterTemp.celsius, 90);
-  assert.ok(recipe.sourceLineage.changedFields.includes('cadence'));
+  assert.equal(recipe.sourceLineage.changedFields.includes('cadence'), dose !== 20);
   const [first, second, third, pull] = recipe.steps;
   assert.equal(third.waterTotal, recipe.waterGrams);
   assert.equal(second.timeSeconds, 35);
@@ -64,7 +72,7 @@ for (const dose of [15, 20, 30]) {
   assert.ok(recipe.guideTargetSeconds - third.timeSeconds - Number(third.action.match(/over about (\d+) seconds/)[1]) >= 10, `${dose}g: the dripper comes off at least the card's 10 s after the last pour ends`);
   const pourSeconds = Number(first.action.match(/over about (\d+) seconds/)[1]);
   assert.ok(second.timeSeconds - pourSeconds >= 5, `${dose}g leaves a pause between pours`);
-  assert.equal(recipe.guideTargetSeconds, { 15: 105, 20: 125, 30: 145 }[dose]);
+  assert.equal(recipe.guideTargetSeconds, { 15: 94, 20: 100, 30: 105 }[dose]);
   assert.equal(pull.waterTotal, recipe.waterGrams);
   assert.equal(recipe.guideTargetSeconds, pull.timeSeconds);
   assert.ok(buildTimerSteps(recipe).length === 4);
@@ -86,7 +94,7 @@ for (const dose of [12, 15, 20, 24]) {
   assert.equal(recipe.technique, 'mameya-three-pour', `Alo-like bean at ${dose}g`);
   assert.equal(recipe.waterTemp.celsius, 90);
   assert.equal(recipe.waterGrams, Math.round(dose * 15));
-  assert.match(recipe.reasoning, /delicate light washed coffee like this is what Koffee Mameya brews/);
+  assert.match(recipe.reasoning, /35 seconds apart/);
 }
 const aloResearch = { cupStructureFamily: 'washed-ethiopia-clarity' };
 assert.equal(technique({ ...alo, roastLevel: 'Ultra-Light' }, aloResearch), 'mameya-three-pour');
@@ -132,7 +140,7 @@ assert.match(hoffmann.tips, /occasional drips/);
 const option = getV60TechniqueOption('mameya-three-pour');
 assert.equal(option.name, 'Koffee Mameya Three-Pour');
 assert.equal(option.attribution.evidenceType, 'observed');
-assert.ok(option.differences.some((line) => /not a published recipe/.test(line)));
+assert.ok(option.differences.some((line) => /Mameya confirmed.*1:40/.test(line)));
 assert.ok(option.differences.some((line) => /35 seconds apart \(0:00, 0:35, 1:10\)/.test(line)));
 
 console.log('v60 Mameya technique passed');

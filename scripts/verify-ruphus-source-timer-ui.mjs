@@ -39,6 +39,27 @@ const createHarnessContext = async () => {
   return harnessContext;
 };
 try {
+  const mameyaContext = await createHarnessContext();
+  const mameya = await mameyaContext.newPage();
+  mameya.setDefaultTimeout(6500);
+  await mameya.goto(`${baseUrl}/scripts/ruphus-source-timer-ui-fixture.html?ordinary&v60=mameya-three-pour`);
+  await mameya.getByRole('button', { name: 'View recipe', exact: true }).click();
+  await waitForRenderedRecipeModal(mameya);
+  for (let i = 0; i < 5; i++) await mameya.getByRole('button', { name: 'Increase coffee dose' }).click();
+  await mameya.getByText(/confirmed the 20 g V60 02 timing/).waitFor();
+  await mameya.getByRole('button', { name: 'Save recipe', exact: true }).click();
+  const shop = mameya.getByRole('button', { name: 'Mameya · 1:40' });
+  const home = mameya.getByRole('button', { name: 'Home · 2:05' });
+  assert.equal(await shop.getAttribute('aria-pressed'), 'true');
+  await home.click();
+  await mameya.getByText(/take about 17 seconds per pour/).waitFor();
+  await shop.click();
+  await mameya.getByText(/Take about 10 seconds per pour/).waitFor();
+  await home.click();
+  await mameya.getByRole('button', { name: 'Start brew timer', exact: true }).click();
+  await mameya.getByText('Lift at 2:05', { exact: true }).waitFor();
+  await mameyaContext.close();
+
   const kasuyaContext = await createHarnessContext();
   const kasuya = await kasuyaContext.newPage();
   kasuya.setDefaultTimeout(6500);
