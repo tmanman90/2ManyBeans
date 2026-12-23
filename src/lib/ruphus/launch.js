@@ -23,6 +23,12 @@ export function resolveTastingLaunchMethod(tasting = {}) {
   try { return slotForDevice(method, mode); } catch { return null; }
 }
 
+export function handBrewQuestion(recipe, device, mode) {
+  const brewer = recipe?.variant === 'switch' ? 'V60 Switch' : device === 'kalita' ? 'Kalita' : device.toUpperCase();
+  const dose = recipe?.coffeeGrams ? ' at ' + recipe.coffeeGrams + ' g' : '';
+  return 'How should I improve this coffee’s ' + mode + ' ' + brewer + ' recipe' + dose + '?';
+}
+
 export function buildRecipeLaunchContext({ coffeeRef, surface, slot, ref } = {}) {
   const context = { coffeeRef, surface };
   if (ref && RECORDED_SLOTS.has(slot)) context.launchItem = { kind: 'recipe', ref, method: slot };

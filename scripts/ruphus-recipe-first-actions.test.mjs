@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
+import { activeHandBrewChoice, handBrewDose } from '../src/lib/handBrewCachePolicy.js';
+import { buildSourceContextHash } from '../src/lib/sourceInsights.js';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 import { generateV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
@@ -202,6 +204,26 @@ console.log('Ruphus recipe-first actions passed (Kalita 13g/208g -> reviewed 1:1
   const previousAllowlist = process.env.RUPHUS_AGENT_V3_UIDS;
   process.env.RUPHUS_AGENT_V3_UIDS = v60Uid;
   try {
+    // Save a resized Mameya preview, then reopen from the persisted bean.
+    const mameya = generateV60TechniqueOption('mameya-three-pour', {}, { dose: 15 }).recipe;
+    const draft = v60Repository.createProposal({ uid: v60Uid, coffeeId: v60CoffeeId, slotKey: 'v60_hot', sessionId: v60SessionId, after: mameya, proposalId: 'mameya-draft' });
+    const savedStore = firestoreFromSnapshot(v60Repository.snapshot(), v60Uid);
+    const prepared = response();
+    await handleRecipePreview({ method: 'POST', body: { requestId: 'resize-mameya', proposalId: draft.id, coffeeId: v60CoffeeId, slotKey: 'v60_hot', sessionId: v60SessionId, dose: 20, configuration: { grinder: 'fellow-ode-gen2' } } }, prepared, { uid: v60Uid }, { db: savedStore.db });
+    assert.equal(prepared.statusCode, 200);
+    await executeRecipeCommand({ db: savedStore.db, uid: v60Uid, actionId: 'apply-mameya', mode: 'apply_proposal', coffeeId: v60CoffeeId, slotKey: 'v60_hot', proposalId: prepared.body.proposal.id, expectedRevisionId: draft.sourceRevisionId });
+    const reopened = savedStore.data.get(`${savedStore.root}/beans/${v60CoffeeId}`);
+    const card = reopened.handBrewRecipes.v60;
+    assert.equal(activeHandBrewChoice(reopened, 'v60'), true);
+    assert.equal(activeHandBrewChoice({ ...reopened, activeRevisionIds: {} }, 'v60'), false);
+    assert.equal(card.sourceContextHash, buildSourceContextHash(reopened));
+    assert.equal(card.grinder, 'fellow-ode-gen2');
+    assert.equal(card.userCoffeeGrams, 20);
+    assert.equal(handBrewDose({ ...reopened, userCoffeeGrams: 15 }, 'v60', 'classic'), 20);
+    assert.equal(handBrewDose({ ...reopened, userCoffeeGrams: 15 }, 'v60', 'switch'), 15);
+    assert.equal(card.technique, 'mameya-three-pour');
+    assert.equal(card.guideTargetSeconds, 100);
+
     const v60Response = response();
     await handleRecipePreview({ method: 'POST', body: { requestId: 'v60-preview-20', proposalId: selectedProposal.id, coffeeId: v60CoffeeId, slotKey: 'v60_hot', sessionId: v60SessionId, dose: 20 } }, v60Response, { uid: v60Uid }, { db: v60Firestore.db });
     assert.equal(v60Response.statusCode, 200, JSON.stringify(v60Response.body));

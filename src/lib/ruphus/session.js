@@ -83,7 +83,20 @@ function settleUndoneReceipts(messages) {
   });
 }
 
-export function retainActionReceipt(messages, receipt, proposalStatus, exchange = null) {
+export function retainActionReceipt(messages, receipt, proposalStatus, exchange = null, preview = null) {
+  // Dose previews have a new proposal ID. Attach the receipt to the card
+  // that opened this preview, with the exact snapshot that was saved.
+  const prepared = preview?.preparedProposal;
+  const source = preview?.sourceArtifact || preview?.artifact;
+  if (receipt.status === 'succeeded' && receipt.mode === 'apply_proposal'
+    && source?.id && prepared?.id && prepared.id === receipt.proposalId
+    && source.coffeeId === prepared.coffeeId && source.slotKey === prepared.slotKey) {
+    messages = messages.map(message => !message.artifacts?.some(item => item.id === source.id) ? message : {
+      ...message,
+      artifacts: message.artifacts.map(item => item.type === 'recipe_proposal' && item.id === source.id
+        ? { ...item, id: prepared.id, after: prepared.after } : item),
+    });
+  }
   receipt = Object.fromEntries(Object.entries(receipt).filter(([, value]) => value !== undefined));
   let attached = false;
   const latestTrialMessage = receipt.mode === 'promote_attempt' && receipt.status === 'succeeded'

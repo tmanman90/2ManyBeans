@@ -1,11 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+
+test('a recipe launch keeps old chat visible but drops its coffee, reviews and method from replay', () => {
+  const contextRef = { surface: 'recipe_kalita_v60', sessionId: 'new-v60' };
+  const previous = { messages: [{ role: 'assistant', text: 'Yesterday’s Kalita', artifacts: [{ type: 'recipe_proposal' }] }],
+    ledger: { namedCoffees: ['Yesterday'] }, boundaryIndex: 0, launchHintConsumed: true };
+  const fresh = recipeReplaySession(previous, contextRef, 'new-v60');
+  assert.equal(fresh.ledger, null);
+  assert.equal(fresh.launchHintConsumed, false);
+  assert.deepEqual(techniqueProposalsFromSession(fresh), []);
+  assert.equal(previous.boundaryIndex, 0);
+  const session = { ...previous, contextRef, lastActivityAt: Date.now(), messages: [...previous.messages,
+    { turnId: 'new-v60', role: 'user', text: 'Improve this V60' }] };
+  const next = recipeReplaySession(session, contextRef, 'next');
+  assert.deepEqual(sessionConversationForProvider(next), [{ role: 'user', content: 'Improve this V60' }]);
+  assert.equal(next.messages.length, 2);
+});
 import { runRuphusTurn } from '../api/_lib/ruphusOrchestrator.js';
 import { createRuphusTools } from '../api/_lib/ruphusTools.js';
 import { buildRuphusContext } from '../api/_lib/ruphusContext.js';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
-import { allowedAgentUids, deriveProposalReadiness, devReadFaultForRequest, enabledProposalActions, firestoreReaders, hasUnavailableEvidence, persistedMessagesForTurn, readActiveSession, replayFocusLedger, resolveLedgerCoffeeRef, retryUnavailableEvidence, sessionConversationForProvider, sessionReplayInputs, staleReplayConversation, techniqueProposalsFromSession, trialReceiptsForSession, writeActiveSession } from '../api/ruphus-agent.js';
+import { allowedAgentUids, deriveProposalReadiness, devReadFaultForRequest, enabledProposalActions, firestoreReaders, hasUnavailableEvidence, persistedMessagesForTurn, readActiveSession, recipeReplaySession, replayFocusLedger, resolveLedgerCoffeeRef, retryUnavailableEvidence, sessionConversationForProvider, sessionReplayInputs, staleReplayConversation, techniqueProposalsFromSession, trialReceiptsForSession, writeActiveSession } from '../api/ruphus-agent.js';
 import { inflateAgentSession } from '../src/lib/ruphus/session.js';
 import { recentProposalReviews } from '../src/lib/ruphus/proposalContinuity.js';
 

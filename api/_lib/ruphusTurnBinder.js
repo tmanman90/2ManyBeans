@@ -375,7 +375,7 @@ function isSupportedReference(userText, coffees, ledger, launchContext, refs, pr
     const current = currentName({ coffees, ledger, launchContext, refs });
     return current ? { reference: 'current coffee', current } : null;
   }
-  const phrase = value.match(PRONOUN_PHRASE)?.[0];
+  const phrase = value.replace(/\b(?:this|these) beans\b/i, 'this coffee').match(PRONOUN_PHRASE)?.[0];
   const recipePronoun = phrase ? null : value.match(RECIPE_PRONOUN);
   // "Not this one, the other one" is the OTHER reference below, not a pronoun.
   if ((phrase || recipePronoun) && !OTHER_COFFEE.test(value)) {

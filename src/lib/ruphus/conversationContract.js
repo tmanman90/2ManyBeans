@@ -34,7 +34,8 @@ export function requestedMameyaPourCount(text) {
   return value ? ({ three: 3, four: 4, five: 5, six: 6 }[value] || Number(value)) : null;
 }
 
-export function shopForTurn({ userText, equipmentAnswer, conversation = [] }) {
+export function shopForTurn({ userText, equipmentAnswer, conversation = [], __ruphusMameyaCorrection }) {
+  if (__ruphusMameyaCorrection) return 'mameya';
   if (!equipmentAnswer) return requestedShopRecipe(userText);
   // Only the immediately preceding size question can continue a shop request.
   const previous = conversation.at(-1)?.role === 'user' ? conversation.at(-3) : conversation.at(-2);

@@ -1,11 +1,12 @@
 import { withCorsAuthPro, getDb } from './_lib/cors-auth.js';
 import { RATE_LIMIT } from './_lib/claudeShared.js';
 import { canonicalHash, validateRecipePreviewRequest } from '../src/lib/ruphus/contracts.js';
+import { buildSourceContextHash } from '../src/lib/sourceInsights.js';
 import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 import { readRecipeForPreview, persistRecipePreview } from './_lib/ruphusRepository.js';
 import { isAgentAccessAllowed, persistRuphusTrace } from './_lib/ruphusRollout.js';
-import { EXECUTABLE_SOURCE_BREWERS, deviceForSourceBrewer, variantForSourceBrewer } from '../src/lib/brewSlots.js';
+import { TECHNIQUE_SLOT_KEYS, EXECUTABLE_SOURCE_BREWERS, deviceForSourceBrewer, variantForSourceBrewer } from '../src/lib/brewSlots.js';
 
 const SOURCE_CONFIGURATION_KEYS = Object.freeze([
   'device', 'brewer', 'variant', 'v60Variant', 'size', 'v60Size', 'kalitaSize',
@@ -179,6 +180,12 @@ export async function handleRecipePreview(req, res, decodedToken, { db = getDb()
     const preview = sourceRequest
       ? reconstructSourcePreview(base, body, sourceRequest, configuration)
       : createRecipePreview({ recipe: base.recipe, dose: body.dose, configuration, allowIced: true });
+    if (!sourceRequest && preview.candidate && TECHNIQUE_SLOT_KEYS.includes(body.slotKey) && ['v60', 'kalita'].includes(preview.device)) {
+      const saved = base.bean.handBrewRecipes?.[preview.device];
+      preview.userCoffeeGrams = preview.coffeeGrams;
+      preview.grinder = configuration.grinder || preview.grinder || saved?.grinder || 'fellow-ode-gen2';
+      preview.sourceContextHash = buildSourceContextHash(base.bean);
+    }
     const key = requestKey({ ...body, configuration, sourceId: sourceRequest?.sourceId, sourceRevision: sourceRequest?.sourceRevision, sourceConfiguration });
     const proposal = await persistRecipePreview({
       db, uid, coffeeId: body.coffeeId, slotKey: body.slotKey, sessionId: body.sessionId,

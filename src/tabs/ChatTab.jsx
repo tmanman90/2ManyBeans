@@ -520,13 +520,27 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
           ? 'Saved that recipe.'
           : 'Ready for one brew. Your saved recipe is unchanged.' }),
       } : null;
-    const updated = reconcileUndoneProposalMessages(retainActionReceipt(messages, artifact, settledProposalStatus, exchange), artifact);
+    const updated = reconcileUndoneProposalMessages(retainActionReceipt(messages, artifact, settledProposalStatus, exchange, recipePreviewRef.current), artifact);
     if (exchange) {
       apiMessages.current = [...apiMessages.current, ...messagesForApi(updated.slice(-2))].slice(-MAX_API_MESSAGES);
       liveBrewTurn.current = null;
     }
+    if (artifact.mode === 'apply_proposal' && artifact.status === 'succeeded') {
+      const saved = recipePreviewRef.current?.preparedProposal;
+      const label = saved?.id === artifact.proposalId && saved?.after?.coffeeGrams
+        ? 'Saved ' + saved.after.coffeeGrams + ' g ' + (saved.after.techniqueLabel || 'recipe') + '.'
+        : 'Recipe saved.';
+      setToast(label);
+      const launch = agentContextRef.current;
+      if (launch?.surface === 'recipe_kalita_v60' && launch.coffeeRef === artifact.coffeeId && artifact.revisionId
+        && (!launch.launchItem || launch.launchItem.method === artifact.slotKey)) {
+        agentContextRef.current = { ...launch, launchItem: { kind: 'recipe', method: artifact.slotKey, ref: artifact.revisionId } };
+        setAgentContext(agentContextRef.current);
+      }
+      if (!exchange) apiMessages.current = [...apiMessages.current, { role: 'assistant', content: label }].slice(-MAX_API_MESSAGES);
+    }
     // Persist before navigation can unmount Chat; React updaters must stay pure.
-    persist(threadForPersistence(updated), { protocolVersion: 1 });
+    persist(threadForPersistence(updated), { protocolVersion: 1, contextRef: agentContextRef.current });
     setMessages(updated);
     const reconciledAgentArtifacts = reconcileUndoneProposalArtifacts(agentArtifactsRef.current, artifact);
     if (reconciledAgentArtifacts !== agentArtifactsRef.current) {
@@ -1122,9 +1136,13 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     streamRawRef.current = '';
     pendingStreamRef.current = '';
 
+    // The recipe launch session ID marks the first turn in this thread.
+    const launchTurnId = !retryTurn && agentContextOverride?.surface === 'recipe_kalita_v60'
+      ? agentContextOverride.sessionId : null;
     // Build display message
     const displayMsg = retryTurn?.displayMsg || {
       id: crypto.randomUUID(),
+      ...(launchTurnId ? { turnId: launchTurnId } : {}),
       role: 'user',
       content: text,
       photos: turnPhotos.map(p => p.previewUrl),
@@ -1186,7 +1204,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
 
     const sendAgentTurn = async (contextOverride = null, userEvidence = text, conversation = previousApiMessages) => {
       if (!isCurrentTurn()) return;
-      const turnId = crypto.randomUUID();
+      const turnId = launchTurnId || crypto.randomUUID();
       const startingContext = contextOverride || agentContextOverride || agentContextRef.current || agentContext;
       const sessionId = startingContext.sessionId || agentSessionIdRef.current || crypto.randomUUID();
       let contextRef = { ...startingContext, sessionId };
@@ -1350,9 +1368,9 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
             agentUserEvidence = typeof describedTurn === 'string' ? describedTurn : agentUserEvidence;
           }
           const turnContext = agentContextOverride || agentContextRef.current || agentContext || { surface: 'direct' };
-          attemptedAgent = agentEnabled && !legacyChatOverride;
+          attemptedAgent = agentEnabled && (!legacyChatOverride || !!agentContextOverride);
           attemptedAgentContext = turnContext;
-          if (agentEnabled && !legacyChatOverride) {
+          if (attemptedAgent) {
             await sendAgentTurn(turnContext, agentUserEvidence);
             complete();
             return;
@@ -1493,6 +1511,10 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       return;
     }
     const launchContext = { ...ruphusLaunch.contextRef, sessionId: ruphusLaunch.contextRef.sessionId || crypto.randomUUID() };
+    if (launchContext.surface === 'recipe_kalita_v60') {
+      apiMessages.current = [];
+      liveBrewTurn.current = null;
+    }
     setAgentContext(launchContext);
     agentContextRef.current = launchContext;
     agentSessionIdRef.current = launchContext.sessionId;

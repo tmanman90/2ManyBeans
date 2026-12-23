@@ -15,7 +15,7 @@ import { generateKalitaRecipe, KALITA_ENGINE_VERSION, KALITA_RULES_VERSION, KALI
 import { KALITA_ICED_ENGINE_VERSION, KALITA_ICED_RULES_VERSION, KALITA_ICED_PHASE_CONTRACT_VERSION, kalitaIcedConfigurationKey, validateKalitaIcedCandidate } from '../lib/kalitaIcedAdapter';
 import { KALITA_ICED_SOURCE_REGISTRY_VERSION } from '../data/kalitaIcedSourceRegistry';
 import { generateKalitaIcedWithFallback } from '../lib/kalitaIcedGeneration';
-import { V60_ENGINE_VERSION, V60_RULES_VERSION, V60_CONFIGURATION_KEY, V60_PHASE_CONTRACT_VERSION, validateV60Candidate, v60RecipeCarriesOver, resizeShopV60, usesShopDoseSchedule } from '../lib/v60Adapter';
+import { V60_ENGINE_VERSION, V60_RULES_VERSION, V60_CONFIGURATION_KEY, V60_PHASE_CONTRACT_VERSION, validateV60Candidate, v60RecipeCarriesOver, generateV60RecipeForTechnique, resizeShopV60, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { V60_ICED_ENGINE_VERSION, V60_ICED_RULES_VERSION, V60_ICED_CONFIGURATION_KEY, V60_ICED_PHASE_CONTRACT_VERSION, validateV60IcedCandidate } from '../lib/v60IcedAdapter';
 import { parseRatioDivisor } from '../lib/recipeScaling.js';
 import { KASUYA_HYBRID, resizeSwitchHybrid, V60_SWITCH_ENGINE_VERSION, V60_SWITCH_RULES_VERSION, V60_SWITCH_PHASE_CONTRACT_VERSION, validateV60SwitchCandidate } from '../lib/v60SwitchAdapter';
@@ -29,7 +29,7 @@ import { usePreferences } from './useUserProfile';
 import { useSubscription } from '../contexts/SubscriptionContext';
 import { usePaywall } from './usePaywall.jsx';
 import { createKeyedLatestWriteQueue } from '../lib/latestWriteQueue';
-import { canUseCachedHotRecipe, kalitaDefaultDose, sd1DoseForRequest, v60SwitchDefaultDose, resolveIcedRetryConfiguration } from '../lib/handBrewCachePolicy';
+import { activeHandBrewChoice, handBrewDose, canUseCachedHotRecipe, kalitaDefaultDose, sd1DoseForRequest, v60SwitchDefaultDose, resolveIcedRetryConfiguration } from '../lib/handBrewCachePolicy';
 import { generateSd1Recipe } from '../lib/sd1Generation';
 import { hydrateSavedSourceDose, previewSavedSourceDose, savedSourceDosePersistence } from '../lib/savedSourceDose';
 import { isManualBrewMethod } from '../lib/brewMethods';
@@ -79,7 +79,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     // marker while coffeeGrams is the currently reviewed projection.
     setUserCoffeeGrams(handBrewRecipe.sourceProjection
       ? handBrewRecipe.coffeeGrams
-      : handBrewRecipe.userCoffeeGrams);
+      : handBrewRecipe.userCoffeeGrams ?? handBrewRecipe.coffeeGrams);
   }, [handBrewRecipe]);
 
   const isActive = (rid) => mountedRef.current && activeRequestRef.current === rid;
@@ -305,7 +305,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     // an invisible fallback if evidence normalization or candidate generation
     // fails; users do not need to choose between engines.
     const candidateMode = device === 'kalita' || device === 'v60' ? 'candidate' : 'legacy';
-    const requestedDose = generationOverrides.doseOverride ?? Number(bean.userCoffeeGrams || bean.handBrewRecipes?.[device]?.userCoffeeGrams);
+    const requestedDose = handBrewDose(bean, device, v60Variant, generationOverrides.doseOverride);
     const defaultDose = device === 'kalita'
       ? kalitaDefaultDose(activePreferences?.kalitaSize || '185')
       : isV60Switch ? v60SwitchDefaultDose() : 15;
@@ -320,7 +320,8 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       (legacyRecipe && (legacyRecipe.device || 'v60') === device ? legacyRecipe : null);
     const kalitaCacheEligible = device !== 'kalita' || cachedCandidate?.candidate === true;
     const cached = kalitaCacheEligible
-      && recipeMatchesSource(bean, cachedCandidate)
+      && (recipeMatchesSource(bean, cachedCandidate)
+        || (keyedRecipe && !keyedRecipe.sourceContextHash && activeHandBrewChoice(bean, device)))
       && candidateMatchesConfiguration(cachedCandidate, device, candidateDose, activePreferences, bean)
       ? cachedCandidate : null;
 
@@ -457,6 +458,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     // bean's stored facts. Do that before the optional network research so an
     // uncached chat-to-brew action does not wait for an AI round trip.
     let research = requestResearch;
+    let generatedAt;
     let immediateKalita = null;
     if (device === 'kalita' && !research) {
       try {
@@ -549,7 +551,9 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         icedRecipe = icedResult.recipe;
         icedGenerationError = icedResult.recipe ? null : icedResult.error;
       }
-      if (device === 'v60' && !isV60Switch && usesShopDoseSchedule(generationOverrides.doseRecipe)) {
+      if (device === 'v60' && !isV60Switch && generationOverrides.technique === 'mameya-three-pour') {
+        recipe = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: candidateDose, grinder: grinderKey });
+      } else if (device === 'v60' && !isV60Switch && usesShopDoseSchedule(generationOverrides.doseRecipe)) {
         recipe = resizeShopV60(generationOverrides.doseRecipe, candidateDose, { grinder: grinderKey });
       }
       const doseRecipe = generationOverrides.doseRecipe;
@@ -588,6 +592,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         } : {}),
         ...(candidateMode === 'shadow' && shadowCandidate ? { shadowCandidate } : {}),
       };
+      generatedAt = recipeData.generatedAt;
       setHandBrewRecipe(recipeData);
       if (device === 'v60' || device === 'kalita') {
         setHandBrewIcedLoading(false);
@@ -601,20 +606,22 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         // the legacy path until the separately gated cutover is enabled.
         const persistedRecipe = { ...recipeData };
         delete persistedRecipe.shadowCandidate;
-        queueLatestRecipeWrite(bean.id, {
+        await queueLatestRecipeWrite(bean.id, {
           handBrewRecipe: persistedRecipe,
           [`handBrewRecipes.${device}`]: persistedRecipe,
           ...(icedRecipe ? { [`handBrewIcedRecipes.${device}`]: { ...icedRecipe, generatedAt: recipeData.generatedAt, sourceContextHash: recipeData.sourceContextHash, grinder: grinderKey } } : {}),
-        }).catch((writeError) => console.warn('[handBrew] recipe persistence failed:', writeError?.message || writeError));
+        }).catch(() => { throw new Error('Could not save this recipe. Try again to sync it.'); });
       }
     } catch (err) {
       if (!isActive(rid)) return;
       setHandBrewIcedLoading(false);
+      generatedAt = null;
       setHandBrewError(err.message || "Couldn't generate a recipe");
     }
     if (isActive(rid)) {
       setHandBrewLoading(false);
       setHandBrewPhase(null);
+      return generatedAt;
     }
   };
 
@@ -882,7 +889,11 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     onRetry: handBrewBean ? () => handleBrewHandBrew(handBrewBean, handBrewResearch, false, handBrewRecipe?.device, {
       chillingMethod: handBrewRecipe?.device === 'kalita' ? handBrewIcedRecipe?.chillingMethod : undefined,
     }) : undefined,
-    onRegenerate: handBrewBean ? () => handleBrewHandBrew(handBrewBean, handBrewResearch, true, handBrewRecipe?.device, {
+    onRegenerate: handBrewBean ? (technique) => handleBrewHandBrew(handBrewBean, handBrewResearch, true, handBrewRecipe?.device, {
+      doseOverride: userCoffeeGrams ?? handBrewRecipe?.coffeeGrams,
+      doseRecipe: handBrewRecipe,
+      technique,
+      v60Variant: handBrewRecipe?.variant || 'classic',
       chillingMethod: handBrewRecipe?.device === 'kalita' ? handBrewIcedRecipe?.chillingMethod : undefined,
     }) : undefined,
   };

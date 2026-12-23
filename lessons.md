@@ -2,6 +2,10 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2026-12-23 Keep Ruphus hand brew saves on reopen
+
+A saved Mameya proposal reverted to a generated recipe on the next open. Test the entire path from proposal through dose preview, apply, and cache lookup. Use the prepared proposal ID for the receipt. Keep the grinder, serving dose and source hash on the reviewed snapshot. Check both sides of a Capgo and Vercel version change against the same timer steps.
+
 Format: `- **[Topic]**: [What went wrong] → [What to do instead]`
 
 - **[Ruphus bean card retries, 2026-12-21]** An old recipe reference on a different bean broke every chat turn. Replay the failed message’s own launch context. Check both a recipe request and a greeting. Keep recipe verification on actual recipe launches.

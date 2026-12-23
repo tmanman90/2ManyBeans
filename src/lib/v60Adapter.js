@@ -285,6 +285,35 @@ function mameyaShape(source, dose, water, home = false) {
 
 const brewStep = ([timeSeconds, waterTotal, action, name, pour]) => ({ timeSeconds, time: timeLabel(timeSeconds), waterTotal, action, name, phase: 'brew', ...pour });
 
+// Fingerprint the retired stock card only. A customized draft must not
+// silently lose its pours when a newer client resizes it.
+export function matchesPreviousMameyaSchedule(recipe) {
+  if (recipe.rulesVersion !== 'v60-hot-rules-v13-shop-dose'
+    || recipe.technique !== 'mameya-three-pour' || !usesShopDoseSchedule(recipe)) return false;
+  const source = sourceById('mameya-three-pour-observed-v1');
+  const dose = recipe.coffeeGrams;
+  const water = recipe.waterGrams;
+  if (water !== round(dose * 15)) return false;
+  const [first, second, third] = [round(water / 3), round((water * 2) / 3), water];
+  const flowGramsPerSecond = source.pourTargets[0].grams / source.pourSeconds;
+  const interval = source.intervalSeconds;
+  const pourSeconds = Math.min(interval - 5, Math.max(source.pourSeconds, round(first / flowGramsPerSecond)));
+  const totalSeconds = roundToFive(interpolate(source.guideSeconds, 125, homeWeight(source, dose)) + 2 * Math.max(0, dose - 20));
+  const pullAt = totalSeconds - 5;
+  const expected = [
+    [0, first, `Pour ${first}g over about ${pourSeconds} seconds with the spout low, below the dripper rim, and a thin, slow stream (about ${round(flowGramsPerSecond)}g per second). Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across, staying well off the paper. Do not stir or swirl.`, 'First pour', { pourSeconds }],
+    [interval, second, `Pour to ${second}g total over about ${pourSeconds} seconds: small circles the whole way at the same pace, about one per second, spout low and stream thin.`, 'Second pour', { pourSeconds }],
+    [interval * 2, third, `Pour the last third to ${third}g total over about ${pourSeconds} seconds: small circles for the first half (one spiral out and back), then hold the spout still in the center for the rest. Then leave it alone.`, 'Third pour', { pourSeconds, drawdownAction: 'Lift while water still covers the grounds. Do not wait for the bed to dry.' }],
+    dose > source.doseGrams ? homeLift(water, totalSeconds, 'while water still covers the grounds.') : [pullAt, third, `Finish: lift the dripper off the server by ${timeLabel(pullAt + 5)}, even though coffee is still on the bed. This keeps the thin, bitter last drips out of the cup.`, 'Lift the dripper'],
+  ].map(brewStep);
+  return recipe.steps?.length === expected.length && recipe.guideTargetSeconds === totalSeconds
+    && expected.every((step, index) => {
+      const actual = recipe.steps[index];
+      return actual && [...Object.keys(step), 'pourSeconds', 'pullWindowSeconds', 'drawdownAction']
+        .every(key => actual[key] === step[key]);
+    });
+}
+
 // One-brew comparison only. Keep the selected bean's grind and temperature.
 export function mameyaHomeVariation(recipe) {
   if (!usesShopDoseSchedule(recipe) || recipe.technique !== 'mameya-three-pour'
@@ -619,7 +648,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     waterTemp: { celsius: temperature, fahrenheit: Math.round(temperature * 9 / 5 + 32) }, grindSize: technique.sourceRecipe && !grindAdapted
       ? { setting: null, microns: null, description: source.grind, grinderSpecific: false, sourceExact: true }
       : grindFor(config.grinder, technique, intent, grindOverride),
-    technique: technique.id, techniqueLabel: technique.label, techniqueInstruction: technique.id === 'direct-roaster-v60' ? `${source.geometry || 'Source cadence'}; ${source.agitation || 'source agitation'}.` : `${technique.label}: center start, low stream, keep water off the paper walls.`,
+    technique: technique.id, techniqueLabel: mameya ? 'Koffee Mameya Three-Pour' : technique.label, techniqueInstruction: technique.id === 'direct-roaster-v60' ? `${source.geometry || 'Source cadence'}; ${source.agitation || 'source agitation'}.` : `${technique.label}: center start, low stream, keep water off the paper walls.`,
     prepSteps, steps, postBrewSteps: [], totalBrewTimeSeconds: guide, totalBrewTime: timeLabel(guide), guideTargetSeconds: guide,
     guideRangeSeconds: tunedLift ? [guide - 5, guide + 5] : guideRange, timerReady: true, phaseContractVersion: V60_PHASE_CONTRACT_VERSION,
     candidate: true, doseTimingPolicy: 'generated-dose-v60-v3', engineVersion: V60_ENGINE_VERSION, rulesVersion: V60_RULES_VERSION,

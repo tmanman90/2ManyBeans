@@ -583,7 +583,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
   try {
     throwIfCancelled();
     const shop = shopForTurn(context);
-    const shopSlot = shop && ['M1', 'M1-correction', 'shop-default'].includes(context.methodBinding?.source)
+    const shopSlot = shop && ['M1', 'M1b', 'M1-correction', 'shop-default'].includes(context.methodBinding?.source)
       && TECHNIQUE_SLOT_KEYS.includes(context.methodBinding.slot) && (context.methodBinding.slot !== 'sd1_hot' || context.methodBinding.source === 'shop-default')
       && tools.names?.includes('read_technique_options') ? context.methodBinding.slot : null;
     if ((context?.equipmentAnswer?.slot || shopSlot) && context?.turnBinding?.status === 'locked') {
@@ -881,6 +881,24 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
         text = sizeQuestion.message;
         responseEnvelope = { intent: 'recipe_preview', state: 'clarification', coffeeRef: sizeQuestion.coffeeRef, slot: sizeQuestion.slot };
         break;
+      }
+      // Submit only a review proposal, via the same validated tool path.
+      // Never ask the model to pick a different card after an exact match.
+      const named = shop === 'mameya' && shopSlot === 'v60_hot'
+        && results.find(item => item.callId === 'named-shop-options')?.result;
+      const doses = [...userText.matchAll(/\b(\d+(?:\.\d+)?)\s*(?:g|grams?)\b/gi)];
+      if (named?.ok && named.actionable && named.options?.length === 1 && named.options[0].executable
+        && named.options[0].id === 'mameya-three-pour' && tools.names?.includes('propose_recipe_change')
+        && doses.length <= 1 && !/\b(?:water|ratio|grind|temperature|hotter|cooler|finer|coarser|instead of)\b|°|1:\d/i.test(userText)) {
+        const option = named.options[0];
+        const request = { name: 'propose_recipe_change', callId: 'named-shop-card', args: {
+          coffeeRef: named.coffeeRef, slot: named.slot, intent: 'recipe_preview', change: null, explanation: null,
+          servingDoseGrams: doses.length ? Number(doses[0][1]) : context.__ruphusMameyaCorrection?.dose ?? null,
+          experiment: { kind: 'v60_technique', techniqueId: option.id, familyId: option.familyId, sourceId: option.sourceId },
+        } };
+        response = { toolCalls: [request], outputItems: [{ type: 'function_call', call_id: request.callId, name: request.name, arguments: JSON.stringify(request.args) }] };
+        text = '';
+        continue;
       }
       const ambiguous = results.find((item) => item.name === 'resolve_coffee' && item.result?.ok === false && item.result?.reason === 'ambiguous');
       if (ambiguous) { text += ambiguityClarification(ambiguous.result.candidates); break; }

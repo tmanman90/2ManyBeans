@@ -90,6 +90,18 @@ function mameyaDefaultMethod(userText, bean, capabilities) {
   const slot = slow && canOpenSd1 ? slotForDevice('sd1') : slotForDevice('v60');
   return { status: 'locked', slot, displayName: displayMethod(slot), source: 'shop-default' };
 }
+// A correction can name just the dose or pour count. Only inherit the
+// latest server-side card, never a shop name from assistant prose.
+function mameyaCorrection(text, proposals) {
+  const last = proposals.at(-1);
+  const count = { 'mameya-three-pour': 3, 'mameya-card-five': 5, 'mameya-card-six': 6 }[last?.after?.technique];
+  if (!count || last.type !== 'recipe_proposal' || last.slotKey !== 'v60_hot'
+    || !last.coffeeId || last.after.variant === 'switch') return null;
+  const command = text.toLowerCase().trim().split(/(?:[!?…]+|\.(?!\d))\s*/).filter(Boolean).at(-1) || '';
+  if (!/^(?:please )?(?:send|give|show|make)(?: me)? (?:the |that |it |this )?(?:(?:\d+(?:\.\d+)?\s*(?:grams?|g)\s+)?(?:three|five|six|[356])[- ]pours?(?: recipe)?|(?:recipe (?:at |for )?)?\d+(?:\.\d+)?\s*(?:grams?|g)(?: recipe)?)(?: please)?$/.test(command)) return null;
+  return { coffeeId: last.coffeeId, count: requestedMameyaPourCount(command) || count, dose: last.after.coffeeGrams };
+}
+
 const EDITABLE_REVIEW_STATUSES = new Set(['proposed', 'ready', 'prepared']);
 function reviewIdentity(recipe, slot) {
   const mode = recipe?.mode || (slot?.endsWith('_iced') ? 'iced' : 'hot');
@@ -202,7 +214,11 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   if (contextRef?.coffeeRef && !launchCoffee) throw Object.assign(new Error('launch coffee is outside the owner-scoped context'), { code: 'cross_owner_or_context' });
   const normalizedInternalLaunch = { ...clone(contextRef), ...(launchCoffee && launchCoffee !== contextRef.coffeeRef ? { coffeeRef: launchCoffee } : {}) };
   const equipmentAnswer = equipmentClarificationAnswer(userText, conversation);
-  const turnBinding = bindRuphusTurn({ userText: equipmentAnswer ? 'this coffee' : userText, coffees, ledger: currentLedger, launchContext: normalizedInternalLaunch, refs: snapshot.refs, evidenceByteCap, priorTechniqueProposals });
+  const correction = mameyaCorrection(userText || '', priorTechniqueProposals);
+  let turnBinding = bindRuphusTurn({ userText: equipmentAnswer ? 'this coffee' : userText, coffees, ledger: currentLedger, launchContext: normalizedInternalLaunch, refs: snapshot.refs, evidenceByteCap, priorTechniqueProposals });
+  if (correction && turnBinding.status === 'none') {
+    turnBinding = bindRuphusTurn({ userText: 'this coffee', coffees, ledger: currentLedger, launchContext: normalizedInternalLaunch, refs: snapshot.refs, evidenceByteCap, priorTechniqueProposals });
+  }
   Object.assign(snapshot.refs, turnBinding.refs || {});
   const launchHintConsumed = sessionState?.launchHintConsumed === true || turnBinding.launchHintConsumed === true;
   const launchForTurn = launchHintConsumed && normalizedInternalLaunch.launchItem
@@ -245,6 +261,10 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   if (!methodBinding && turnBinding.status === 'locked' && !carriedReview) {
     methodBinding = mameyaDefaultMethod(userText, coffees.find(item => item.id === snapshot.refs?.[boundCoffeeRef]), commandCapabilities);
   }
+  const followUp = correction && boundCoffeeRef && snapshot.refs[boundCoffeeRef] === correction.coffeeId
+    && (!methodBinding || (methodBinding.slot === 'v60_hot' && !/switch/i.test(methodBinding.displayName)))
+    ? correction : null;
+  if (followUp) methodBinding = { status: 'locked', slot: 'v60_hot', displayName: displayMethod('v60_hot'), source: 'shop-default' };
   const currentReviewArtifact = currentReviewContext({ proposals: priorTechniqueProposals, coffeeId: boundCoffeeRef ? snapshot.refs?.[boundCoffeeRef] : null, methodBinding });
   const currentReview = publicCurrentReview(currentReviewArtifact);
   if (!methodBinding && /\b(?:not|never|no|didn't|did\s+not|wasn't|was\s+not|isn't|is\s+not|don't|do\s+not)\b[\s\S]*\b(?:aiden|v\s*60|kalita)\b/i.test(userText)) {
@@ -302,6 +322,7 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   installServerField(result, '__ruphusResolvedTargets', new Map());
   installServerField(result, '__ruphusTurnBinding', turnBinding.status === 'none' ? null : turnBinding);
   installServerField(result, '__ruphusMethodBinding', methodBinding);
+  if (followUp) installServerField(result, '__ruphusMameyaCorrection', followUp);
   installServerField(result, 'launchCoffeeId', launchCoffee);
   installServerField(result, 'trace', trace);
   installServerField(result, 'proposalState', { target: null, diagnosisReady: false, userAgreed: false, proposalIssued: false, ...(currentReview ? { currentReview } : {}) });

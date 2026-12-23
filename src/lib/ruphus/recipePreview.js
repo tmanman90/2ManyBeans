@@ -7,7 +7,7 @@
 
 import { generateKalitaRecipe } from '../kalitaAdapter.js';
 import { validTimerEnd } from '../brewTimerSteps.js';
-import { createV60RatioExperiment, generateV60RecipeForTechnique, resizeShopV60, usesShopDoseSchedule, V60_EXPLICIT_RATIO_RULE_ID } from '../v60Adapter.js';
+import { createV60RatioExperiment, generateV60RecipeForTechnique, matchesPreviousMameyaSchedule, resizeShopV60, usesShopDoseSchedule, V60_EXPLICIT_RATIO_RULE_ID } from '../v60Adapter.js';
 import { generateV60SwitchRecipe, resizeSwitchHybrid, switchResizeRatio } from '../v60SwitchAdapter.js';
 import { generateV60IcedRecipe } from '../v60IcedAdapter.js';
 import { generateKalitaIcedRecipe } from '../kalitaIcedAdapter.js';
@@ -174,7 +174,8 @@ function recognizedV60Source(recipe) {
     const sameWaterShape = actualWaterShape.length === generatedWaterShape.length
       && actualWaterShape.length > 0
       && actualWaterShape.every((value, index) => Math.abs(value - generatedWaterShape[index]) <= 0.015);
-    const customizedSchedule = JSON.stringify(actualShape) !== JSON.stringify(generatedShape) || !sameWaterShape;
+    const customizedSchedule = !sameWaterShape
+      || (JSON.stringify(actualShape) !== JSON.stringify(generatedShape) && !matchesPreviousMameyaSchedule(recipe));
     return { techniqueId, sourceId, customizedSchedule };
   } catch {
     return null;

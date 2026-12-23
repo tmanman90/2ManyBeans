@@ -67,7 +67,7 @@ test('M1 contextual starter routes with its explicit context before React state 
   const chat = read('src/tabs/ChatTab.jsx');
   assert.match(chat, /sendAgentTurn\(turnContext[,)]/);
   assert.match(chat, /const turnContext = agentContextOverride \|\| agentContextRef\.current \|\| agentContext \|\| \{ surface: 'direct' \}/);
-  assert.match(chat, /if \(agentEnabled && !legacyChatOverride\)/);
+  assert.match(chat, /attemptedAgent = agentEnabled && \(!legacyChatOverride \|\| !!agentContextOverride\)/);
   assert.match(chat, /const resumedContext = resumed\?\.contextRef \|\| null/);
   assert.match(chat, /agentContextOverride: launchContext/);
   assert.match(chat, /RuphusOpening/);
@@ -139,7 +139,7 @@ test('Agent chat sends recent conversation, follows selected-coffee artifacts, a
   assert.match(chat, /prepareChatMessagesForClaude\(\[apiMsg\]/);
   assert.match(chat, /typeof message\.content === 'string'/);
   assert.match(chat, /surface: 'direct'/);
-  assert.match(chat, /if \(agentEnabled && !legacyChatOverride\)/);
+  assert.match(chat, /if \(attemptedAgent\) \{\s+await sendAgentTurn\(turnContext/);
   assert.match(chat, /conversation\.filter\(message => message\?\.role && typeof message\.content === 'string'\)/);
   assert.match(chat, /agentContextOverride: retry\.agentContextOverride/);
 });

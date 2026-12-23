@@ -2,6 +2,21 @@ import { kalitaDoseBounds } from '../data/kalitaConfiguration.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration.js';
 import { SD1_CONFIGURATION } from '../data/sd1Configuration.js';
 
+// Older Ruphus proposals did not carry the client cache metadata. Only
+// accept that omission for the currently applied revision of this slot.
+export function activeHandBrewChoice(bean, device) {
+  const slot = device + '_hot';
+  const provenance = bean?.recipeProvenance?.[slot];
+  return ['apply', 'promote'].includes(provenance?.source)
+    && !!provenance.revisionId && provenance.revisionId === bean.activeRevisionIds?.[slot];
+}
+
+export function handBrewDose(bean, device, variant, override) {
+  const saved = bean.handBrewRecipes?.[device];
+  const matches = device !== 'v60' || (saved?.variant || 'classic') === variant;
+  return override ?? Number((matches && (saved?.userCoffeeGrams || saved?.coffeeGrams)) || bean.userCoffeeGrams);
+}
+
 export function canUseCachedHotRecipe({ forceRegenerate, cachedRecipe, cachedGrinder, activeGrinder }) {
   return !forceRegenerate && Boolean(cachedRecipe) && cachedGrinder === activeGrinder;
 }

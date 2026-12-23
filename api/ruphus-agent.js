@@ -112,7 +112,15 @@ export function sessionConversationForProvider(session, { now = Date.now(), incl
       return messages[cursor]?.role === 'assistant';
     }
     return message.role === 'user' || message.role === 'assistant';
-  }).map((message) => ({ role: message.role, content: message.text }));
+  }).map((message) => {
+    // A tap on Save has no user text. Do not replay the old invitation to
+    // save as though that proposal were still open.
+    const applied = message.role === 'assistant' && message.artifacts?.find(item =>
+      item.type === 'action_receipt' && item.mode === 'apply_proposal' && item.status === 'succeeded'
+      && item.revisionId && message.artifacts.some(card => card.type === 'recipe_proposal'
+        && card.status === 'applied' && card.id === item.proposalId && card.revisionId === item.revisionId));
+    return { role: message.role, content: applied ? 'The user saved the reviewed recipe. Read the active recipe for its current details.' : message.text };
+  });
 }
 export function trialReceiptsForSession(session, { now = Date.now() } = {}) {
   if (!session || sessionAge({ lastActivityAt: session.lastActivityAt, now }).state === 'stale') return [];
@@ -211,6 +219,19 @@ export function techniqueProposalsFromSession(session) {
     .flatMap((message) => Array.isArray(message?.artifacts) ? message.artifacts : [])
     .filter((artifact) => artifact?.type === 'recipe_proposal');
 }
+// Keep the transcript visible. Limit evidence, carried reviews and recipe
+// references to the sheet that started this conversation. This replay
+// boundary must never overwrite the user's New chat archive boundary.
+export function recipeReplaySession(session, contextRef, turnId) {
+  if (!session || contextRef?.surface !== 'recipe_kalita_v60' || !contextRef.sessionId) return session;
+  if (turnId === contextRef.sessionId || contextRef.sessionId !== session.contextRef?.sessionId) {
+    return { ...session, boundaryIndex: session.messages.length, ledger: null, launchHintConsumed: false };
+  }
+  const first = session.messages.findIndex((message, index) => index >= (session.boundaryIndex || 0)
+    && message.turnId === contextRef.sessionId);
+  return first < 0 ? session : { ...session, boundaryIndex: first };
+}
+
 export function sessionReplayInputs({ session, conversation, ledger, continuePrevious = false, now = Date.now() } = {}) {
   const stale = Boolean(session && sessionAge({ lastActivityAt: session.lastActivityAt, now }).state === 'stale');
   if (stale) return { stale: true, resumed: continuePrevious === true, conversation: continuePrevious === true ? staleReplayConversation(session, { now }) : [], ledger: null, referenceLedger: continuePrevious === true ? replayFocusLedger(session?.ledger) : null };
@@ -418,8 +439,10 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     }
     const storedSession = await readActiveSession(db, uid);
     expectedBoundaryIndex = storedSession?.boundaryIndex || 0;
-    activeSession = prepareSession(storedSession, { now: startedAt });
-    const replay = sessionReplayInputs({ session: activeSession, conversation, ledger, continuePrevious, now: startedAt });
+    const preparedSession = prepareSession(storedSession, { now: startedAt });
+    activeSession = continuePrevious ? preparedSession : recipeReplaySession(preparedSession, contextRef, turnId);
+    const freshRecipe = activeSession !== preparedSession && activeSession.ledger === null;
+    const replay = sessionReplayInputs({ session: activeSession, conversation: freshRecipe ? [] : conversation, ledger: freshRecipe ? null : ledger, continuePrevious, now: startedAt });
     const suppliedConversation = replay.conversation;
     const replayLedger = replay.ledger;
     effectiveContextRef = replay.resumed ? activeSession?.contextRef || activeSession?.launchContext || contextRef : contextRef;
@@ -457,7 +480,7 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     const suppliedMessages = (replay.resumed || priorMessages.length ? [] : suppliedConversation).filter((message) => message?.role === 'user' || message?.role === 'assistant').map((message) => ({ id: message.id || `replay-${priorMessages.length}`, role: message.role, text: String(message.content || message.text || ''), createdAt: Number(message.createdAt) || startedAt })).filter((message) => message.text);
     const nextMessages = persistedMessagesForTurn({ priorMessages, suppliedMessages, turnId, userText: context.userText, contextRef: effectiveContextRef, startedAt, turnResult });
     const ledgerBytes = Math.min(context.__ruphusEvidenceByteCap || MAX_LEDGER_BYTES, MAX_LEDGER_BYTES);
-    await writeActiveSession(db, uid, { protocolVersion: 1, messages: nextMessages, turns: [...(activeSession?.turns || []), { id: turnId, status: turnResult.ok ? 'completed' : 'interrupted' }], contextRef: effectiveContextRef, launchContext: context.launchContext, ledger: boundLedger(context.ledger, { maxBytes: ledgerBytes }), boundaryIndex: activeSession?.boundaryIndex || 0, lastActivityAt: Date.now(), launchHintConsumed: context.__ruphusLaunchHintConsumed === true, historyWidened: context.historyWidened === true, updatedAt: Date.now() }, { maxBytes: ledgerBytes, expectedBoundaryIndex });
+    await writeActiveSession(db, uid, { protocolVersion: 1, messages: nextMessages, turns: [...(activeSession?.turns || []), { id: turnId, status: turnResult.ok ? 'completed' : 'interrupted' }], contextRef: effectiveContextRef, launchContext: context.launchContext, ledger: boundLedger(context.ledger, { maxBytes: ledgerBytes }), boundaryIndex: expectedBoundaryIndex, lastActivityAt: Date.now(), launchHintConsumed: context.__ruphusLaunchHintConsumed === true, historyWidened: context.historyWidened === true, updatedAt: Date.now() }, { maxBytes: ledgerBytes, expectedBoundaryIndex });
     logApiUsage({ uid, provider: 'openai', model: turnResult.model || RUPHUS_OPENAI_MODEL, feature: 'ruphus-agent-v3', endpoint: '/api/ruphus-agent', usage: turnResult.usage });
     const model = turnResult.model || RUPHUS_OPENAI_MODEL;
     await persistRuphusTrace({ db, uid, event: { provider: 'openai', model, contextHash: context.evidenceHash, requestId: turnResult.requestId, proposalIds: turnResult.proposalIds, feature: 'ruphus-agent-v3', endpoint: '/api/ruphus-agent', toolNames: turnResult.toolNames, trace: { reads: context.trace.reads, toolEvents: context.trace.toolEvents, focusChanges: context.trace.focusChanges.map((item) => ({ from: item.from, to: item.to })), regenerations: context.trace.regenerations.map((item) => ({ triggers: item.triggers, secondFailure: item.secondFailure })) }, totalMs: Date.now() - startedAt, ttffMs: firstFrameAt ? firstFrameAt - startedAt : undefined, retryCount: turnResult.retryCount, ...normalizeTelemetryUsage('openai', model, turnResult.usage), failureCode: turnResult.ok ? undefined : turnResult.code, recovered: false }, retentionRaw: process.env.RUPHUS_AGENT_TRACE_RETENTION_DAYS }).catch(() => {});
@@ -466,7 +489,7 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     writeFrame(res, { type: 'usage', usage: turnResult.usage || null });
     res.end();
   } catch (error) {
-    if (db && context) await writeActiveSession(db, uid, { protocolVersion: 1, messages: [...(activeSession?.messages || []), { id: `${turnId}-user`, role: 'user', text: context.userText, createdAt: startedAt, turnId }], contextRef: effectiveContextRef, launchContext: context.launchContext, ledger: boundLedger(context.ledger), boundaryIndex: context.sessionState?.boundaryIndex || 0, lastActivityAt: Date.now(), launchHintConsumed: context.__ruphusLaunchHintConsumed === true, updatedAt: Date.now() }, { expectedBoundaryIndex }).catch(() => {});
+    if (db && context) await writeActiveSession(db, uid, { protocolVersion: 1, messages: [...(activeSession?.messages || []), { id: `${turnId}-user`, role: 'user', text: context.userText, createdAt: startedAt, turnId }], contextRef: effectiveContextRef, launchContext: context.launchContext, ledger: boundLedger(context.ledger), boundaryIndex: expectedBoundaryIndex, lastActivityAt: Date.now(), launchHintConsumed: context.__ruphusLaunchHintConsumed === true, updatedAt: Date.now() }, { expectedBoundaryIndex }).catch(() => {});
     await persistRuphusTrace({ db, uid, event: { provider: 'openai', model: RUPHUS_OPENAI_MODEL, contextHash: contextRef?.evidenceHash, feature: 'ruphus-agent-v3', endpoint: '/api/ruphus-agent', totalMs: Date.now() - startedAt, failureCode: error.code || 'agent_v3_failed' }, retentionRaw: process.env.RUPHUS_AGENT_TRACE_RETENTION_DAYS }).catch(() => {});
     if (!res.headersSent) return res.status(error.code === 'not_found' ? 404 : 400).json({ error: error.code || 'agent_v3_failed', message: error.message });
     writeFrame(res, { version: 1, protocol: 'ruphus-agent-v3', type: 'turn_failed', turnId, code: error.code || 'agent_v3_failed', message: error.message }); res.end();

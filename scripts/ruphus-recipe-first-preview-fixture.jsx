@@ -28,7 +28,8 @@ const icedFamily = new URLSearchParams(window.location.search).get('iced');
 const icedOption = icedFamily === 'v60' ? generateV60IcedRecipe({}, { dose: 20 }) : icedFamily === 'kalita' ? generateKalitaIcedRecipe({}, { size: '185', dose: 20 }) : null;
 const canonical = generateKalitaRecipe({}, { size: '155', dose: 13 });
 // ?technique=<id>&dose=<g> renders that V60 method (default Kasuya 4:6 at 20g).
-const techniqueParam = new URLSearchParams(window.location.search).get('technique') || 'kasuya-coarse-pulses';
+const techniqueId = new URLSearchParams(window.location.search).get('technique');
+const techniqueParam = !techniqueId || techniqueId === '1' ? 'kasuya-coarse-pulses' : techniqueId;
 const techniqueDose = Number(new URLSearchParams(window.location.search).get('dose')) || 20;
 const selected = techniqueMode ? generateV60TechniqueOption(techniqueParam, {}, { dose: techniqueDose }) : null;
 const sourceOption = sourceMode ? generateManualSourceTechniqueOption(sourceOriginalMode || sourceImmersionMode ? 'hario-switch-03-instruction-manual-36-2023' : 'hario-switch-03-matt-winton-hybrid-24-2022', {}, {
@@ -41,7 +42,7 @@ if (new URLSearchParams(window.location.search).has('grind-normalization')) {
 }
 const artifact = sourceMode
   ? { id: proposalId, type: 'recipe_proposal', status: 'proposed', slotKey: 'v60_hot', coffeeId: bean.id, coffeeName: bean.name, before: canonical, after: proposed, sourceRevisionId: String(sourceOption.recipe.sourceRevision), sourceHash: `${sourceOption.recipe.sourceId}-revision-${sourceOption.recipe.sourceRevision}`, techniqueExperiment: { name: sourceOption.recipe.techniqueLabel, kind: 'manual_source_technique', sourceId: sourceOption.recipe.sourceId } }
-  : runtimeTurn?.frames?.find(frame => frame.type === 'artifact_ready')?.artifact || { id: proposalId, type: 'recipe_proposal', status: 'proposed', slotKey: techniqueMode ? 'v60_hot' : 'kalita_hot', coffeeId: bean.id, coffeeName: bean.name, before: canonical, after: proposed, ...(techniqueMode ? { techniqueExperiment: { name: 'Tetsu Kasuya 4:6', kind: 'v60_technique' } } : {}) };
+  : runtimeTurn?.frames?.find(frame => frame.type === 'artifact_ready')?.artifact || { id: proposalId, type: 'recipe_proposal', status: 'proposed', slotKey: techniqueMode ? 'v60_hot' : 'kalita_hot', coffeeId: bean.id, coffeeName: bean.name, before: canonical, after: proposed, ...(techniqueMode ? { techniqueExperiment: { name: proposed.techniqueLabel, kind: 'v60_technique' } } : {}) };
 const forceStartError = new URLSearchParams(window.location.search).has('start-error');
 if (icedOption) Object.assign(artifact, { slotKey: `${icedFamily}_iced`, before: null, sourceState: 'absent' });
 if (aidenMode) {

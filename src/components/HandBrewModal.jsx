@@ -21,7 +21,7 @@ import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration';
 import { formatTimingMs, selectTimingMemory, timingContextFromRecipe } from '../lib/brewTimingMemory';
 import { buildTimerSteps, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
 import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
-import { buildRecipeLaunchContext, handBrewRevisionReady } from '../lib/ruphus/launch.js';
+import { buildRecipeLaunchContext, handBrewQuestion, handBrewRevisionReady } from '../lib/ruphus/launch.js';
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
 import { manualSourceDisplay, manualSourceGrindGuidance } from '../lib/manualSourceProjection.js';
 import { manualSourceRecipeView, sourceBrewerLabel } from '../lib/manualSourceRecipeView.js';
@@ -780,7 +780,7 @@ export const HandBrewModal = ({
   };
   const askAboutRecipe = (mode, displayedRecipe, ready) => onOpenRuphus && (
     <Btn variant="ghost" disabled={!ready}
-      onClick={() => onOpenRuphus(recipeLaunchContext(mode, displayedRecipe), mode === 'iced' ? 'How should I improve this iced recipe?' : 'How should I improve this recipe?')}
+      onClick={() => onOpenRuphus(recipeLaunchContext(mode, displayedRecipe), handBrewQuestion(displayedRecipe, device, mode))}
       style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>
       {ready ? 'Ask Ruphus about this recipe' : 'Waiting for this recipe to sync'}
     </Btn>
@@ -812,9 +812,14 @@ export const HandBrewModal = ({
     modalContentRef.current?.closest('[role="dialog"]')?.scrollTo?.({ top: 0 });
   };
 
-  const handleRegenerate = () => {
+  const [refreshed, setRefreshed] = useState(null);
+  const handleRegenerate = async (technique) => {
     setIcedMode(false);
-    onRegenerate?.();
+    setHomeTiming(false);
+    setRefreshed(null);
+    modalContentRef.current?.closest('[role="dialog"]')?.scrollTo?.({ top: 0 });
+    const generatedAt = await onRegenerate?.(technique);
+    if (generatedAt) setRefreshed(generatedAt);
   };
 
   const persistIfChanged = useCallback(() => {
@@ -967,6 +972,9 @@ export const HandBrewModal = ({
               </div>
             )}
           </div>
+          {refreshed && refreshed === recipe.generatedAt && (
+            <div role="status" style={{ ...type.caption, color: C.textLight, marginBottom: 8 }}>Recipe refreshed at {recipe.coffeeGrams} g.</div>
+          )}
           {!usingHome && mainRecipeReady && <RecipeProvenanceStrip coffeeId={bean?.id} provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: mainSlot } : recipeProvenance} />}
           {!usingHome && askAboutRecipe(mainMode, recipe, mainRecipeReady)}
 
@@ -1260,8 +1268,16 @@ export const HandBrewModal = ({
             </Btn>
           )}
 
+          {onRegenerate && mainMode === 'hot' && device === 'v60' && recipe.variant !== 'switch'
+            && !sourceProjection && !previewMode && !attemptId && recipe.technique !== 'mameya-three-pour' && (
+            <Btn variant="secondary" disabled={doseUpdating} onClick={() => handleRegenerate('mameya-three-pour')}
+              style={{ width: '100%', justifyContent: 'center', marginBottom: 10, minHeight: 44 }}>
+              Use Mameya Three-Pour
+            </Btn>
+          )}
+
           {onRegenerate && !sourceProjection && !previewMode && !attemptId && (
-            <Btn variant="ghost" onClick={handleRegenerate} style={{ width: '100%', justifyContent: 'center' }} aria-label="Regenerate hand brew recipe">
+            <Btn variant="ghost" onClick={() => handleRegenerate()} disabled={doseUpdating} style={{ width: '100%', justifyContent: 'center' }} aria-label="Regenerate hand brew recipe">
               <RefreshCw size={14} /> Regenerate Recipe
             </Btn>
           )}
@@ -1528,7 +1544,7 @@ export const HandBrewModal = ({
           )}
 
           {onRegenerate && (
-            <Btn variant="ghost" onClick={handleRegenerate} style={{ width: '100%', justifyContent: 'center' }} aria-label="Regenerate recipe (returns to hot)">
+            <Btn variant="ghost" onClick={() => handleRegenerate()} style={{ width: '100%', justifyContent: 'center' }} aria-label="Regenerate recipe (returns to hot)">
               <RefreshCw size={14} /> Regenerate Recipe
             </Btn>
           )}

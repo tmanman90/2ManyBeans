@@ -82,6 +82,93 @@ async function scenario({ size, userText = request, conversation, ledger, dose =
   return { run, context, frames, repository, bean, tools, store };
 }
 
+test('a 15 g v13 chat draft resizes to the staff card without rewriting a custom schedule', () => {
+  const recipe = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 15, grinder });
+  Object.assign(recipe, {
+    rulesVersion: 'v60-hot-rules-v13-shop-dose', guideTargetSeconds: 105,
+    guideRangeSeconds: [100, 110], totalBrewTimeSeconds: 105, totalBrewTime: '1:45',
+    steps: [
+      {
+        "timeSeconds": 0,
+        "time": "0:00",
+        "waterTotal": 75,
+        "action": "Pour 75g over about 13 seconds with the spout low, below the dripper rim, and a thin, slow stream (about 6g per second). Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across, staying well off the paper. Do not stir or swirl.",
+        "name": "First pour",
+        "phase": "brew",
+        "pourSeconds": 13
+      },
+      {
+        "timeSeconds": 35,
+        "time": "0:35",
+        "waterTotal": 150,
+        "action": "Pour to 150g total over about 13 seconds: small circles the whole way at the same pace, about one per second, spout low and stream thin.",
+        "name": "Second pour",
+        "phase": "brew",
+        "pourSeconds": 13
+      },
+      {
+        "timeSeconds": 70,
+        "time": "1:10",
+        "waterTotal": 225,
+        "action": "Pour the last third to 225g total over about 13 seconds: small circles for the first half (one spiral out and back), then hold the spout still in the center for the rest. Then leave it alone.",
+        "name": "Third pour",
+        "phase": "brew",
+        "pourSeconds": 13,
+        "drawdownAction": "Lift while water still covers the grounds. Do not wait for the bed to dry."
+      },
+      {
+        "timeSeconds": 105,
+        "time": "1:45",
+        "waterTotal": 225,
+        "action": "Aim to finish at 1:45. Lift between 1:40 and 1:50 while water still covers the grounds.",
+        "name": "Lift the dripper",
+        "phase": "brew",
+        "pullWindowSeconds": 0
+      }
+    ],
+  });
+  const resized = createRecipePreview({ recipe, dose: 20 });
+  assert.deepEqual(resized.steps.map(s => [s.timeSeconds, s.waterTotal]), [[0, 100], [35, 200], [70, 300], [100, 300]]);
+  recipe.steps[1].pourSeconds = 14;
+  assert.throws(() => createRecipePreview({ recipe, dose: 20 }), /customized pours/);
+});
+
+test('recipe launch and the saved card corrections stay on the same hot V60', async () => {
+  const contextRef = { surface: 'recipe_kalita_v60', coffeeRef: 'bean2' };
+  const previous = { contextRef, roastLevel: 'Light', conversation: [], ledger: { entries: [] } };
+  const first = await scenario({ ...previous, userText: 'Show me the mameya recipe v60 for this beans',
+    v60: generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 15, grinder }) });
+  const result = await first.run();
+  assert.equal(result.artifacts[0]?.after.technique, 'mameya-three-pour');
+  const prior = [{ ...result.artifacts[0], status: 'applied' }];
+  for (const [userText, technique] of [
+    ['I pressed save and nothing happened. Give me the 20 gram recipe', 'mameya-three-pour'],
+    ['This isn’t the right recipe you sent before... send the 3 pour!', 'mameya-card-five'],
+  ]) {
+    const after = generateV60RecipeForTechnique(technique, {}, { dose: technique === 'mameya-card-five' ? 20 : 15, grinder });
+    const next = await scenario({ ...previous, userText, prior: [{ ...prior[0], after }], ledger: first.context.ledger });
+    assert.equal(next.context.__ruphusMameyaCorrection?.count, 3);
+    const corrected = await next.run();
+    assert.equal(corrected.artifacts[0]?.after.technique, 'mameya-three-pour');
+    assert.equal(corrected.artifacts[0].after.coffeeGrams, 20);
+    assert.equal(corrected.artifacts[0].after.guideTargetSeconds, 100);
+  }
+  for (const userText of ['Do not send the 3 pour!', 'What about 20 grams?', 'Give me the 20 gram recipe for jar 1']) {
+    const next = await scenario({ ...previous, userText, prior });
+    assert.equal(next.context.__ruphusMameyaCorrection, undefined);
+  }
+});
+
+test('the receipt settles the review card with the prepared dose and ID', () => {
+  const artifact = { id: 'draft', type: 'recipe_proposal', coffeeId: 'bean2', slotKey: 'v60_hot', after: { coffeeGrams: 15 } };
+  const preparedProposal = { ...artifact, id: 'prepared', after: { coffeeGrams: 20 } };
+  const receipt = { id: 'receipt', proposalId: 'prepared', mode: 'apply_proposal', status: 'succeeded', revisionId: 'revision' };
+  const messages = retainActionReceipt([{ artifacts: [artifact] }], receipt, 'applied', null, { artifact, preparedProposal });
+  assert.equal(messages.length, 1);
+  assert.deepEqual(messages[0].artifacts[0], { ...preparedProposal, revisionId: 'revision', status: 'applied' });
+  assert.equal(messages[0].artifacts[1].id, 'receipt');
+});
+
 test('a fresh Mameya request uses the roast, keeping a specific dripper or older card when named', async () => {
   for (const [roastLevel, method, expected, legacy] of [
     ['Light', '', 'mameya-three-pour'],

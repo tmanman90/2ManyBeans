@@ -1973,7 +1973,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       if (args.intent != null && !['recipe_preview', 'information'].includes(args.intent)) return { ok: false, actionable: false, code: 'invalid_recipe_intent', message: 'I could not determine whether to explain this technique or prepare a recipe.' };
       if (context.currentReview?.editable === true
         && context.currentReview.slot !== slotKey
-        && !isTechniqueExplorationRequest(context.userText)) {
+        && !shop && !isTechniqueExplorationRequest(context.userText)) {
         return { ok: false, actionable: false, code: 'active_review_target_required', options: [], message: 'An unsaved recipe review is active; read that exact brewer before proposing an ordinary adjustment.' };
       }
       if (!TECHNIQUE_SLOT_KEYS.includes(slotKey)) return { ok: false, actionable: false, code: 'unsupported_technique_brewer', message: offersSd1(context) ? 'Technique exploration is available for a saved hot V60, Kalita, Switch or Suprima SD1 recipe.' : 'Technique exploration is available for a saved hot V60, Kalita, or Switch recipe.' };
@@ -2111,8 +2111,8 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       const key = techniqueKey(args.coffeeRef, slotKey);
       const prior = context.__ruphusTechniqueSelections?.get(key);
       let options = shopOptions(listV60TechniqueOptions(shop ? {} : { ...techniqueIdentity(recipe), excludeIds: prior?.selectedIds || [] })).map((option) => ({ ...option, adaptation: safeTechniqueAdaptation(option.adaptation) }));
-      if (shop === 'mameya' && args.intent === 'recipe_preview') {
-        const count = requestedMameyaPourCount(context.userText);
+      if (shop === 'mameya' && (args.intent === 'recipe_preview' || context.__ruphusMameyaCorrection || requestedMameyaPourCount(context.userText))) {
+        const count = context.__ruphusMameyaCorrection?.count || requestedMameyaPourCount(context.userText);
         const preferred = count
           ? { 3: 'mameya-three-pour', 5: 'mameya-card-five', 6: 'mameya-card-six' }[count]
           : mameyaTechniqueFor((await trustedExtraction(coffeeId, args.coffeeRef)).intent).id;
