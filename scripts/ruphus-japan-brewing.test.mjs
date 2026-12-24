@@ -6,6 +6,8 @@ import { proposalHandoff, runRuphusTurn } from '../api/_lib/ruphusOrchestrator.j
 import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
 import { createMemoryRuphusRepository } from '../api/_lib/ruphusRepository.js';
 import { buildDynamicEvidenceBlock } from '../api/_lib/ruphusPrompt.js';
+import { BREW_TROUBLESHOOTING_RULES, HANDBREW_POUROVER_KNOWLEDGE } from '../src/lib/coffeeKnowledge.js';
+import { SHOP_RECIPE_KNOWLEDGE } from '../src/lib/shopRecipeKnowledge.js';
 import { retainActionReceipt } from '../src/lib/ruphus/session.js';
 import { createOpenAIProvider, ruphusOutputLimit } from '../api/_lib/ruphusProviders/openai.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
@@ -28,6 +30,33 @@ const request = 'I am brewing jar 2 with kalita and wanna do the Mameya recipe';
 const uid = 'test';
 const turnId = 'new-turn';
 const grinder = 'fellow-ode-gen2';
+
+test('Ruphus treats extra water as an observation, including follow-ups without a shop name', () => {
+  const methodBinding = { status: 'locked', slot: 'v60_hot', displayName: 'V60 02' };
+  const shop = buildDynamicEvidenceBlock({ userText: 'Mameya V60 had water left at 1:40. Is that OK?', methodBinding });
+  const followUp = buildDynamicEvidenceBlock({ userText: 'It tasted great though', methodBinding });
+  for (const text of [shop, followUp]) {
+    assert.match(text, /recommend repeating it without a change or review card/);
+    assert.match(text, /ask how it tasted before suggesting/);
+    assert.match(text, /No precise water level/);
+    assert.match(text, /too intense, bitter or drying.*coarser.*same pour times/);
+    assert.match(text, /CAFEC Abaca for V60 02 as an optional comparison/);
+    assert.doesNotMatch(text, /If drainage is slow or/);
+  }
+  assert.match(shop, /Lift around 1:40 as a starting point/);
+  assert.match(shop, /SD1 drains slowly by design/);
+  assert.match(shop, /standard Kalita Wave lift when the stream slows to drips.*early-pull Wave recipe follow its lift cue/);
+  assert.match(shop, /Kasuya Hybrid.*24 seconds after the final pour.*drain fully/);
+  assert.match(SHOP_RECIPE_KNOWLEDGE, /CAFEC Abaca for V60 02/);
+  assert.match(BREW_TROUBLESHOOTING_RULES, /Water at an early lift is expected/);
+  assert.match(HANDBREW_POUROVER_KNOWLEDGE, /Keep the recipe if it tastes good/);
+  assert.doesNotMatch(BREW_TROUBLESHOOTING_RULES + HANDBREW_POUROVER_KNOWLEDGE, /water pooling|Racing under target = grind finer/);
+  for (const [slot, displayName] of [['kalita_hot', 'Kalita 155'], ['sd1_hot', 'SD1'], ['v60_hot', 'V60 Switch 03']]) {
+    const text = buildDynamicEvidenceBlock({ userText: 'Still had water left', methodBinding: { ...methodBinding, slot, displayName } });
+    assert.match(text, /time or yield alone never calls for a grind change/);
+    assert.doesNotMatch(text, /CAFEC Abaca|1:40/);
+  }
+});
 
 async function scenario({ size, userText = request, conversation, ledger, dose = null, prior = [], roastLevel = 'Dark', capabilities = addRuphusAgentCapabilities().commandCapabilities,
   contextRef = { surface: 'direct' }, evidenceByteCap = 16000, explanation = null,

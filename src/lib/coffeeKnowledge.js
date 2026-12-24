@@ -222,52 +222,13 @@ bloom, pour schedule, and total brew time directly. The app stores a recipe
 per bean with those parameters plus step-by-step pour times. When dialing in,
 any of these are adjustable. The app's Brew button regenerates the recipe
 with fresh research. V60 has two variants in the app: classic (percolation
-only) and Switch (a valve-equipped V60 that can also run immersion — see
-V60 SWITCH below). The classic drainage/drawdown guidance in this file
-applies to the classic V60 only, not the Switch.
+only) and Switch. With the Switch closed, water pools deliberately during
+the steep. Judge drawdown only after opening the valve to drain.
 The Suprima SD1 (Suprima Instruments, made by Suji) is a polycarbonate cone
 for conical 02 paper with one central outlet and a nearly flat interior with
 three narrow channels: a slow, semi-immersion brewer, slow by design, that
 runs about 4 minutes for 10g to 160g. Hot only. Its recipes are the shop
 recipes for the SD1 below; the V60 drawdown guidance does not apply to it.
-`;
-
-// --- V60 SWITCH KNOWLEDGE ---
-// The Switch is the same V60 cone geometry with a ball valve at the base.
-// Closed, it behaves like an immersion brewer (Clever-style); open, it drains
-// like a classic V60. This block exists because the classic V60 prose above
-// and HANDBREW_POUROVER_KNOWLEDGE below both describe a free-draining,
-// percolation-only cone — accurate for classic V60, wrong for the Switch,
-// whose signature move is a closed-valve steep. Keep tight; feeds prompts.
-export const V60_SWITCH_KNOWLEDGE = `
-V60 SWITCH (valve-equipped V60 — hybrid percolation + immersion, app default 03/360ml):
-- The valve is the primary strength dial, not the pour. Closed = immersion
-  (water pools and steeps like a Clever); open = percolation (drains like a
-  classic V60). ~90% of extraction happens during the closed-valve immersion
-  phase, so valve-close and valve-open are precisely-timed steps, not
-  pour annotations.
-- App default structure (two-pour hybrid, Kasuya/Chronicler-derived): pour 1
-  with the valve OPEN (percolation, ~40-50% of water), close the valve, pour
-  2 to full water (immersion steep), then open the valve to drain. This is
-  different from Hoffmann's Switch recipes, which are immersion-first
-  (closed bloom before any percolation) — do not conflate the two structures
-  when discussing technique.
-- Dual temperature is common and intentional: hotter water for the open
-  percolation phase, a cooler pour (often ~20C lower) for the closed
-  immersion phase, since a long hot steep over-extracts and turns
-  astringent. Light roasts may skip the drop and run both phases hot.
-- Grind runs coarser than a classic V60 on the same bean — roughly one grind
-  step coarser once closed-valve time passes about 60-90 seconds, coarser
-  again for dark roast or anaerobic process, because the immersion phase is
-  far more extraction-efficient than an open percolation pour at the same
-  grind.
-- Drawdown budget: after opening the valve at the end of the steep, budget
-  45s-1:15+ for the bed to fully drain before calling the brew done — this
-  is on top of the steep time, not instead of it.
-- Guardrails: closed bloom (holding the valve shut before any pour) beyond
-  ~60s risks bed clog and multi-minute drawdowns. Hot (>=90C) closed-valve
-  steeps beyond ~2:00 risk astringency — the cooler second pour is the fix,
-  not a shorter steep alone.
 `;
 
 // --- GRINDER KNOWLEDGE ---
@@ -314,22 +275,19 @@ Grinder settings are STARTING POINTS: burr calibration varies unit to unit
 // Used by the chat system prompt (buildChatContext in claude.js).
 export const BREW_TROUBLESHOOTING_RULES = `
 Brew troubleshooting (apply per brewer):
-- Sour / bright / sharp: grind finer; or on Aiden, raise bloom temperature or
-  add a pulse; on hand-brew, raise water temp or extend bloom.
+- For pour-over, keep a cup the user likes. If only flow, bed appearance or
+  time is known, ask how it tasted. Clarify sharpness before changing grind.
+- Unpleasantly sour: try one step finer. On Aiden raise bloom temperature
+  or add a pulse.
 - Bitter / harsh / astringent: grind coarser; or on Aiden, lower the final
   pulse temperatures 1-2C; on hand-brew, lower water temp or shorten
   contact.
-- Stalled / choked pour-over (water pooling, drawdown way past target —
-  classic V60 2:30-3:30, Kalita 3:00-3:45, Chemex 3:30-5:00): grind coarser
-  0.5-1 step. Dense light washed beans on a flat-bed (Kalita) are the
-  classic case — never fix a stall by pouring slower or grinding finer.
-  V60 Switch: this target does not apply during a closed-valve steep (the
-  valve is deliberately holding water) — see V60 SWITCH below for its own
-  drawdown budget, which starts only after the valve reopens.
-- Weak / watery / thin: higher dose (stronger ratio, e.g. 1:16 instead of
-  1:17).
-- Cup is fine: keep the current recipe.
-For pour-over advice, cite the direction in words (finer/coarser) AND the new
+- Follow the recipe's finish cue. Water at an early lift is expected.
+  For a slow drain with a drying finish try one step coarser. For a fast
+  drain with sourness try one step finer. Keep the pour times.
+- For a thin, sweet and clean cup, test a stronger ratio. For "flat" alone
+  ask what was missing first. Do not change a cup the user likes.
+When recommending a grind change, cite the direction (finer/coarser) and new
 number on the user's specifically identified grinder from the GRINDERS block.
 For espresso without actual flow, preparation, dose, yield, or measured time, ask
 a useful clarifying question before choosing a control. Once those observations
@@ -356,16 +314,14 @@ export function getOriginContext(origin) {
 export const HANDBREW_POUROVER_KNOWLEDGE = `
 POUR-OVER METHODOLOGY (Hoffmann-inspired, Atlas-derived, app-adapted):
 This section describes free-draining percolation brewers (classic V60,
-Kalita, Chemex). The V60 Switch, valve closed, is an immersion brewer
-instead — see V60 SWITCH above for its own bloom/pour/drawdown behavior.
+Kalita, Chemex). Follow the selected method's own pour and finish cues.
+Use the valve schedule for Switch.
 - Rinse paper filter under hot water (reduces paper taste, warms device). Use bleached white papers.
-- Bloom: Pour ~2x coffee weight in water. Pick up and swirl or stir to wet all grounds. Wait 30-45 seconds (Hoffmann's published V60 recipe blooms ~45s with staged pours; shorter suits darker roasts).
+- For a generic bloom use about twice the coffee weight in water. Wet all grounds and wait 30-45 seconds. Only stir or swirl when the method calls for it.
 - Slowly pour remainder of water directly onto coffee bed (NOT the walls). Weigh as you go.
-- When surface is 2-3cm below top, give gentle swirl (prevents grounds sticking to walls).
-- Diagnostic: flat, even bed = good extraction. Sloped/cratered bed = channeling (pour more evenly).
-- Troubleshooting: Sour/under-extracted = grind finer or raise temp. Bitter = grind coarser or lower temp. Astringent/drying = grind coarser (over-extraction symptom, never finer). Weak but balanced = raise the dose (tighter ratio, e.g. 1:17 to 1:16) — strength is a ratio problem, not a grind problem. Change ONE variable at a time.
-- Drawdown diagnostics: stalled bed / water pooling / drawdown far past the device target = grind coarser 0.5-1 step, NOT a slower pour. Racing under target = grind finer.
-- Flat-bed brewers (Kalita): the device restricts flow, so grind coarser than V60 and recover extraction with hotter water and a swirl. Dense light washed beans shed fines that clog the flat bed if ground fine.
+- A crater can prompt a check of pour technique. Bed shape alone cannot diagnose extraction.
+- Treat the recipe clock as a guide. Keep the recipe if it tastes good, even when water remains at lift. Try one step coarser for a slow, drying cup or one finer for a fast, sour cup.
+- On Kalita, respect the selected recipe's grind and agitation. Do not add a swirl or force the timing to match a cone.
 
 EXTRACTION SCIENCE:
 - Target: 18-22% extraction of ground coffee by weight.

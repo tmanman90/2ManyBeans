@@ -3,6 +3,7 @@ import { generateV60Recipe, generateV60RecipeForTechnique, isMameyaV60Family, ma
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
 import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
+import { currentPourOverTips } from '../src/lib/pourOverCoaching.js';
 
 // Koffee Mameya V60 (2026-11-27): 12g/180g, three equal pours 35 s apart
 // (0:00/0:35/1:10), as both recipe cards ("60ml x3 / 35sec") and both
@@ -49,6 +50,13 @@ assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 35, 70, 100])
 assert.equal(twenty.guideTargetSeconds, 100);
 assert.match(twenty.steps.at(-1).action, /around 1:40/);
 assert.match(twenty.tips, /coarser.*same pour times/);
+assert.match(twenty.tips, /keep the recipe even if water sits high/);
+const savedTips = 'If the water drains slowly or the cup tastes bitter or drying, grind slightly coarser. Keep the same pour times.';
+const saved = Object.freeze({ ...twenty, tips: savedTips });
+assert.equal(currentPourOverTips(saved), twenty.tips);
+assert.equal(currentPourOverTips({ ...saved, tips: 'My preferred grind' }), 'My preferred grind');
+assert.equal(currentPourOverTips({ ...saved, technique: 'other' }), savedTips);
+assert.equal(generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 15 }).tips, twenty.tips);
 const home = mameyaHomeVariation(twenty);
 assert.equal(validateV60Candidate(home).valid, true);
 assert.deepEqual(home.steps.map(s => s.timeSeconds), [0, 35, 70, 125]);
@@ -154,6 +162,7 @@ const option = getV60TechniqueOption('mameya-three-pour');
 assert.equal(option.name, 'Koffee Mameya Three-Pour');
 assert.equal(option.attribution.evidenceType, 'observed');
 assert.ok(option.differences.some((line) => /Mameya confirmed.*1:40/.test(line)));
+assert.ok(option.differences.some((line) => line.includes(twenty.tips)));
 assert.ok(option.differences.some((line) => /35 seconds apart \(0:00, 0:35, 1:10\)/.test(line)));
 
 console.log('v60 Mameya technique passed');

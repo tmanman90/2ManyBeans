@@ -1,5 +1,6 @@
 import { glitchLiftWindow, manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
 import { KASUYA_HYBRID } from './v60SwitchAdapter.js';
+import { currentPourOverSteps } from './pourOverCoaching.js';
 import { sourceById } from '../data/v60SourceRegistry.js';
 import { validateManualBrewState } from './ruphus/sourceTimerState.js';
 
@@ -234,7 +235,7 @@ export function normalizeRecipePhases(recipe) {
     return {
       ...recipe,
       prepSteps: Array.isArray(recipe.prepSteps) ? recipe.prepSteps : [],
-      steps: Array.isArray(recipe.steps) ? recipe.steps : [],
+      steps: Array.isArray(recipe.steps) ? currentPourOverSteps(recipe) : [],
       postBrewSteps: Array.isArray(recipe.postBrewSteps) ? recipe.postBrewSteps : [],
       phaseContractStatus: 'versioned',
     };

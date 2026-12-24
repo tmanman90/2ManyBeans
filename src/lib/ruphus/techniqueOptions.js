@@ -5,6 +5,7 @@ import {
   V60_TECHNIQUES,
   sourceById,
 } from '../../data/v60SourceRegistry.js';
+import { MAMEYA_TIP } from '../pourOverCoaching.js';
 import {
   generateV60RecipeForTechnique,
   v60GrindAdjustmentMicrons,
@@ -102,7 +103,7 @@ const DIFFERENCES = Object.freeze({
   'mameya-three-pour-observed-v1': [
     'Three equal pours 35 seconds apart (0:00, 0:35, 1:10). Mameya confirmed 100g in about 10 seconds each at 20g, lifting around 1:40.',
     'The 12g card uses 180g. The counter videos show a center finish and a 1:30 lift. No stir or swirl.',
-    'Start at 90°C. If it drains slowly or tastes bitter or drying, grind slightly coarser and keep the same pour times.',
+    `Start at 90°C. ${MAMEYA_TIP}`,
   ],
   'leaves-v60-card-v1': [
     'Leaves Coffee Roasters\' own V60 card, the one they packed with every bag: 13g to 200g at 92C; 30g in a spiral at 0:00, to 130g at 0:30 with a faster stream, then to 200g at 0:45 in the center.',

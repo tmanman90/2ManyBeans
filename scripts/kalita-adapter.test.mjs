@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKalitaRecipe, validateKalitaCandidate } from '../src/lib/kalitaAdapter.js';
+import { currentPourOverTips } from '../src/lib/pourOverCoaching.js';
 
 const washed = { confidence: 'high', finesRisk: 'high', energyTendency: 'higher', reasonCodes: ['WASHED_FLATBED_FINES_GUARD'] };
 const r155 = generateKalitaRecipe(washed, { size: '155', dose: 15, grinder: 'fellow-ode-gen2' });
@@ -9,6 +10,15 @@ const r155Extended = generateKalitaRecipe({ targetRatio: 16, targetTemperatureC:
 assert.deepEqual(r155, generateKalitaRecipe(washed, { size: '155', dose: 15, grinder: 'fellow-ode-gen2' }));
 assert.notEqual(r155.totalBrewTimeSeconds, r185.totalBrewTimeSeconds);
 assert.notEqual(r185.totalBrewTimeSeconds, r30.totalBrewTimeSeconds);
+for (const recipe of [r155, r185, r30]) {
+  assert.match(recipe.tips, /keep the recipe even if it drains early or late/);
+  assert.match(recipe.tips, /Lift when the steady stream slows to drips/);
+  assert.match(recipe.tips, /slowly and tastes dry.*coarser/);
+  assert.match(recipe.tips, /fast and tastes sour.*finer/);
+  const tips = recipe.tips.split('. ')[0] + '. If it stalls, go coarser before reducing agitation; if it races and tastes thin, make one bounded finer or hotter adjustment.';
+  assert.equal(currentPourOverTips({ ...recipe, tips }), recipe.tips);
+  assert.equal(currentPourOverTips({ ...recipe, tips: 'My notes. ' + tips }), 'My notes. ' + tips);
+}
 assert.equal(r155.technique, 'low-agitation-center');
 assert.match(r155.techniqueInstruction, /center/i);
 // Pour path (circle/spiral) and brewer swirl are separate levers. The bloom

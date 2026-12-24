@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { currentPourOverTips } from '../src/lib/pourOverCoaching.js';
 import { generateV60Recipe, generateV60RecipeForTechnique, roasterCardTechnique, validateV60Candidate } from '../src/lib/v60Adapter.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
@@ -48,6 +49,9 @@ assert.deepEqual(twenty.steps.map((step) => step.timeSeconds), [0, 35, 80, 150])
 assert.deepEqual(twenty.steps.map((step) => step.waterTotal), [53, 187, 320, 320]);
 assert.match(twenty.steps[3].action, /^Finish between 2:30 and 2:40: lift the dripper off/);
 assert.match(twenty.tips, /about 247-253g/);
+assert.match(twenty.tips, /keep the recipe even outside that range/);
+const oldYieldTip = twenty.tips.split('253g.')[0] + '253g; well under means grind a little coarser next time, more means a little finer.';
+assert.equal(currentPourOverTips({ ...twenty, tips: oldYieldTip }), twenty.tips);
 assert.match(generateV60RecipeForTechnique('glitch-card', {}, { dose: 12 }).steps[3].action, /^Finish between 2:15 and 2:25/);
 for (const dose of [12, 15, 18, 20, 24, 30]) {
   const recipe = generateV60RecipeForTechnique('glitch-card', {}, { dose });

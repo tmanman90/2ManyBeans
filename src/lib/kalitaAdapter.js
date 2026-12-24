@@ -1,5 +1,6 @@
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
 import { kalitaDoseBounds, kalitaGrindBaselineMicrons, normalizeKalitaDose, normalizeKalitaSize } from '../data/kalitaConfiguration.js';
+import { WAVE_TIP } from './pourOverCoaching.js';
 
 export const KALITA_ENGINE_VERSION = 'kalita-engine-v2';
 export const KALITA_RULES_VERSION = 'kalita-rules-v5-pour-geometry';
@@ -191,7 +192,7 @@ export function generateKalitaRecipe(intent = {}, configuration = {}) {
     techniqueInstruction, totalBrewTime: timeLabel(totalBrewTimeSeconds), totalBrewTimeSeconds, guideTargetSeconds: totalBrewTimeSeconds, timerReady: true,
     reasonCodes, confidence: intent.confidence || 'low', evidenceHash: intent.evidenceHash || null,
     reasoning: `For this bean, the Wave ${config.size} recipe uses a ${technique.key.replaceAll('-', ' ')} profile based on the coffee's extraction characteristics. Adjust one lever at a time from drawdown and taste.`,
-    tips: `Aim for ${timeLabel(totalBrewTimeSeconds - 25)} to ${timeLabel(totalBrewTimeSeconds + 20)}. If it stalls, go coarser before reducing agitation; if it races and tastes thin, make one bounded finer or hotter adjustment.`,
+    tips: `Aim for ${timeLabel(totalBrewTimeSeconds - 25)} to ${timeLabel(totalBrewTimeSeconds + 20)}. ${WAVE_TIP}`,
     title: `Kalita Wave ${config.size} recipe`,
   };
   const validation = validateKalitaCandidate(recipe);

@@ -25,6 +25,7 @@ import { buildRecipeLaunchContext, handBrewQuestion, handBrewRevisionReady } fro
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
 import { manualSourceDisplay, manualSourceGrindGuidance } from '../lib/manualSourceProjection.js';
 import { manualSourceRecipeView, sourceBrewerLabel } from '../lib/manualSourceRecipeView.js';
+import { currentPourOverTips } from '../lib/pourOverCoaching.js';
 import { slotForRecipe } from '../lib/brewSlots.js';
 
 const ICE_RULE       = C.frostBorder;
@@ -1199,7 +1200,7 @@ export const HandBrewModal = ({
               boxShadow: shadows.e1,
             }}>
               <SectionLabel style={{ color: C.green, marginBottom: 6 }}>{displayRecipe.device === 'v60' ? 'Drawdown tip' : 'Tasting tip'}</SectionLabel>
-              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{displayRecipe.tips}</div>
+              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{currentPourOverTips(displayRecipe)}</div>
             </div>
           )}
 

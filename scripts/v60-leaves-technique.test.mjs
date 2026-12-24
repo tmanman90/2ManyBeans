@@ -22,7 +22,11 @@ assert.match(exact.steps[0].action, /^Pour 30g over about 4 seconds \(about 7\.5
 assert.match(exact.steps[1].action, /^Pour to 130g total over about 7 seconds: a faster stream \(about 15g per second\) in the same spiral/);
 assert.match(exact.steps[2].action, /^Pour to 200g total over about 7 seconds \(about 10g per second\), holding the stream in the center/);
 assert.match(exact.steps[3].action, /lift the dripper off the server by 2:00, even if coffee is still on the bed/i);
-assert.match(exact.steps[3].action, /drained well before 1:30, grind finer next time/);
+assert.doesNotMatch(exact.steps[3].action, /grind finer|grind coarser/);
+const savedLift = { ...exact.steps[3], action: exact.steps[3].action + ' If it drained well before 1:30, grind finer next time; if a lot of water is still on the bed, grind coarser.' };
+const savedSteps = [...exact.steps.slice(0, 3), savedLift];
+assert.equal(buildTimerSteps({ ...exact, steps: savedSteps }).at(-1).step.action, exact.steps[3].action);
+assert.match(savedLift.action, /grind finer/);
 assert.ok(exact.steps.every((step) => !/\b(?:gently swirl|give .* swirl|stir once|kettle)\b/i.test(step.action)), 'no agitation and one kettle');
 assert.ok(!exact.prepSteps.some((step) => /second kettle/.test(step.action)), 'one kettle');
 assert.doesNotMatch(exact.tips, /occasional drips/i, 'early-pull tips must not say to wait for drawdown');

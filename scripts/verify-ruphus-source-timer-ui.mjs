@@ -45,12 +45,16 @@ try {
   await mameya.goto(`${baseUrl}/scripts/ruphus-source-timer-ui-fixture.html?ordinary&v60=mameya-three-pour`);
   await mameya.getByRole('button', { name: 'View recipe', exact: true }).click();
   await waitForRenderedRecipeModal(mameya);
+  const tasteTip = mameya.getByText(/If you like the cup, keep the recipe even if water sits high/);
+  await tasteTip.waitFor();
   for (let i = 0; i < 5; i++) await mameya.getByRole('button', { name: 'Increase coffee dose' }).click();
   await mameya.getByText(/confirmed the 20 g V60 02 timing/).waitFor();
   await mameya.getByRole('button', { name: 'Save recipe', exact: true }).click();
   const shop = mameya.getByRole('button', { name: 'Mameya · 1:40' });
   const home = mameya.getByRole('button', { name: 'Home · 2:05' });
   assert.equal(await shop.getAttribute('aria-pressed'), 'true');
+  await tasteTip.waitFor();
+  assert.equal(await mameya.getByText(/If the water drains slowly or/).count(), 0);
   await home.click();
   await mameya.getByText(/take about 17 seconds per pour/).waitFor();
   await shop.click();

@@ -551,7 +551,7 @@ FINAL CHECKLIST (verify before outputting):
 - Every step's time MUST be strictly later than the previous step's (put the filter rinse at 0:00 and start the bloom at 0:10 or later — never two steps at the same time).
 - If the bean is light roast and the family temperature band is broad, prefer the TOP of the band (light roasts extract best hot).
 - Total brew time must match the device's typical range.${config.drawdownTarget ? `
-- Target total drawdown: ${config.drawdownTarget}. The tips MUST include: if the brew stalls or runs past this window, grind coarser (0.5-1 step); if it races under, grind finer.` : ''}
+- Target total drawdown: ${config.drawdownTarget}. Treat time as a guide. If the cup tastes good, keep the recipe. Only suggest a grind change when taste supports it, such as one step coarser for a slow, drying cup or one step finer for a fast, sour cup.` : ''}
 
 RESPOND WITH ONLY THE JSON OBJECT.`;
 }

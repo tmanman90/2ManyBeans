@@ -1,5 +1,6 @@
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
 import { brewRoastBand } from './recipeEvidence.js';
+import { MAMEYA_TIP, YIELD_TIP } from './pourOverCoaching.js';
 import { buildTimerSteps, isInstantLift, validTimerEnd } from './brewTimerSteps.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
@@ -393,7 +394,7 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
       }],
       adapted
         ? homeLift(water, pullBy, 'as the outer ring of grounds appears and a shallow pool still covers the center.')
-        : [pullBy - 5, water, `Finish: lift the dripper off the server by ${timeLabel(pullBy)}, even if coffee is still on the bed. Leaves lifts the dripper before it drains, to keep the cup clear. If it drained well before ${timeLabel(pullBy - 30)}, grind finer next time; if a lot of water is still on the bed, grind coarser.`, 'Lift the dripper'],
+        : [pullBy - 5, water, `Finish: lift the dripper off the server by ${timeLabel(pullBy)}, even if coffee is still on the bed. Leaves lifts the dripper before it drains, to keep the cup clear.`, 'Lift the dripper'],
     ];
   }
   if (technique.id === 'glitch-v60-guide') {
@@ -494,12 +495,12 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
 }
 
 // Optional, never a step: a shop that cuts by server weight (Glitch) also
-// gives a yield, which tells the user whether to change the grind.
+// gives a reference yield. The cup determines whether to adjust.
 function yieldTip(source, waterGrams) {
   if (!Array.isArray(source.yieldGrams) || !Array.isArray(source.pourTargets)) return '';
   const sourceWater = source.pourTargets.at(-1).grams;
   const [low, high] = source.yieldGrams.map((grams) => round((waterGrams * grams) / sourceWater));
-  return ` Optional: if you are curious, weigh the coffee in your cup once. Glitch aims for about ${low}-${high}g; well under means grind a little coarser next time, more means a little finer.`;
+  return ` Optional: if you are curious, weigh the coffee in your cup once. Glitch aims for about ${low}-${high}g. ${YIELD_TIP}`;
 }
 
 function reasonForTechnique(technique, config, guide) {
@@ -666,11 +667,11 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
         ? `This ${config.dose} g adaptation of Leaves’ V60 card gives the bed ${steps[2].timeSeconds - steps[1].timeSeconds - steps[1].pourSeconds} seconds to settle after the second spiral. Start the center pour at ${steps[2].time}. Aim to lift at ${timeLabel(guide)}.`
         : reasonForTechnique(technique, config, guide),
     tips: mameya && tunedLift
-      ? 'If the water drains slowly or the cup tastes bitter or drying, grind slightly coarser. Keep the same pour times.'
+      ? MAMEYA_TIP
       : tunedLift
       ? `${steps[2].drawdownAction} Swirl the server gently before serving.`
       : cadenceGuide
-      ? `Lift the dripper on time even if it is still dripping. After brewing, give the server (not the dripper) a gentle swirl before you pour your cup: the first drips are much stronger than the last. If the cup tastes thin or sour, grind a little finer next time instead of letting it drain longer.${yieldTip(source, waterGrams)}`
+      ? `Lift the dripper on time even if it is still dripping. After brewing, give the server (not the dripper) a gentle swirl before you pour your cup: the first drips are much stronger than the last. If the cup tastes good, keep the recipe. If it tastes sour and drained fast, try one step finer next time.${yieldTip(source, waterGrams)}`
       : 'Finish when the steady stream slows to occasional drips. Save the actual drawdown; taste decides what to change next time.',
     title: 'V60 02 recipe for this bean',
   };
