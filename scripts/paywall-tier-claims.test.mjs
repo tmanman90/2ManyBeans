@@ -46,7 +46,7 @@ const NON_GATING_ULTRA_READS = [
   /hasProRef\.current \|\| hasUltraRef\.current/g, // "any subscription" (polled)
   /tier: hasUltra \? 'ultra' : 'pro'/g, // analytics label in R13Paywall
 ];
-const CLIENT_ULTRA_GATE = { file: 'src/hooks/useAidenBrew.js', form: /if \(!hasUltra\) \{/g, count: 2 }; // Push to Aiden, hot and iced
+const CLIENT_ULTRA_GATE = { file: 'src/hooks/useAidenBrew.js', form: /requirePlan\(\{ feature: 'aiden', promote: 'ultra' \}\)/g, count: 2 }; // Push to Aiden, hot and iced
 // Where an 'ultra' literal may appear: tier definitions, paywall card selection,
 // and "this error needs Ultra" -> open the paywall on Ultra.
 const CLIENT_ULTRA_LITERAL_FILES = [
@@ -55,12 +55,16 @@ const CLIENT_ULTRA_LITERAL_FILES = [
   'src/components/paywall/PaywallRoast.jsx',
   'src/components/paywall/steps/StepCompare.jsx',
   'src/components/paywall/steps/StepPlans.jsx',
-  'src/hooks/useAidenBrew.js',
   'src/lib/fetchWithRetry.js',
   'src/lib/paywallHelpers.js',
   'src/tabs/ChatTab.jsx',
 ];
-const ENTITLEMENT_SOURCES = new Set(['src/contexts/SubscriptionContext.jsx', 'src/lib/revenuecat.js']);
+const ENTITLEMENT_SOURCES = new Set([
+  'src/contexts/SubscriptionContext.jsx',
+  'src/hooks/usePaywall.jsx', // requirePlan, the check every gate goes through
+  'src/lib/planStatus.js',
+  'src/lib/revenuecat.js',
+]);
 
 test('the only Ultra gates are the Fellow Aiden push', () => {
   const serverFiles = sourceFiles('api').filter((path) => /\bultra\b|Ultra\(/i.test(code(path)));
@@ -82,7 +86,7 @@ test('the only Ultra gates are the Fellow Aiden push', () => {
     }
     for (const shape of NON_GATING_ULTRA_READS) rest = rest.replace(shape, '');
     for (const line of rest.split('\n')) {
-      if (/\bhasUltra\b|\bhasUltraRef\.current\b|\bisUltra/.test(line)) gates.push(`${path}: ${line.trim()}`);
+      if (/requirePlan\(.*ultra|\bhasUltra\b|\bhasUltraRef\.current\b|\bisUltra/.test(line)) gates.push(`${path}: ${line.trim()}`);
     }
     if (/['"`]ultra['"`]|startsWith\(\s*['"`]ultra/.test(rest) && !CLIENT_ULTRA_LITERAL_FILES.includes(path)) {
       gates.push(`${path}: reads an 'ultra' plan or tier`);

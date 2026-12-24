@@ -165,7 +165,7 @@ const selectStyle = {
 export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans, refetchBeans }) => {
   const { preferences, updatePreferences } = usePreferences();
   const { logOut } = useAuthContext();
-  const { hasPro, hasUltra, plan, status } = useSubscription();
+  const { hasPro, plan, status, planKnown } = useSubscription();
   const { openPaywall } = usePaywall();
 
   const [toast, setToast] = useState(null);
@@ -618,7 +618,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
   const planLabel = plan ? (PLAN_LABELS[plan] || plan) : null;
   const subscriptionStatusLabel = hasPro
     ? (status === 'trial' ? `${planLabel || 'Pro'} (Trial)` : (planLabel || 'Pro'))
-    : 'Free';
+    : (planKnown ? 'Free' : 'Checking…');
 
   return createPortal(
     <AnimatePresence>
@@ -1114,7 +1114,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
               </span>
             </div>
 
-            {!hasPro && (
+            {!hasPro && planKnown && (
               <>
                 <div style={separatorStyle} />
                 <button

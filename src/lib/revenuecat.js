@@ -148,11 +148,11 @@ export async function getOfferings() {
   return null;
 }
 
-/** Fetch current customer info (entitlements, active subscriptions). */
-export async function getCustomerInfo() {
-  if (!isRevenueCatAvailable()) return null;
+/** Fetch customer info from RevenueCat's server, skipping the SDK's saved copy. */
+export async function fetchFreshCustomerInfo() {
   await initRevenueCat();
   const { Purchases } = await loadSdk();
+  await Purchases.invalidateCustomerInfoCache();
   const { customerInfo } = await Purchases.getCustomerInfo();
   return customerInfo;
 }
