@@ -59,7 +59,7 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
   const tastable = [...active, ...sealed];
   const [sel, setSel] = useState(active[0]?.id || sealed[0]?.id || '');
   const { hasPro, freeUsage } = useSubscription();
-  const { openPaywall } = usePaywall();
+  const { requirePlan } = usePaywall();
   const agentV3Enabled = isRuphusAgentV3Enabled({ uid, isDemo });
   const { errorMsg, showError, hideError } = useErrorToast();
   // Background tasting score conversion for spider chart overlay
@@ -138,12 +138,10 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
   const cancelEdit = () => { setEditingId(null); setEditForm(null); };
 
   // Open the intelligent tasting wizard (same demo + free-tier gate as the old chat entry).
-  const startWizard = () => {
+  const startWizard = async () => {
     if (isDemo) { onDemoAction?.(); return; }
-    if (!hasPro && (freeUsage?.tasteTests ?? 0) >= FREE_LIMITS.tasteTests) {
-      openPaywall({ feature: 'taste_cap', promote: 'pro' });
-      return;
-    }
+    if (!hasPro && (freeUsage?.tasteTests ?? 0) >= FREE_LIMITS.tasteTests
+      && !(await requirePlan({ feature: 'taste_cap', promote: 'pro' }))) return;
     haptic.medium();
     setWizardLaunchContext(null);
     if (wizardDraft?.beanId) setSel(wizardDraft.beanId);
@@ -185,7 +183,7 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
   // Here we consume it — pre-select the bean, open the guided tasting WIZARD, and clear the
   // flag. The effect re-runs whenever beans updates, so if the pending bean isn't in the list
   // yet (e.g. a Firestore round-trip is pending), we keep the flag set and retry on the next
-  // beans update. The paywall path still clears the flag since that's a terminal outcome.
+  // beans update. A refused plan check still clears the flag since that's a terminal outcome.
   useEffect(() => {
     if (!pendingTastingBeanId) return;
     const bean = beans.find(b => b.id === pendingTastingBeanId);
@@ -194,9 +192,12 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
       return;
     }
     if (!hasPro && (freeUsage?.tasteTests ?? 0) >= FREE_LIMITS.tasteTests) {
-      openPaywall({ feature: 'taste_cap', promote: 'pro' });
-      onPendingTastingConsumed?.();
-      return;
+      // A confirmed plan re-runs this effect through hasPro and opens the wizard.
+      let current = true;
+      requirePlan({ feature: 'taste_cap', promote: 'pro' }).then((allowed) => {
+        if (current && !allowed) onPendingTastingConsumed?.();
+      });
+      return () => { current = false; };
     }
     if (wizardDraft?.beanId && wizardDraft.beanId !== pendingTastingBeanId) setWizardDraft(null);
     setWizardAttemptId(pendingTastingAttemptId || null);

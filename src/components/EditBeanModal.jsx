@@ -121,7 +121,7 @@ const PeakTimeline = ({ bean }) => {
 
 export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid, isNewBean = false }) => {
   const { hasPro, freeUsage } = useSubscription();
-  const { openPaywall } = usePaywall();
+  const { openPaywall, requirePlan } = usePaywall();
   const { preferences } = usePreferences();
   const [f, setF] = useState({});
   const [saving, setSaving] = useState(false);
@@ -222,10 +222,8 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
 
   const handleAiFill = async () => {
     if (aiFilling) return;
-    if (!hasPro && (freeUsage?.aiScans ?? 0) >= FREE_LIMITS.aiScans) {
-      openPaywall({ feature: 'scan_cap', promote: 'pro' });
-      return;
-    }
+    if (!hasPro && (freeUsage?.aiScans ?? 0) >= FREE_LIMITS.aiScans
+      && !(await requirePlan({ feature: 'scan_cap', promote: 'pro' }))) return;
     setAiFilling(true);
     try {
       const research = await researchBeanOnline(f, { metered: true });
@@ -324,12 +322,10 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   // Safety: uploads the original photo first so it's in Firestore before
   // generation starts. If the user saves/navigates away, the original is safe.
   // Metered: free users get FREE_LIMITS.productShots completed generations, then paywall.
-  const handleProductShot = () => {
+  const handleProductShot = async () => {
     if (!pendingPhoto || photoInFlight.current || !bean.id) return;
-    if (!hasPro && (freeUsage?.productShots ?? 0) >= FREE_LIMITS.productShots) {
-      openPaywall({ feature: 'product_shot', promote: 'pro' });
-      return;
-    }
+    if (!hasPro && (freeUsage?.productShots ?? 0) >= FREE_LIMITS.productShots
+      && !(await requirePlan({ feature: 'product_shot', promote: 'pro' }))) return;
     photoInFlight.current = true;
     setPhotoGenerating(true);
     setPhotoError(false);

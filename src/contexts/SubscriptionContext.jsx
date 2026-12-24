@@ -1,189 +1,134 @@
-// Client-side subscription state.
+// Client-side subscription state. Listens to the two places that know the
+// user's plan and hands both answers to src/lib/planStatus.js to combine:
+//   1. Firestore `users/{uid}.subscription`, on web and native.
+//   2. The RevenueCat SDK, native only. It knows about a purchase or renewal
+//      before the webhook has written it to Firestore.
 //
-// Two sources of truth, merged:
-//   1. Firestore `users/{uid}.subscription` — written by the RevenueCat
-//      webhook. Authoritative for status changes (active, cancelled,
-//      expired) and works on web + native. CAN UPGRADE OR DOWNGRADE.
-//   2. RevenueCat SDK customer info — native only, updated in real-time
-//      after purchase/restore/renewal. ADDITIVE ONLY (can unlock but never
-//      downgrade) so an empty SDK response on a TestFlight build that
-//      predates the plugin install can't wipe out a Firestore-confirmed
-//      paying user.
-//
-// State is reset to INITIAL on every uid change so a previous user's
-// entitlements never leak into a new user's session on a shared device.
+// Gate paid features with requirePlan() from usePaywall, never with a bare
+// `!hasPro`: hasPro is also false while the plan is still loading.
 
-import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { Capacitor } from '@capacitor/core';
 import { db } from '../firebase';
 import {
   deriveEntitlements,
-  getCustomerInfo,
+  fetchFreshCustomerInfo,
   isRevenueCatAvailable,
+  logInRevenueCat,
   onCustomerInfoUpdate,
 } from '../lib/revenuecat';
+import { lapsedEndDate, readSubscriptionRecord, resolvePlan } from '../lib/planStatus';
 
 // Exported so tests/harnesses can inject a fixed subscription value via the raw Provider.
 export const SubscriptionContext = createContext(null);
 
-const INITIAL_STATE = {
-  hasPro: false,
-  hasUltra: false,
-  plan: null,
-  status: null,
-  cancelAtPeriodEnd: false,
-  freeUsage: { aiScans: 0, tasteTests: 0, productShots: 0 },
-  loading: true,
+const NO_FREE_USAGE = { aiScans: 0, tasteTests: 0, productShots: 0 };
+const NOT_LOADED = {
+  record: null,
+  recordConfirmed: false,
   firestoreLoaded: false,
-  // rcHydrated flips true once the RC side has "tried" at least once:
-  // first getCustomerInfo() resolution (success OR failure), first
-  // onCustomerInfoUpdate callback, OR immediately on platforms where RC
-  // won't run (web, missing plugin). Consumers gating on subscription
-  // status (e.g. onboarding R13 skip-already-subscribed check) should
-  // wait for BOTH firestoreLoaded AND rcHydrated before reading hasPro.
-  rcHydrated: false,
+  freeUsage: NO_FREE_USAGE,
+  rc: null,
+};
+// Demo mode has no account, so there is nothing to wait for.
+const SIGNED_OUT = {
+  ...NOT_LOADED,
+  record: readSubscriptionRecord(null),
+  recordConfirmed: true,
+  rc: { unavailable: true },
 };
 
 export function SubscriptionProvider({ uid, children }) {
-  const [state, setState] = useState(INITIAL_STATE);
+  const [sources, setSources] = useState(uid ? NOT_LOADED : SIGNED_OUT);
+  const [attempt, setAttempt] = useState(0);
 
-  // Source 1: Firestore listener (authoritative — can upgrade and downgrade).
+  // Reset on every uid change so a previous user's plan never leaks into the
+  // next user's session on a shared device. Must stay above the listeners.
   useEffect(() => {
-    // Reset on every uid change so a previous user's state can't leak into
-    // the new user's session. Without this, a paying user signing out and
-    // a free user signing in on the same device would inherit hasPro=true.
-    setState(INITIAL_STATE);
+    setSources(uid ? NOT_LOADED : SIGNED_OUT);
+    setAttempt(0);
+  }, [uid]);
 
+  // Source 1: Firestore. Metadata changes are included because the first
+  // answer can come from this device (empty when offline); the server's
+  // confirmation of it is a metadata-only change.
+  useEffect(() => {
     if (!uid) return;
-
-    const unsub = onSnapshot(
+    return onSnapshot(
       doc(db, 'users', uid),
+      { includeMetadataChanges: true },
       (snap) => {
-        const sub = snap.data()?.subscription ?? {};
-        const hasSubscriptionRecord = !!(
-          sub.status ||
-          sub.plan ||
-          sub.expiresAt ||
-          sub.originalPurchaseDate ||
-          sub.lastEventType
-        );
-        // Defensive expiresAt check: if a webhook (RC cancel/expire) or a
-        // redemption grant never fires a follow-up "no longer active"
-        // event, the stale status=active would otherwise grant Pro forever
-        // on the client. Mirrors api/lib/checkEntitlement.js:79-86.
-        const notExpired =
-          !sub.expiresAt ||
-          (() => {
-            const t = new Date(sub.expiresAt);
-            return isNaN(t.getTime()) || t > new Date();
-          })();
-        const active =
-          notExpired && (sub.status === 'active' || sub.status === 'trial');
-        const plan = sub.plan ?? null;
-        const isUltraPlan = typeof plan === 'string' && plan.startsWith('ultra');
-        const isProPlan = typeof plan === 'string' && (plan.startsWith('pro') || isUltraPlan);
-
-        // Direct assignment from Firestore — this is the canonical source
-        // of truth. A cancellation or expiration event flipping `active` to
-        // false MUST be reflected here, otherwise the UI keeps showing Pro
-        // for the lifetime of the mount. However, a user with only local
-        // RevenueCat customerInfo and no webhook record yet has no explicit
-        // Firestore subscription state to apply, so preserve the SDK unlock
-        // instead of downgrading back to Free.
-        setState((prev) => ({
+        const sub = snap.data()?.subscription;
+        setSources((prev) => ({
           ...prev,
-          hasPro: hasSubscriptionRecord ? active && isProPlan : prev.hasPro,
-          hasUltra: hasSubscriptionRecord ? active && isUltraPlan : prev.hasUltra,
-          plan: hasSubscriptionRecord ? plan : prev.plan,
-          status: hasSubscriptionRecord ? sub.status ?? null : prev.status,
-          cancelAtPeriodEnd: !!sub.cancelAtPeriodEnd,
-          freeUsage: {
-            aiScans: sub.freeUsage?.aiScans ?? 0,
-            tasteTests: sub.freeUsage?.tasteTests ?? 0,
-            productShots: sub.freeUsage?.productShots ?? 0,
-          },
-          loading: false,
+          record: readSubscriptionRecord(sub),
+          recordConfirmed: prev.recordConfirmed || !snap.metadata.fromCache,
           firestoreLoaded: true,
+          freeUsage: { ...NO_FREE_USAGE, ...sub?.freeUsage },
         }));
       },
       (err) => {
         console.error('[SubscriptionContext] Firestore listener error', err);
-        // Flip firestoreLoaded even on error so downstream gates (R13
-        // paywall hydration check) don't trap the user in a forever
-        // spinner. Default subscription state is already "no sub",
-        // which is the safe fallback.
-        setState((prev) => ({ ...prev, loading: false, firestoreLoaded: true }));
+        // firestoreLoaded flips even on error so onboarding's R13 cannot sit
+        // on a spinner forever. The plan itself stays unknown.
+        setSources((prev) => ({ ...prev, firestoreLoaded: true }));
       }
     );
+  }, [uid, attempt]);
 
-    return unsub;
-  }, [uid]);
-
-  // Source 2: RevenueCat SDK on native — additive ONLY.
-  //
-  // The SDK can UNLOCK entitlements (right after a purchase, before the
-  // webhook has written to Firestore) but it must NEVER downgrade them.
-  // Firestore is authoritative for cancellation/expiry. This is the
-  // critical asymmetry that makes the merge correct: SDK refreshes can
-  // unlock instantly, while cancellations always come from Firestore.
+  // Source 2: RevenueCat. Logging in ties purchases to the Firebase user and
+  // answers with that user's plan. Past an end date, and on a retry, the SDK's
+  // saved answer may predate the renewal, so ask its server again.
+  const lapse = lapsedEndDate(sources.record);
   useEffect(() => {
-    // On platforms where RC will never run (web, missing plugin, non-native),
-    // mark hydrated immediately so consumers gating on rcHydrated don't hang.
-    if (!uid || !isRevenueCatAvailable() || !Capacitor.isNativePlatform()) {
-      if (uid) setState((prev) => ({ ...prev, rcHydrated: true }));
+    if (!uid) return;
+    if (!isRevenueCatAvailable()) {
+      setSources((prev) => ({ ...prev, rc: { unavailable: true } }));
       return;
     }
 
     let cancelled = false;
+    const accept = (info, checkedLapse) => {
+      if (cancelled) return;
+      setSources((prev) => ({
+        ...prev,
+        rc: {
+          ...deriveEntitlements(info),
+          requestedAt: Date.parse(info?.requestDate) || 0,
+          checkedLapse: checkedLapse ?? prev.rc?.checkedLapse ?? null,
+        },
+      }));
+    };
 
-    getCustomerInfo()
-      .then((info) => {
-        if (cancelled) return;
-        if (!info) {
-          // Still count this as hydrated — we asked and got nothing.
-          setState((prev) => ({ ...prev, rcHydrated: true }));
-          return;
-        }
-        const { hasPro, hasUltra, plan } = deriveEntitlements(info);
-        setState((prev) => ({
-          ...prev,
-          hasPro: prev.hasPro || hasPro,
-          hasUltra: prev.hasUltra || hasUltra,
-          plan: prev.plan || plan,
-          status: prev.status || (hasPro ? 'active' : null),
-          loading: false,
-          rcHydrated: true,
-        }));
+    const unsubscribe = onCustomerInfoUpdate((info) => accept(info));
+    logInRevenueCat(uid)
+      .then(async (info) => {
+        accept(info);
+        if (lapse || attempt > 0) accept(await fetchFreshCustomerInfo(), lapse);
       })
       .catch((err) => {
-        // Plugin missing (old TF build) or SDK init failed. Don't touch
-        // entitlement state -- Firestore remains the source of truth --
-        // but DO mark rcHydrated so gates don't hang waiting for a
-        // response that will never come.
-        console.error('[SubscriptionContext] getCustomerInfo failed', err);
-        if (!cancelled) setState((prev) => ({ ...prev, rcHydrated: true }));
+        console.error('[SubscriptionContext] RevenueCat check failed', err);
+        if (cancelled) return;
+        // Keep an earlier "paid" answer; a failed refresh says nothing new.
+        setSources((prev) => (prev.rc?.hasPro ? prev : { ...prev, rc: { failed: true } }));
       });
-
-    const unsub = onCustomerInfoUpdate((info) => {
-      const { hasPro, hasUltra, plan } = deriveEntitlements(info);
-      setState((prev) => ({
-        ...prev,
-        hasPro: prev.hasPro || hasPro,
-        hasUltra: prev.hasUltra || hasUltra,
-        plan: prev.plan || plan,
-        status: prev.status || (hasPro ? 'active' : null),
-        rcHydrated: true,
-      }));
-    });
 
     return () => {
       cancelled = true;
-      unsub();
+      unsubscribe();
     };
-  }, [uid]);
+  }, [uid, attempt, lapse]);
 
-  const value = useMemo(() => state, [state]);
+  const recheckPlan = useCallback(() => setAttempt((n) => n + 1), []);
+
+  const value = useMemo(() => ({
+    ...resolvePlan(sources),
+    freeUsage: sources.freeUsage,
+    firestoreLoaded: sources.firestoreLoaded,
+    // True once RevenueCat has answered, failed, or turned out not to exist here.
+    rcHydrated: sources.rc !== null,
+    recheckPlan,
+  }), [sources, recheckPlan]);
 
   return (
     <SubscriptionContext.Provider value={value}>

@@ -76,8 +76,7 @@ test('Brew on the SD1 opens the Mameya source recipe; it never reaches the model
     }
     createRoot(document.getElementById('root')).render(<App />);`;
   const mocks = new Map([
-    ['SubscriptionContext.jsx', 'export const useSubscription = () => ({ hasPro: true, hasUltra: true });'],
-    ['usePaywall.jsx', 'export const usePaywall = () => ({ openPaywall: () => {} });'],
+    ['usePaywall.jsx', 'export const usePaywall = () => ({ requirePlan: async () => true });'],
     ['recipeCommands.js', 'export const executeRecipeCommand = async () => ({});'],
     ['useUserProfile.jsx', 'export const usePreferences = () => ({ preferences: { brewMethod: "sd1", grinder: "fellow-ode-gen2" }, updatePreferences: async () => {} });'],
     ['beanResearch.js', `export const researchBean = ${called('research')}; export const buildBeanDescription = () => '';`],

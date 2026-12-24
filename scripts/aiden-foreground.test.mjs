@@ -22,8 +22,7 @@ test('a retained Aiden sheet closes when the app returns to the foreground', asy
     ['aiden.js', 'export const generateAidenRecipe = async () => ({}); export const pushToAiden = async () => ({}); export const prepareAidenAttempt = async () => ({});'],
     ['beanResearch.js', 'export const researchBean = async () => null;'],
     ['sourceInsights.js', 'export const buildSourceContextHash = () => "hash"; export const hasSourceInsights = () => false;'],
-    ['SubscriptionContext.jsx', 'export const useSubscription = () => ({ hasPro: true, hasUltra: true });'],
-    ['usePaywall.jsx', 'export const usePaywall = () => ({ openPaywall: () => {} });'],
+    ['usePaywall.jsx', 'export const usePaywall = () => ({ requirePlan: async () => true });'],
     ['recipeCommands.js', 'export const executeRecipeCommand = async () => ({});'],
     ['aidenProfilePreview.js', 'export const aidenLinkMatchesProfile = () => true;'],
   ]);

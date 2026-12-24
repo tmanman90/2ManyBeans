@@ -26,7 +26,6 @@ import { V60_SWITCH_SOURCE_REGISTRY_VERSION } from '../data/v60SwitchSourceRegis
 import { executeRecipeCommand } from '../lib/recipeCommands';
 import { generateV60HotWithFallback, generateV60IcedWithFallback, v60DoseForRequest, v60SwitchDoseForRequest } from '../lib/v60Generation';
 import { usePreferences } from './useUserProfile';
-import { useSubscription } from '../contexts/SubscriptionContext';
 import { usePaywall } from './usePaywall.jsx';
 import { createKeyedLatestWriteQueue } from '../lib/latestWriteQueue';
 import { activeHandBrewChoice, handBrewDose, canUseCachedHotRecipe, kalitaDefaultDose, sd1DoseForRequest, v60SwitchDefaultDose, resolveIcedRetryConfiguration } from '../lib/handBrewCachePolicy';
@@ -54,8 +53,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
   }, []);
 
   const { preferences, updatePreferences } = usePreferences();
-  const { hasPro } = useSubscription();
-  const { openPaywall } = usePaywall();
+  const { requirePlan } = usePaywall();
   const [handBrewModal, setHandBrewModal] = useState(false);
   const [handBrewRecipe, setHandBrewRecipe] = useState(null);
   const [handBrewIcedRecipe, setHandBrewIcedRecipe] = useState(null);
@@ -220,21 +218,28 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     setHandBrewIcedLoading(false);
   };
 
+  // Making a new recipe is Pro. Also false when the user opened another
+  // recipe while the plan was still being checked.
+  const canMakeRecipe = async () => {
+    activeRequestRef.current = null;
+    const allowed = await requirePlan({ feature: 'recipe', promote: 'pro' });
+    if (activeRequestRef.current) return false;
+    if (!allowed) {
+      setHandBrewLoading(false);
+      setHandBrewPhase(null);
+    }
+    return allowed;
+  };
+
   // The SD1 runs only from its source records: never the V60 engine, the
   // legacy model path or the flat handBrewRecipe field. Hot only.
-  const openSd1Recipe = (bean, { forceRegenerate, grinderKey, requestedDose }) => {
+  const openSd1Recipe = async (bean, { forceRegenerate, grinderKey, requestedDose }) => {
     const saved = bean.handBrewRecipes?.sd1;
     if (!forceRegenerate && saved?.sourceProjection) {
       showSavedSourceRecipe(bean, saved, { icedUnsupported: true });
       return;
     }
-    if (!hasPro) {
-      activeRequestRef.current = null;
-      setHandBrewLoading(false);
-      setHandBrewPhase(null);
-      openPaywall({ feature: 'recipe', promote: 'pro' });
-      return;
-    }
+    if (!(await canMakeRecipe())) return;
     let recipe;
     try {
       const dose = sd1DoseForRequest(requestedDose);
@@ -291,7 +296,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     };
     const grinderKey = activePreferences?.grinder || 'fellow-ode-gen2';
     if (device === 'sd1') {
-      openSd1Recipe(bean, {
+      await openSd1Recipe(bean, {
         forceRegenerate,
         grinderKey,
         // Never another brewer's dose: the saved SD1 dose, else the SD1 default.
@@ -431,13 +436,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       return;
     }
 
-    if (!hasPro) {
-      activeRequestRef.current = null;
-      setHandBrewLoading(false);
-      setHandBrewPhase(null);
-      openPaywall({ feature: 'recipe', promote: 'pro' });
-      return;
-    }
+    if (!(await canMakeRecipe())) return;
 
     const rid = Symbol('handbrew');
     activeRequestRef.current = rid;

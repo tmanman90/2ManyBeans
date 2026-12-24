@@ -27,7 +27,6 @@ import { HAND_BREW_SLOT_KEYS } from '../lib/brewSlots';
 import { buildNewBeanData } from '../lib/beanBuilder';
 import { getPeakStatus, daysOpen } from '../lib/peakStatus';
 import { usePreferences } from '../hooks/useUserProfile';
-import { useSubscription } from '../contexts/SubscriptionContext';
 import { usePaywall } from '../hooks/usePaywall.jsx';
 import { RuphusThinking } from '../components/tasting/RuphusThinking';
 import { ChatMessage } from '../components/chat/ChatMessage';
@@ -310,12 +309,14 @@ const ChatInputBar = memo(function ChatInputBar({
 }) {
   const [input, setInput] = useState('');
 
-  const send = () => {
+  const send = async () => {
     const trimmed = input.trim();
     if (!trimmed && photos.length === 0) return;
     haptic.light();
-    onSend(trimmed);
+    const sent = onSend(trimmed);
     setInput('');
+    // Not sent (no plan, or it could not be checked): give the text back.
+    if ((await sent) === false) setInput((typed) => typed || trimmed);
     // Let the input keep focus so the keyboard stays up for multi-turn chat,
     // but blur on Enter so iOS dismisses after explicit send.
   };
@@ -490,8 +491,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
   const reduceMotion = useReducedMotion();
   const { preferences } = usePreferences();
   const brewMethod = getBrewMethod(preferences.brewMethod);
-  const { hasPro, freeUsage } = useSubscription();
-  const { openPaywall } = usePaywall();
+  const { openPaywall, requirePlan } = usePaywall();
   const firstName = profile?.displayName?.trim().split(/\s+/)[0] || '';
   const [messages, setMessages] = useState([introMessage()]);
   const isIntroState = messages.length === 1 && messages[0].role === 'assistant';
@@ -1505,23 +1505,27 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
 
   useEffect(() => {
     if (!ruphusLaunch || !agentEnabled) return;
-    if (!hasPro) {
-      openPaywall({ feature: 'chat', promote: 'pro' });
+    let current = true;
+    requirePlan({ feature: 'chat', promote: 'pro' }).then((allowed) => {
+      if (!current) return;
+      if (!allowed) {
+        onRuphusLaunchConsumed?.();
+        return;
+      }
+      const launchContext = { ...ruphusLaunch.contextRef, sessionId: ruphusLaunch.contextRef.sessionId || crypto.randomUUID() };
+      if (launchContext.surface === 'recipe_kalita_v60') {
+        apiMessages.current = [];
+        liveBrewTurn.current = null;
+      }
+      setAgentContext(launchContext);
+      agentContextRef.current = launchContext;
+      agentSessionIdRef.current = launchContext.sessionId;
+      setLegacyChatOverride(false);
+      setAgentRecovery(null);
       onRuphusLaunchConsumed?.();
-      return;
-    }
-    const launchContext = { ...ruphusLaunch.contextRef, sessionId: ruphusLaunch.contextRef.sessionId || crypto.randomUUID() };
-    if (launchContext.surface === 'recipe_kalita_v60') {
-      apiMessages.current = [];
-      liveBrewTurn.current = null;
-    }
-    setAgentContext(launchContext);
-    agentContextRef.current = launchContext;
-    agentSessionIdRef.current = launchContext.sessionId;
-    setLegacyChatOverride(false);
-    setAgentRecovery(null);
-    onRuphusLaunchConsumed?.();
-    if (ruphusLaunch.starterIntent) sendTurn({ text: ruphusLaunch.starterIntent, agentContextOverride: launchContext });
+      if (ruphusLaunch.starterIntent) sendTurn({ text: ruphusLaunch.starterIntent, agentContextOverride: launchContext });
+    });
+    return () => { current = false; };
   // Launch is an app-level handoff; consume it once even if the parent object
   // is reconstructed while ChatTab is being revealed.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1547,10 +1551,8 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
 
     if (isDemo) { onDemoAction?.(); return; }
 
-    if (!hasPro) {
-      openPaywall({ feature: 'chat', promote: 'pro' });
-      return;
-    }
+    if (!(await requirePlan({ feature: 'chat', promote: 'pro' }))) return false;
+    if (sendingRef.current) return false;
 
     const live = liveBrewTurn.current;
     const action = agentEnabled && mutationEnabled && !legacyChatOverride && !photos.length && live?.uid === uid

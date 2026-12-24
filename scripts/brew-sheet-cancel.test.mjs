@@ -49,8 +49,7 @@ async function renderInBrowser(entry, mocks, run) {
 }
 
 const shared = [
-  ['SubscriptionContext.jsx', 'export const useSubscription = () => ({ hasPro: true, hasUltra: true });'],
-  ['usePaywall.jsx', 'export const usePaywall = () => ({ openPaywall: () => {} });'],
+  ['usePaywall.jsx', 'export const usePaywall = () => ({ requirePlan: async () => true });'],
   ['recipeCommands.js', 'export const executeRecipeCommand = async () => ({});'],
   ['beanResearch.js', `export const researchBean = () => ${never}; export const buildBeanDescription = () => '';`],
 ];

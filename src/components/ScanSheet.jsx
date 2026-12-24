@@ -23,7 +23,7 @@ import { haptic } from '../lib/haptics';
 
 export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, addBean, updateBean }) => {
   const { hasPro, freeUsage } = useSubscription();
-  const { openPaywall } = usePaywall();
+  const { openPaywall, requirePlan } = usePaywall();
 
   const [photos, setPhotos] = useState([]);
   const [step, setStep] = useState('photo'); // photo | scanning | researching | saving
@@ -132,10 +132,8 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
 
   const handleScan = async () => {
     if (photos.length === 0) return;
-    if (!hasPro && (freeUsage?.aiScans ?? 0) >= FREE_LIMITS.aiScans) {
-      openPaywall({ feature: 'scan_cap', promote: 'pro' });
-      return;
-    }
+    if (!hasPro && (freeUsage?.aiScans ?? 0) >= FREE_LIMITS.aiScans
+      && !(await requirePlan({ feature: 'scan_cap', promote: 'pro' }))) return;
     setScanError(null);
     setStep('scanning');
 

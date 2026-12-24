@@ -12,7 +12,6 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { generateAidenRecipe, pushToAiden, prepareAidenAttempt } from '../lib/aiden';
 import { researchBean } from '../lib/beanResearch';
 import { buildSourceContextHash, hasSourceInsights } from '../lib/sourceInsights';
-import { useSubscription } from '../contexts/SubscriptionContext';
 import { usePaywall } from './usePaywall.jsx';
 import { executeRecipeCommand } from '../lib/recipeCommands';
 import { aidenLinkMatchesProfile } from '../lib/ruphus/aidenProfilePreview';
@@ -23,8 +22,7 @@ export function useAidenBrew(updateBean) {
   const wasHiddenRef = useRef(false);
   useEffect(() => () => { mountedRef.current = false; }, []);
 
-  const { hasPro, hasUltra } = useSubscription();
-  const { openPaywall } = usePaywall();
+  const { requirePlan } = usePaywall();
 
   const [aidenModal, setAidenModal] = useState(false);
   const [aidenRecipe, setAidenRecipe] = useState(null);
@@ -113,11 +111,11 @@ export function useAidenBrew(updateBean) {
     // Pushing to the Fellow Aiden account is an Ultra-only feature. Recipe
     // generation (generateAidenRecipe, Pro-gated) produces a recipe that Pro
     // users see in the modal; clicking the Push button is what requires Ultra.
-    if (!hasUltra) {
+    if (!(await requirePlan({ feature: 'aiden', promote: 'ultra' }))) {
       // Reset loading/phase so the modal isn't stuck spinning behind the paywall.
+      if (requestId && !isActive(requestId)) return;
       setAidenLoading(false);
       setAidenPhase(null);
-      openPaywall({ feature: 'aiden', promote: 'ultra' });
       return;
     }
 
@@ -152,10 +150,7 @@ export function useAidenBrew(updateBean) {
   };
 
   const handlePushIced = useCallback(async (icedRecipe) => {
-    if (!hasUltra) {
-      openPaywall({ feature: 'aiden', promote: 'ultra' });
-      return;
-    }
+    if (!(await requirePlan({ feature: 'aiden', promote: 'ultra' }))) return;
     const rid = Symbol('icedPush');
     activeRequestRef.current = rid;
     const targetBean = aidenBean;
@@ -175,22 +170,26 @@ export function useAidenBrew(updateBean) {
       setIcedError(err.message || "Couldn't push iced profile");
     }
     if (isActive(rid)) setIcedLoading(false);
-  }, [hasUltra, openPaywall, aidenBean, updateBean]);
+  }, [requirePlan, aidenBean, updateBean]);
 
   const handleBrewWithAiden = async (bean, cachedResearch = null, forceRegenerate = false) => {
     // Cached recipe with no push pending: free to show (just displays stored data).
     const sourceHash = buildSourceContextHash(bean);
     const cachedRecipeFresh = recipeMatchesSource(bean, bean.aidenRecipe);
     const hasCachedRecipeOnly = !forceRegenerate && bean.aidenRecipe && cachedRecipeFresh && aidenLinkMatchesProfile(bean);
-    if (!hasCachedRecipeOnly && !hasPro) {
+    if (!hasCachedRecipeOnly) {
       // Cancel any in-flight chain so its tail effects don't land after
       // the paywall opens (and possibly persist a Pro-gated recipe to a
       // user who no longer has Pro).
       activeRequestRef.current = null;
-      setAidenLoading(false);
-      setAidenPhase(null);
-      openPaywall({ feature: 'recipe', promote: 'pro' });
-      return;
+      const allowed = await requirePlan({ feature: 'recipe', promote: 'pro' });
+      // Another brew was opened while the plan was being checked.
+      if (activeRequestRef.current) return;
+      if (!allowed) {
+        setAidenLoading(false);
+        setAidenPhase(null);
+        return;
+      }
     }
 
     const rid = Symbol('brew');

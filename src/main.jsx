@@ -13,9 +13,10 @@ import { AiDataConsentModal } from './components/AiDataConsentModal';
 import { AuthContext } from './contexts/AuthContext';
 import { SubscriptionProvider } from './contexts/SubscriptionContext';
 import { PaywallProvider, usePaywall } from './hooks/usePaywall.jsx';
+import { PlanCheckDialog } from './components/PlanCheckDialog';
 import { paywallFlagOn } from './lib/paywallFlag';
 import { cacheClear, cacheClearLastUid } from './lib/offlineCache';
-import { logInRevenueCat, logOutRevenueCat } from './lib/revenuecat';
+import { logOutRevenueCat } from './lib/revenuecat';
 import { C, fonts } from './styles/theme';
 import { MotionConfig } from 'framer-motion';
 import GrainOverlay from './components/visual/GrainOverlay';
@@ -40,17 +41,20 @@ const CLASSIC_TRIGGERS = new Set(['onboarding']);
 // the pw_roast flag is on. Both lazy chunks are declared above so only the
 // one actually rendered downloads for a given session.
 function PaywallMount() {
-  const { paywallContext, close } = usePaywall();
+  const { paywallContext, close, planCheckPhase, retryPlanCheck, cancelPlanCheck } = usePaywall();
   const open = paywallContext !== null;
   const useClassic = CLASSIC_TRIGGERS.has(paywallContext?.trigger) || !paywallFlagOn();
   return (
-    <React.Suspense fallback={null}>
-      {useClassic ? (
-        <PaywallSheet open={open} context={paywallContext} onClose={close} />
-      ) : (
-        <PaywallRoast open={open} context={paywallContext} onClose={close} />
-      )}
-    </React.Suspense>
+    <>
+      <PlanCheckDialog phase={planCheckPhase} onRetry={retryPlanCheck} onCancel={cancelPlanCheck} />
+      <React.Suspense fallback={null}>
+        {useClassic ? (
+          <PaywallSheet open={open} context={paywallContext} onClose={close} />
+        ) : (
+          <PaywallRoast open={open} context={paywallContext} onClose={close} />
+        )}
+      </React.Suspense>
+    </>
   );
 }
 
@@ -311,15 +315,6 @@ const Root = () => {
     }
     return logOut();
   }, [logOut]);
-
-  // Tie the RevenueCat subscriber to the Firebase UID. Runs every time the
-  // authed user changes; RC SDK is idempotent on repeat logIn calls.
-  useEffect(() => {
-    if (!user?.uid) return;
-    logInRevenueCat(user.uid).catch((err) => {
-      console.error('[main] RevenueCat logIn failed', err);
-    });
-  }, [user?.uid]);
 
   const authValue = useMemo(() => ({ user, logOut: handleLogOut }), [user, handleLogOut]);
 
