@@ -5,7 +5,7 @@
 // this module validates the source, derives every water quantity together,
 // and fails closed when the route cannot preserve its timing contract.
 
-import { generateKalitaRecipe } from '../kalitaAdapter.js';
+import { generateKalitaRecipe, kalitaDoseProfile } from '../kalitaAdapter.js';
 import { validTimerEnd } from '../brewTimerSteps.js';
 import { createV60RatioExperiment, generateV60RecipeForTechnique, matchesPreviousMameyaSchedule, resizeShopV60, usesShopDoseSchedule, V60_EXPLICIT_RATIO_RULE_ID } from '../v60Adapter.js';
 import { generateV60SwitchRecipe, resizeSwitchHybrid, switchResizeRatio } from '../v60SwitchAdapter.js';
@@ -120,9 +120,9 @@ export function v60PreviewProfile(recipe, dose) {
 
 function profileFor(recipe, route, dose) {
   if (route === 'v60-hot') return v60PreviewProfile(recipe, dose);
-  if (route === 'kalita-hot') return dose > 30 ? 'large-185' : recipe.kalitaSize === '155' ? (dose > 18 ? '155-extended' : '155-small') : dose <= 22 ? '185-standard' : '185-large';
-  if (route === 'kalita-iced') return recipe.kalitaSize === '155' ? 'wave-155-12-20' : dose > 30 ? 'wave-185-31-36' : 'wave-185-15-30';
-  if (route === 'v60-switch-hot') return 'switch-15-30';
+  if (route === 'kalita-hot') return kalitaDoseProfile(recipe.kalitaSize, dose);
+  if (route === 'kalita-iced') return recipe.kalitaSize === '155' ? 'wave-155-10-20' : dose > 30 ? 'wave-185-31-36' : 'wave-185-10-30';
+  if (route === 'v60-switch-hot') return 'switch-10-30';
   return 'v60-iced-10-30';
 }
 

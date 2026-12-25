@@ -278,7 +278,7 @@ test('named manual source permits a validated ratio derivative', async () => {
   const tools = createRuphusTools({ uid, context, readers: { readRecipe: async () => source }, proposalStore: (input) => repository.createProposal(input), proposalActions: ['apply_proposal', 'brew_once', 'keep_current'] });
   const readResult = await tools.call('read_recipe', { coffeeRef: 'coffee', slot: 'v60_hot' });
   assert.deepEqual(readResult.sourceControls.allowedControls, ['ratio', 'temperature', 'servingDoseGrams']);
-  assert.deepEqual(readResult.sourceControls.servingDoseGrams, [15, 24]);
+  assert.deepEqual(readResult.sourceControls.servingDoseGrams, [10, 24]);
   const result = await tools.call('propose_recipe_change', {
     coffeeRef: 'coffee',
     slot: 'v60_hot',
@@ -430,7 +430,7 @@ test('an active Switch review advertises serving-dose editing and stays out of g
   const read = await tools.call('read_recipe', { coffeeRef: 'coffee', slot: 'v60_hot' });
   assert.equal(read.creation, undefined, 'an editable review must not be accompanied by generic first-recipe advice');
   assert.deepEqual(read.currentReview.sourceControls.allowedControls, ['ratio', 'temperature', 'servingDoseGrams']);
-  assert.deepEqual(read.currentReview.sourceControls.servingDoseGrams, [15, 24]);
+  assert.deepEqual(read.currentReview.sourceControls.servingDoseGrams, [10, 24]);
   const options = await tools.call('read_technique_options', { coffeeRef: 'coffee', slot: 'v60_hot', intent: 'recipe_preview' });
   assert.equal(options.ok, true, JSON.stringify(options));
   assert.equal(options.current.sourceProjection.sourceId, source.sourceProjection.sourceId);

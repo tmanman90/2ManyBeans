@@ -158,7 +158,7 @@ test('source dose guides keep pour speed, size boundaries and conservative Switc
   const smaller = createRecipePreview({ recipe: original, dose: 12 });
   assert.deepEqual(smaller.sourceProjection.sourceExecution.stages.map(stage => stage.durationSeconds ?? null), [30, 10, 10, 10, 10, 15]);
   assert.throws(() => createRecipePreview({ recipe: original, dose: 20.1 }), /unsupported-dose|supports an app dose/);
-  assert.throws(() => createRecipePreview({ recipe: original, dose: 11.9 }), /unsupported-dose|supports an app dose/);
+  assert.throws(() => createRecipePreview({ recipe: original, dose: 9.9 }), /unsupported-dose|supports an app dose/);
   const immersion = generateManualSourceTechniqueOption('hario-switch-03-instruction-manual-36-2023').recipe;
   assert.equal(immersion.coffeeGrams, 36);
   assert.equal(immersion.waterMilliliters, 440);

@@ -209,7 +209,7 @@ test('downstream identity is bound to the repaired candidate and method', () => 
   assert.equal(validateRecipe('kalita', { ...kalita, mode: 'iced', isIced: true }).valid, false);
   assert.equal(validateRecipe('kalita', { ...kalita, configurationKey: 'kalita:155:wave-paper:hot' }).valid, false);
   assert.equal(validateRecipe('kalita', { ...kalita, kalitaSize: '155' }).valid, false);
-  assert.equal(validateRecipe('kalita', { ...kalita, coffeeGrams: 14 }).valid, false);
+  assert.equal(validateRecipe('kalita', { ...kalita, coffeeGrams: 9 }).valid, false);
   assert.equal(validateRecipe('kalita', { ...kalita, steps: kalita.steps.map((step, index) => index === kalita.steps.length - 1 ? { ...step, waterTotal: step.waterTotal - 1 } : step) }).valid, false);
 });
 

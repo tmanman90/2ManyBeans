@@ -8,10 +8,10 @@
 export const V60_SWITCH_SIZE = '03';
 export const V60_SWITCH_CONFIGURATION_KEY = 'v60:03:standard-paper:switch:hot';
 
-// Dose bounds: [Chronicler-primary] floor (15g), [World-Atlas-theory +
-// Hario-booklet-manufacturer] ceiling (30g) — same floor/ceiling logic as
-// classic V60 [derived/interpolated]. Brief §1.
-export const V60_SWITCH_DOSE_BOUNDS = Object.freeze({ minDose: 15, maxDose: 30, defaultDose: 20 });
+// Dose bounds: 10g floor to match every other hand brewer (Tal, 2026-12-25;
+// the brief's published floor is 15g), [World-Atlas-theory +
+// Hario-booklet-manufacturer] ceiling (30g). Brief §1.
+export const V60_SWITCH_DOSE_BOUNDS = Object.freeze({ minDose: 10, maxDose: 30, defaultDose: 20 });
 
 // Hard capacity cap under the 360ml glass, bloom-foam headroom included.
 // [Hario-primary + derived/interpolated]. Brief §1.

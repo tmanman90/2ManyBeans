@@ -64,6 +64,16 @@ try {
         assert.equal(await dialog.getByText('9g', { exact: true }).count(), 0, '10g is the smallest V60 dose');
         for (let dose = 11; dose <= 25; dose += 1) await dialog.getByRole('button', { name: 'Increase coffee dose' }).click();
         await dialog.getByText('25g', { exact: true }).waitFor();
+      } else {
+        const decrease = dialog.getByRole('button', { name: 'Decrease coffee dose' });
+        for (let dose = 20; dose >= 10; dose -= 1) await decrease.click();
+        await dialog.getByText('10g', { exact: true }).waitFor();
+        await dialog.getByText(/With only 10g of coffee.*slightly finer/).waitFor();
+        await assertAmounts(createRecipePreview({ recipe, dose: 10, configuration: { grinder: 'fellow-ode-gen2' } }));
+        await decrease.click();
+        assert.equal(await dialog.getByText('9g', { exact: true }).count(), 0, '10g is the smallest Wave 185 dose');
+        for (let dose = 11; dose <= 21; dose += 1) await dialog.getByRole('button', { name: 'Increase coffee dose' }).click();
+        await dialog.getByText('21g', { exact: true }).waitFor();
       }
       await page.screenshot({ path: join(screenshots, `${family}-${width}.png`) });
       await dialog.getByRole('button', { name: 'Save recipe', exact: true }).click();

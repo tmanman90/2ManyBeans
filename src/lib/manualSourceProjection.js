@@ -414,13 +414,16 @@ const GLITCH_WAVE_PATH = {
   third: 'Start with small circles, then pour straight down the center.',
 };
 
+const GLITCH_WAVE_IDS = ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide'];
+
 // Blend the 12g home lift after a 1:35 final pour into the 15g printed
-// window. Keep the home adjustment on the 155 at the card's 1:16 ratio.
+// window, on either Wave at the card's 1:16 ratio. Below 12g keep the 12g
+// lift: any earlier would cut into the final pour.
 export function glitchLiftWindow(projection) {
   const dose = projection?.coffeeGrams;
-  if (projection?.sourceId !== 'glitch-origami-wave-155-2026' || !Number.isFinite(dose)
-    || dose < 12 || dose >= 15 || projection.water?.value !== dose * 16) return null;
-  const fraction = (dose - 12) / 3;
+  if (!GLITCH_WAVE_IDS.includes(projection?.sourceId) || !Number.isFinite(dose)
+    || dose >= 15 || projection.water?.value !== dose * 16) return null;
+  const fraction = Math.max(0, dose - 12) / 3;
   return { minSeconds: Math.round(100 + 40 * fraction), maxSeconds: Math.round(103 + 47 * fraction) };
 }
 

@@ -26,7 +26,7 @@ import { buildRecipeLaunchContext, handBrewQuestion, handBrewRevisionReady } fro
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
 import { manualSourceDisplay, manualSourceGrindGuidance } from '../lib/manualSourceProjection.js';
 import { manualSourceRecipeView, sourceBrewerLabel } from '../lib/manualSourceRecipeView.js';
-import { currentPourOverTips, smallDoseGrindTip } from '../lib/pourOverCoaching.js';
+import { currentPourOverTips, smallDoseTip } from '../lib/pourOverCoaching.js';
 import { slotForRecipe } from '../lib/brewSlots.js';
 
 const ICE_RULE       = C.frostBorder;
@@ -53,8 +53,8 @@ const SectionLabel = ({ children, style }) => (
   <div style={{ ...type.label, color: C.textMuted, ...style }}>{children}</div>
 );
 
-const SmallDoseGrindTip = ({ recipe }) => {
-  const tip = smallDoseGrindTip(recipe);
+const SmallDoseTip = ({ recipe }) => {
+  const tip = smallDoseTip(recipe);
   return tip && <div role="note" style={{ ...type.body, color: C.text, marginTop: 8, lineHeight: 1.45 }}>{tip}</div>;
 };
 
@@ -1113,7 +1113,7 @@ export const HandBrewModal = ({
                   The old setting {recipe.recipePreview.grindNormalization.from} falls between clicks. This preview uses the nearest Ode Gen 2 click, {recipe.recipePreview.grindNormalization.to}.
                 </div>
               )}
-              <SmallDoseGrindTip recipe={displayRecipe} />
+              <SmallDoseTip recipe={displayRecipe} />
             </div>
           )}
 
@@ -1464,7 +1464,7 @@ export const HandBrewModal = ({
             }}>
               <SectionLabel style={{ marginBottom: 8 }}>{icedRecipe.grindSize.grinderSpecific === false ? 'Grind' : `${grinderName} Grind`}</SectionLabel>
               <GrindDisplay grindSize={icedRecipe.grindSize} grinderName={grinderName} preferences={preferences} accentColor={C.frost} />
-              <SmallDoseGrindTip recipe={icedRecipe} />
+              <SmallDoseTip recipe={icedRecipe} />
             </div>
           )}
 

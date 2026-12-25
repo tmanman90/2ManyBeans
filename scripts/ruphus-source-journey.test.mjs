@@ -115,12 +115,12 @@ test('manual temperature controls honor the exact source-native unit across an a
   const read = await native.tools.call('read_recipe', { coffeeRef: 'coffee', slot: 'kalita_hot' });
   assert.equal(read.recipe.temperature.value, canonical.temperature.value, 'canonical read remains independent from the active Onyx review');
   assert.equal(read.recipe.temperature.unit, 'C');
-  assert.deepEqual(read.sourceControls, { allowedControls: ['ratio', 'temperature', 'servingDoseGrams'], servingDoseGrams: [12, 20] });
+  assert.deepEqual(read.sourceControls, { allowedControls: ['ratio', 'temperature', 'servingDoseGrams'], servingDoseGrams: [10, 20] });
   assert.equal(read.currentReview.editable, true);
   assert.equal(read.currentReview.size, '185');
   assert.deepEqual(read.currentReview.recipe.temperature, activeReview.temperature, 'the provider sees the editable review temperature, not only canonical saved state');
-  assert.deepEqual(read.currentReview.sourceControls, { allowedControls: ['ratio', 'temperature', 'grind', 'servingDoseGrams'], servingDoseGrams: [15, 36], temperatureUnit: 'F' });
-  assert.deepEqual(read.currentReview.bounds, { ratio: [10, 25], temperature: [194, 212], temperatureC: [90, 100], grindMicrons: [300, 1200], servingDoseGrams: [15, 36] });
+  assert.deepEqual(read.currentReview.sourceControls, { allowedControls: ['ratio', 'temperature', 'grind', 'servingDoseGrams'], servingDoseGrams: [10, 36], temperatureUnit: 'F' });
+  assert.deepEqual(read.currentReview.bounds, { ratio: [10, 25], temperature: [194, 212], temperatureC: [90, 100], grindMicrons: [300, 1200], servingDoseGrams: [10, 36] });
 
   const proposal = await native.tools.call('propose_recipe_change', {
     coffeeRef: 'coffee', slot: 'kalita_hot', intent: 'recipe_preview',
