@@ -660,6 +660,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
         error={handBrew.handBrewError}
         phase={handBrew.handBrewPhase}
         onRetry={handBrew.onRetry}
+        onRetrySave={handBrew.onRetrySave}
         onRegenerate={handBrew.onRegenerate}
         onKalitaSizeChange={handBrew.handleKalitaSizeChange}
         onV60VariantChange={handBrew.handleV60VariantChange}
