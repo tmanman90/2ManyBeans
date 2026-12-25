@@ -1010,14 +1010,26 @@ const BrewTimerShell = ({
         .brew-ring-active {
           animation: brewRingGlow 2.4s ease-in-out infinite;
         }
+        .brew-header { padding: 12px 16px; }
+        .brew-stage { padding: clamp(8px, 100vh - 690px, 28px) 20px 16px; }
+        .brew-cue { max-width: 300px; line-height: 1.5; }
+        .brew-controls { padding: 12px 0 8px; }
+        /* iPhone SE: the words and the controls stay whole, the ring gives way. */
+        @media (max-height: 700px) {
+          .brew-header { padding: 5px 16px; }
+          .brew-stage { padding-bottom: 8px; }
+          .brew-cue { max-width: none; line-height: 1.35; }
+          .brew-controls { padding: 4px 0; }
+          [data-flow-card] { padding: 5px 14px !important; }
+          [data-pour-chips] > * { padding: 4px 0 !important; }
+        }
       `}</style>
 
       {/* Header — glass chrome */}
-      <div inert={completionOverlayVisible ? true : undefined} aria-hidden={completionOverlayVisible ? true : undefined} style={{
+      <div className="brew-header" inert={completionOverlayVisible ? true : undefined} aria-hidden={completionOverlayVisible ? true : undefined} style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '12px 16px',
         borderBottom: `1px solid ${C.hairline}`,
         background: glass.chrome,
         backdropFilter: glass.blur,
@@ -1088,13 +1100,13 @@ const BrewTimerShell = ({
       </div>
 
       {/* Main stage */}
-      <div style={{
+      <div className="brew-stage" data-brew-stage style={{
         flex: 1,
+        minHeight: 0,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: 'clamp(8px, 100vh - 690px, 28px) 20px 16px',
         position: 'relative',
         overflow: 'hidden',
       }}>
@@ -1117,7 +1129,7 @@ const BrewTimerShell = ({
         )}
 
         {scaleLive ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, minHeight: 0 }}>
             {scaleBrew.startedToast ? (
               <div role="status" style={{ minHeight: 36, background: C.accentDark, color: '#fff', fontSize: 13, fontWeight: 700, padding: '0 14px', borderRadius: radius.pill, display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap', boxShadow: shadows.e2 }}>
                 <Check size={14} strokeWidth={3} /> Timer started on your first pour
@@ -1143,11 +1155,11 @@ const BrewTimerShell = ({
             {scaleFinishHint && <div style={{ fontSize: 14, fontWeight: 700, color: C.textMuted, fontVariantNumeric: 'tabular-nums' }}>{scaleFinishHint}</div>}
           </div>
         ) : (
-        <div style={{
+        <div data-brew-ring style={{
           position: 'relative',
-          width: 'min(280px, calc(100vw - 40px), 34vh)',
+          height: 'min(280px, calc(100vw - 40px), 34vh)',
+          minHeight: 150,
           aspectRatio: '1 / 1',
-          flexShrink: 0,
         }}>
           <svg
             width="100%"
@@ -1193,7 +1205,7 @@ const BrewTimerShell = ({
             />
           </svg>
           {/* Centered readout */}
-          <div style={{
+          <div data-brew-ring-text style={{
             position: 'absolute',
             inset: 0,
             display: 'flex',
@@ -1272,11 +1284,9 @@ const BrewTimerShell = ({
             {timedCue?.name || currentStep?.step?.name || currentStep?.step?.label || `Step ${stepIndex + 1}`}
             {timedCue?.name === 'Drawdown' && ` · ${formatMMSS(stepElapsedMs - (pourStep.pourSeconds ?? pourStep.durationSeconds) * 1000)}`}
           </div>}
-          <div role="status" aria-live="polite" aria-atomic="true" style={{
+          <div className="brew-cue" role="status" aria-live="polite" aria-atomic="true" style={{
             fontSize: 14,
             color: C.textMuted,
-            lineHeight: 1.5,
-            maxWidth: 300,
             margin: '0 auto',
             fontWeight: 500,
           }}>
@@ -1399,12 +1409,11 @@ const BrewTimerShell = ({
         </div>}
 
         {/* Controls */}
-        <div style={{
+        <div className="brew-controls" style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           gap: 20,
-          padding: '12px 0 8px',
           width: '100%',
         }}>
           <ControlButton

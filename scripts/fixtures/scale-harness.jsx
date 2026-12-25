@@ -3,6 +3,8 @@
 // scale brew of the bean so the summary draws the dotted reference line.
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+// The app's own fonts and box sizing, so text wraps where it does on a phone.
+import '../../src/styles/global.css';
 import { BrewTimer } from '../../src/components/BrewTimer.jsx';
 import { UserPreferencesContext } from '../../src/contexts/UserPreferencesContext.js';
 import { AuthContext } from '../../src/contexts/AuthContext.jsx';
