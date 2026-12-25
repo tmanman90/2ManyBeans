@@ -419,13 +419,15 @@ const GLITCH_WAVE_IDS = ['glitch-origami-wave-155-2026', 'glitch-origami-wave-18
 
 // The Glitch lift below the card's 15g, on either Wave at its 1:16 ratio. Up
 // to 12g the bed decides (glitchBedCue) and these times are the usual 15-20 s
-// after the 1:35 final pour. From there blend into the 15g printed window.
+// after the 1:35 final pour. Above it, blend a 1:40 home lift at 12g into the
+// 15g printed window.
 export function glitchLiftWindow(projection) {
   const dose = projection?.coffeeGrams;
   if (!GLITCH_WAVE_IDS.includes(projection?.sourceId) || !Number.isFinite(dose)
     || dose >= 15 || projection.water?.value !== dose * 16) return null;
-  const fraction = Math.max(0, dose - 12) / 3;
-  return { minSeconds: Math.round(110 + 30 * fraction), maxSeconds: Math.round(115 + 35 * fraction) };
+  if (dose <= GLITCH_BED_CUE_MAX_DOSE) return { minSeconds: 110, maxSeconds: 115 };
+  const fraction = (dose - 12) / 3;
+  return { minSeconds: Math.round(100 + 40 * fraction), maxSeconds: Math.round(103 + 47 * fraction) };
 }
 
 export function glitchBedCue(projection) {

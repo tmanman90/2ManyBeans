@@ -456,7 +456,7 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   assert.doesNotMatch(`${sheet.sourceFinishLabel} ${sheet.reasoning}`, /drained/);
   assert.match(twenty.adaptation.disclosure, /bigger pours keep the source's pour speed/);
   // A smaller dose keeps the pour times and pulls a little earlier.
-  for (const [dose, min, max] of [[12.5, 115, 121], [13, 120, 127], [14, 130, 138], [14.5, 135, 144]]) {
+  for (const [dose, min, max] of [[12.5, 107, 111], [13, 113, 119], [14, 127, 134], [14.5, 133, 142]]) {
     const adjusted = app(dose);
     const recipe = recipeFromManualSourceProjection(adjusted);
     assert.deepEqual(recipe.guideRangeSeconds, [min, max]);

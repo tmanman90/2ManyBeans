@@ -265,4 +265,4 @@ Sources, each with its brewer:
 
 None of the non-Glitch pages describes a Glitch recipe. They only show what a 10-12 g bed does in that brewer.
 
-Not changed here: the Glitch Origami card on the classic V60, and every dose above 12 g on both brewers, keep their clock times. On the Wave, 13 g and 14 g run between the 12 g guide and the 15 g card.
+Not changed here: the Glitch Origami card on the classic V60, and every dose above 12 g on both brewers, keep their clock times.
