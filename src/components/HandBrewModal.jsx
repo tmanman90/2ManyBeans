@@ -17,11 +17,11 @@ import { isDeterministicV60Hot } from '../lib/v60Generation';
 import { mameyaHomeVariation, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { isDeterministicKalitaHot } from '../lib/kalitaIcedAdapter';
 import { kalitaDoseBounds } from '../data/kalitaConfiguration';
-import { KASUYA_HYBRID } from '../lib/v60SwitchAdapter';
+import { KASUYA_HYBRID, KASUYA_OPEN_BLOOM } from '../lib/v60SwitchAdapter';
 import { V60_DOSE_BOUNDS } from '../data/v60Configuration';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration';
 import { formatTimingMs, selectTimingMemory, timingContextFromRecipe } from '../lib/brewTimingMemory';
-import { buildTimerSteps, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
+import { buildTimerSteps, drainsUntilDone, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
 import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
 import { buildRecipeLaunchContext, handBrewQuestion, handBrewRevisionReady } from '../lib/ruphus/launch.js';
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
@@ -1197,7 +1197,7 @@ export const HandBrewModal = ({
               marginBottom: 14,
               paddingTop: 4,
             }}>
-              {displayRecipe.sourceFinishLabel || (liftWindowLabel
+              {displayRecipe.sourceFinishLabel || (drainsUntilDone(displayRecipe.steps?.at(-1)) ? 'Finish when the coffee has drained.' : liftWindowLabel
                 ? <>Lift the dripper: <strong style={{ color: C.text, fontFamily: fonts.heading }}>{liftWindowLabel}</strong></>
                 : <>Expected drawdown: <strong style={{ color: C.text, fontFamily: fonts.heading }}>{hotGuideRange}</strong></>)}
             </div>
@@ -1290,6 +1290,13 @@ export const HandBrewModal = ({
             <Btn variant="secondary" disabled={doseUpdating} onClick={() => handleRegenerate('mameya-three-pour')}
               style={{ width: '100%', justifyContent: 'center', marginBottom: 10, minHeight: 44 }}>
               Use Mameya Three-Pour
+            </Btn>
+          )}
+
+          {onRegenerate && device === 'v60' && recipe.variant === 'switch' && !sourceProjection && !previewMode && !attemptId && (
+            <Btn variant="secondary" disabled={doseUpdating} onClick={() => handleRegenerate(KASUYA_OPEN_BLOOM)}
+              style={{ width: '100%', justifyContent: 'center', marginBottom: 10, minHeight: 44 }}>
+              Use Kasuya Open Bloom · {format(93)}
             </Btn>
           )}
 

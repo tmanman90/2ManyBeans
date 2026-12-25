@@ -109,6 +109,7 @@ test('Switch 03 exposes both hybrid and full-immersion source choices through th
     'hario-switch-03-matt-winton-hybrid-24-2022',
     'hario-switch-03-instruction-manual-36-2023',
     'japan-switch-03-hybrid',
+    'kasuya-switch-open-bloom-15',
   ]);
   assert.ok(read.options.every((option) => option.sourceConfiguration.size === '03'));
   assert.ok(read.options.every((option) => option.sourceConfiguration.model === 'V60 Switch'));
@@ -136,7 +137,7 @@ test('an explicit new Switch technique name is not mistaken for the prior HARIO 
   const read = await toolsFor(context, recipe).call('read_technique_options', { coffeeRef: 'c1', slot: 'v60_hot' });
   assert.equal(read.ok, true);
   assert.equal(read.actionable, true);
-  assert.deepEqual(read.options.map((option) => option.sourceId), ['hario-switch-03-instruction-manual-36-2023', 'japan-switch-03-hybrid']);
+  assert.deepEqual(read.options.map((option) => option.sourceId), ['hario-switch-03-instruction-manual-36-2023', 'japan-switch-03-hybrid', 'kasuya-switch-open-bloom-15']);
   assert.notEqual(read.options[0].sourceId, priorSourceId);
 });
 

@@ -4,6 +4,8 @@ import { generateV60Recipe, generateV60RecipeForTechnique } from '../src/lib/v60
 import { generateV60IcedRecipe } from '../src/lib/v60IcedAdapter.js';
 import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { smallDoseTip } from '../src/lib/pourOverCoaching.js';
+import { listManualSourceTechniqueOptions } from '../src/lib/ruphus/techniqueOptions.js';
+import { KASUYA_OPEN_BLOOM } from '../src/data/v60SwitchSourceRegistry.js';
 import { V60_DOSE_BOUNDS } from '../src/data/v60Configuration.js';
 
 for (const [input, expected] of [[8, 10], [10, 10], [11, 11], [12, 12], [30, 30], [31, 30], [40, 30]]) assert.equal(v60DoseForRequest(input), expected);
@@ -32,6 +34,23 @@ for (const generate of [generateV60Recipe, generateV60IcedRecipe]) {
   assert.match(smallDoseTip(generate({}, { dose: 11 })), /11g of coffee.*slightly finer/);
   assert.equal(smallDoseTip(generate({}, { dose: 12 })), null);
 }
+
+// V60 and V60 Switch are not the same (Tal, 2026-12-25): no Switch step, valve
+// cue, open-ended drain or Switch source may reach a classic V60 recipe.
+const classicRecipes = [];
+for (let dose = V60_DOSE_BOUNDS.minDose; dose <= V60_DOSE_BOUNDS.maxDose; dose++) {
+  classicRecipes.push(generateV60Recipe({}, { dose }), generateV60IcedRecipe({}, { dose }));
+}
+for (const technique of offered) classicRecipes.push(generateV60RecipeForTechnique(technique, {}, { dose: 15 }));
+for (const recipe of classicRecipes) {
+  const label = `${recipe.technique} ${recipe.coffeeGrams}g`;
+  assert.notEqual(recipe.variant, 'switch', label);
+  assert.ok(Number.isFinite(recipe.totalBrewTimeSeconds), `${label} keeps its finish time`);
+  assert.doesNotMatch(JSON.stringify(recipe), /untilDrained|valve|kasuya-(?:new-hybrid|switch)/i, label);
+}
+const classicOptions = listManualSourceTechniqueOptions({ device: 'v60', variant: 'classic', size: '02', mode: 'hot', dose: 15 }, { includeReferenceOnly: true });
+assert.ok(classicOptions.every((option) => option.sourceConfiguration?.variant !== 'switch' && option.sourceId !== KASUYA_OPEN_BLOOM));
+assert.throws(() => generateV60RecipeForTechnique(KASUYA_OPEN_BLOOM, {}, { dose: 15 }));
 
 let legacyCalls = 0;
 const failedHot = generateV60HotWithFallback({ candidateGenerator: () => { throw new Error('candidate'); }, fallbackGenerator: () => { throw new Error('fallback'); } });

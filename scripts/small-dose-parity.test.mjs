@@ -40,7 +40,9 @@ for (const [name, generate] of Object.entries(generators)) {
     assert.equal(recipe.coffeeGrams, dose, label);
     assert.equal(recipe.steps.at(-1).waterTotal, recipe.waterGrams, label);
     assert.ok(buildTimerSteps(recipe)?.length, `${label} must run on the timer`);
-    assert.ok(recipe.totalBrewTimeSeconds >= recipe.steps.at(-1).timeSeconds + 20, `${label} leaves time to drain`);
+    // Kasuya publishes no drain time below 15g: the brew ends when it drains.
+    if (name === 'Kasuya Switch') assert.equal(recipe.steps.at(-1).untilDrained, true, label);
+    else assert.ok(recipe.totalBrewTimeSeconds >= recipe.steps.at(-1).timeSeconds + 20, `${label} leaves time to drain`);
   }
   assert.throws(() => generate(9), /between 10g and/, name);
   // Resizing a saved 15g recipe, in the sheet and through Ruphus, lands on 10g.
@@ -94,6 +96,29 @@ assert.equal(tokyo.waterGrams, 160);
 assert.equal(tokyo.stages.at(-1).trigger.seconds, 120);
 assert.deepEqual(lift(tokyo), [180, 180]);
 assert.match(smallDoseTip(tokyo), /valve closed/);
+
+// Kasuya's open bloom keeps his clock at 15g only. Any other dose scales the
+// water and names no time as its own.
+const openBloom = (dose) => source('kasuya-switch-open-bloom-15', dose);
+const atSource = openBloom(15);
+assert.deepEqual(atSource.stages.map((stage) => [stage.trigger.seconds, stage.water?.value ?? null, stage.valve]),
+  [[0, 40, 'open'], [41, 120, 'open'], [80, 220, 'closed'], [120, null, 'open'], [150, null, 'open']]);
+assert.deepEqual(lift(atSource), [150, 150]);
+assert.equal(atSource.temperature.value, 93);
+for (const [dose, water] of [[10, [27, 80, 147]], [14, [37, 112, 205]], [20, [53, 160, 293]], [30, [80, 240, 440]]]) {
+  const recipe = openBloom(dose);
+  assert.deepEqual(recipe.stages.filter((stage) => stage.kind === 'pour').map((stage) => stage.water.value), water, `${dose}g water`);
+  assert.equal(recipe.waterGrams, water.at(-1));
+  assert.deepEqual(recipe.stages.map((stage) => stage.trigger.type), ['elapsed', 'manual', 'manual', 'manual', 'condition'], `${dose}g has no clock`);
+  assert.ok(recipe.stages.every((stage) => stage.durationSeconds == null), `${dose}g has no pour times`);
+  assert.equal(recipe.finish, null);
+  assert.equal(recipe.totalBrewTimeSeconds, undefined);
+  assert.equal(recipe.timerReady, true);
+  assert.match(recipe.stages[2].label, /Tetsu Kasuya does this at 1:20 with 15g/);
+  assert.equal(smallDoseTip(recipe), null);
+  // Resizing back restores his times.
+  assert.deepEqual(createRecipePreview({ recipe, dose: 15 }).finish, atSource.finish);
+}
 
 // Chemex, AeroPress and French press recipes come from a model and are scaled
 // in the sheet. Hot and iced, the step text has to agree with the water tile.

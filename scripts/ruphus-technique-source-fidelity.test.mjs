@@ -363,7 +363,7 @@ test('choice listing separates timer-ready choices from readable references', ()
   assert.equal(artOfBrew155.temperature, null);
   assert.equal(listManualSourceRecords(records, {
     device: 'v60', variant: 'switch', size: '03', model: 'V60 Switch', filter: 'v60-03-paper', material: 'glass', mode: 'hot',
-  }).map((source) => source.id).join(','), 'hario-switch-03-matt-winton-hybrid-24-2022,hario-switch-03-instruction-manual-36-2023,japan-switch-03-hybrid');
+  }).map((source) => source.id).join(','), 'hario-switch-03-matt-winton-hybrid-24-2022,hario-switch-03-instruction-manual-36-2023,japan-switch-03-hybrid,kasuya-switch-open-bloom-15');
 });
 
 test('source clock keeps absolute checkpoints and waits anchored to confirmed events', () => {

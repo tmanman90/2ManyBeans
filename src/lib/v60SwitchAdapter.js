@@ -9,11 +9,12 @@ import {
   V60_SWITCH_VALVE_MODULATION_BOUNDS,
   normalizeSwitchDose, normalizeSwitchRoast, resolveSwitchWater,
 } from '../data/v60SwitchConfiguration.js';
-import { V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceById } from '../data/v60SwitchSourceRegistry.js';
+import { KASUYA_HYBRID, KASUYA_OPEN_BLOOM, V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceById } from '../data/v60SwitchSourceRegistry.js';
+import { validTimerEnd } from './brewTimerSteps.js';
 
 export const V60_SWITCH_ENGINE_VERSION = 'v60-switch-engine-v1';
-export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v7-kasuya-flow';
-export const KASUYA_HYBRID = 'kasuya-new-hybrid-2025';
+export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v8-kasuya-drain';
+export { KASUYA_HYBRID, KASUYA_OPEN_BLOOM };
 export const V60_SWITCH_PHASE_CONTRACT_VERSION = 1;
 
 const GRINDER_RANGES = {
@@ -183,7 +184,7 @@ export function validateV60SwitchCandidate(recipe) {
     lastTime = step.timeSeconds;
     lastWater = step.waterTotal;
   }
-  if (!Array.isArray(recipe?.steps) || !recipe.steps.length || !Number.isFinite(recipe.totalBrewTimeSeconds) || recipe.totalBrewTimeSeconds <= lastTime) errors.push('invalid-total-duration');
+  if (!Array.isArray(recipe?.steps) || !recipe.steps.length || !validTimerEnd(recipe.steps.at(-1), recipe.totalBrewTimeSeconds)) errors.push('invalid-total-duration');
   if (recipe?.steps?.length && recipe.steps.at(-1).waterTotal !== recipe.waterGrams) errors.push('final-water-mismatch');
   if (recipe?.technique === KASUYA_HYBRID) {
     const [bloom, second, third, fourth, fifth, steep, seventh] = recipe.steps || [];
@@ -227,6 +228,12 @@ export function switchResizeRatio(recipe, ratio) {
   return switchPresetRatio(preset, isAnaerobicProcess(recipe));
 }
 
+// Kasuya only publishes a time from opening to finish at these doses. Never interpolate one
+// for another dose or ratio: that brew ends when the water is through.
+function publishedDrainSeconds(source, dose, ratio) {
+  return ratio === source.ratio ? source.drainSecondsByDose[dose] ?? null : null;
+}
+
 // Scale pouring time, keeping the rests separate. At 20g the last two
 // pours take about 8s and 9s, with 37s to cool and 24s to steep.
 export function generateKasuyaSwitch(intent = {}, configuration = {}) {
@@ -247,7 +254,8 @@ export function generateKasuyaSwitch(intent = {}, configuration = {}) {
   const steepAt = lastAt + durations[3];
   const steepSeconds = 24;
   const releaseAt = steepAt + steepSeconds;
-  const finish = releaseAt + 45;
+  const drainSeconds = publishedDrainSeconds(source, config.dose, effectiveRatio);
+  const finish = drainSeconds == null ? null : releaseAt + drainSeconds;
   const step = (i, at, name, phase, action) => ({
     time: timeLabel(at), timeSeconds: at, name, phase, action, waterTotal: targets[i], pourSeconds: durations[i],
     ...(i >= 2 && { gramsPerSecond: rates[i] }),
@@ -264,7 +272,8 @@ export function generateKasuyaSwitch(intent = {}, configuration = {}) {
       waterTotal: waterGrams, waitForPour: true, startOnTarget: true,
       action: `Keep the valve closed for ${steepSeconds}s after pouring. Open when the countdown ends.` },
     { time: timeLabel(releaseAt), timeSeconds: releaseAt, name: 'Drain', phase: 'drawdown',
-      action: 'Open the valve and let the coffee drain fully.', waterTotal: waterGrams },
+      action: finish == null ? 'Open the valve and let the coffee drain fully.' : `Open the valve and let the coffee drain for about ${drainSeconds}s, then finish.`, waterTotal: waterGrams,
+      ...(finish == null && { untilDrained: true }) },
   ];
   const temperature = celsius => ({ celsius, fahrenheit: round(celsius * 9 / 5 + 32) });
   const recipe = {
@@ -281,12 +290,14 @@ export function generateKasuyaSwitch(intent = {}, configuration = {}) {
       { action: `Start at ${hot}°C. Keep room-temperature water handy. After pour 3, turn off the heat and add a little to the kettle until it reads ${cool}°C.`, phase: 'prep' },
     ],
     steps, postBrewSteps: [], phaseContractVersion: V60_SWITCH_PHASE_CONTRACT_VERSION,
-    totalBrewTime: timeLabel(finish), totalBrewTimeSeconds: finish, guideTargetSeconds: finish, timerReady: true,
+    totalBrewTime: finish == null ? 'Until it drains' : timeLabel(finish), totalBrewTimeSeconds: finish, guideTargetSeconds: finish, timerReady: true,
     reasonCodes: ['SWITCH_HYBRID_DEFAULT', 'SWITCH_KASUYA_2025'], confidence: intent.confidence || 'low', evidenceHash: intent.evidenceHash || null,
     sourceRegistryVersion: V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceIds: [source.id, 'hario-primary'],
     reasoning: 'Tetsu Kasuya’s 2025 Hybrid starts with a closed bloom. Two open pours lead into a cooler final steep.'
       + (config.dose !== source.doseGrams ? ' Pour times are adapted from 20g to keep the same pace.' : ''),
-    tips: `Steep for ${steepSeconds}s after the final pour. With a connected scale, cooling and steeping start at the water targets. Aim to finish draining around ${timeLabel(finish)}.`,
+    tips: `Steep for ${steepSeconds}s after the final pour. With a connected scale, cooling and steeping start at the water targets. ${finish == null
+      ? 'Kasuya gives no drain time for this brew, so finish when the water is through.'
+      : `Finish around ${timeLabel(finish)}, about ${drainSeconds}s after opening the valve.`}`,
   };
   const validation = validateV60SwitchCandidate(recipe);
   if (!validation.valid) throw new Error(`Invalid Kasuya Switch recipe: ${validation.errors.join(', ')}`);
