@@ -32,11 +32,7 @@ import { activeHandBrewChoice, handBrewDose, canUseCachedHotRecipe, kalitaDefaul
 import { generateSd1Recipe } from '../lib/sd1Generation';
 import { hydrateSavedSourceDose, previewSavedSourceDose, savedSourceDosePersistence } from '../lib/savedSourceDose';
 import { isManualBrewMethod } from '../lib/brewMethods';
-
-// TEMPORARY: the server has no recipe slot for Chemex, AeroPress and French
-// press yet and refuses every save of theirs with this message. Trying again
-// cannot help, so the sheet does not ask. Delete once the server accepts them.
-const isUnknownSlotRefusal = (error) => /^Unknown recipe slot\b/.test(error?.message || '');
+import { SLOTLESS_DEVICES } from '../lib/brewSlots.js';
 
 export function useHandBrew(updateBean, saveHandBrewTiming) {
   const mountedRef = useRef(true);
@@ -133,7 +129,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       return true;
     } catch (writeError) {
       console.warn('[handBrew] recipe save failed:', writeError?.message || writeError);
-      if (isActive(rid) && !isUnknownSlotRefusal(writeError)) {
+      if (isActive(rid)) {
         setFailedSave({ beanId, payload });
         setHandBrewError('This recipe is not saved yet. You can still brew it.');
       }
@@ -449,7 +445,10 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     // Legacy records remain readable compatibility data. They are never a
     // deterministic cache hit and are not rewritten until the user explicitly
     // regenerates or edits the dose.
-    if (!forceRegenerate && cachedCandidate && cachedCandidate.candidate !== true && (recipeMatchesSource(bean, cachedCandidate) || !cachedCandidate.sourceContextHash)) {
+    // A slotless recipe is written for one grinder, so another grinder needs a new one.
+    const slotless = SLOTLESS_DEVICES.includes(device);
+    const writtenForGrinder = !slotless || (cachedCandidate?.grinder || 'fellow-ode-gen2') === grinderKey;
+    if (!forceRegenerate && writtenForGrinder && cachedCandidate && cachedCandidate.candidate !== true && (recipeMatchesSource(bean, cachedCandidate) || !cachedCandidate.sourceContextHash)) {
       const rid = Symbol('handbrew-legacy');
       activeRequestRef.current = rid;
       setHandBrewBean(bean);
@@ -613,7 +612,8 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       if (!isActive(rid)) return;
       const recipeData = {
         ...recipe,
-        ...(recipe.candidate ? { userCoffeeGrams: candidateDose } : {}),
+        ...(recipe.candidate ? { userCoffeeGrams: candidateDose }
+          : slotless && requestedDose > 0 ? { userCoffeeGrams: requestedDose } : {}),
         generatedAt: new Date().toISOString(),
         grinder: grinderKey,
         device,
@@ -837,10 +837,15 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     if (!handBrewBean?.id) return;
     try {
       const dev = handBrewRecipe?.device || 'v60';
-      await queueLatestRecipeWrite(handBrewBean.id, sourcePersistence?.update || {
+      // No server fills in the rest of a slotless recipe, so save all of it.
+      const slotlessRecipe = SLOTLESS_DEVICES.includes(dev) && { ...handBrewRecipe, userCoffeeGrams: newDose };
+      await queueLatestRecipeWrite(handBrewBean.id, sourcePersistence?.update || (slotlessRecipe ? {
+        handBrewRecipe: slotlessRecipe,
+        [`handBrewRecipes.${dev}`]: slotlessRecipe,
+      } : {
         'handBrewRecipe.userCoffeeGrams': newDose,
         [`handBrewRecipes.${dev}.userCoffeeGrams`]: newDose,
-      });
+      }));
     } catch (err) {
       console.warn('[handBrew] persistDose failed:', err?.message || err);
     }

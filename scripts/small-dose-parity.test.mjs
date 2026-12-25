@@ -5,7 +5,7 @@ import { V60_DOSE_BOUNDS } from '../src/data/v60Configuration.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../src/data/v60SwitchConfiguration.js';
 import { KALITA_SOURCES } from '../src/data/manualSources/kalita.js';
 import { SWITCH_SOURCES } from '../src/data/manualSources/switch.js';
-import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
+import { buildTimerSteps, normalizeRecipePhases } from '../src/lib/brewTimerSteps.js';
 import { AIDEN_ICED_MIN_DOSE, transformAiden, transformToFlashBrew } from '../src/lib/flashBrewTransform.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
 import { generateKalitaIcedRecipe } from '../src/lib/kalitaIcedAdapter.js';
@@ -105,25 +105,36 @@ const written = {
 };
 for (const [device, [totalBrewTimeSeconds, steps]] of Object.entries(written)) {
   const saved = { device, coffeeGrams: 30, waterGrams: 480, ratio: '1:16', timerReady: true, totalBrewTimeSeconds, steps };
-  const hot = scaleRecipeForDose(saved, MIN);
+  // Same order as the sheet: resize, move coffee and rinse to prep, then ice.
+  const hot = normalizeRecipePhases(scaleRecipeForDose(saved, MIN));
   const iced = transformToFlashBrew(hot, device, MIN);
   assert.deepEqual([hot.coffeeGrams, hot.waterGrams], [10, 160], device);
   assert.deepEqual([iced.coffeeGrams, iced.waterGrams, iced.iceGrams], [10, 96, 64], device);
   for (const recipe of [hot, iced]) {
-    const text = recipe.steps.map((item) => item.action).join(' ');
+    const text = [...recipe.prepSteps, ...recipe.steps].map((item) => item.action).join(' ');
     assert.ok(buildTimerSteps(recipe)?.length, `${device} must run on the timer`);
     assert.match(text, /\b10g (?:of medium-coarse )?coffee/, `${device} keeps the coffee dose`);
     assert.match(text, new RegExp(`\\b${recipe.waterGrams} ?g`), `${device} names its own water`);
     if (recipe.isIced) assert.doesNotMatch(text, /\b160 ?g/, `${device} iced must not name the hot water`);
+    const clock = normalizeRecipePhases(recipe);
+    assert.deepEqual(clock.steps.map((item) => item.time), recipe.steps.map((item) => item.time), `${device} timer and sheet show the same times`);
+    assert.equal(clock.totalBrewTimeSeconds, recipe.totalBrewTimeSeconds, `${device} timer and sheet end together`);
     assert.equal(smallDoseTip(recipe), null, `${device} has no sourced small-dose advice`);
   }
+  // Ice goes in before a pour over starts, and after an immersion brew.
+  const timedIce = iced.steps.findIndex((item) => /64g (?:brew )?ice/.test(item.action));
+  if (device === 'chemex') {
+    assert.equal(iced.prepSteps.at(-1).action, 'Add 64g brew ice to the carafe before brewing.');
+    assert.equal(timedIce, -1);
+    assert.equal(iced.steps[0].time, '0:00');
+  } else assert.equal(timedIce, iced.steps.length - 1, device);
 }
 
 // The iced split applies to water only, however the step words the coffee dose.
 const icedText = (device, dose, action, waterTotal) => {
-  const steps = [step(0, action, waterTotal), step(60, 'Finish.', dose * 16)];
+  const steps = [step(0, 'Start with the water ready.', 0), step(10, action, waterTotal), step(60, 'Finish.', dose * 16)];
   const recipe = { device, coffeeGrams: dose, waterGrams: dose * 16, ratio: '1:16', timerReady: true, totalBrewTimeSeconds: 240, steps };
-  return transformToFlashBrew(recipe, device, dose).steps.find((item) => !item.isIceStep).action;
+  return transformToFlashBrew(recipe, device, dose).steps[1].action;
 };
 const wording = [
   // [as written, water added in the step, iced text]
@@ -147,7 +158,7 @@ const wording = [
   ['Bloom the coffee (60g)', 60, 'Bloom the coffee (36g)'],
   ['Add 60g to the coffee', 60, 'Add 36g to the coffee'],
 ];
-for (const device of ['chemex', 'aeropress', 'french-press']) {
+for (const device of ['chemex', 'aeropress', 'french-press', 'v60']) {
   for (const [written30, waterTotal, expected] of wording) assert.equal(icedText(device, 30, written30, waterTotal), expected, `${device}: ${written30}`);
 }
 

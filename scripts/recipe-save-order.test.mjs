@@ -55,9 +55,6 @@ const mocks = {
     export const usePreferences = () => ({ preferences, updatePreferences: async () => {} });`,
   'AuthContext.jsx': 'export const useAuthContext = () => ({ user: { uid: "user-1" } });',
   'usePaywall.jsx': 'export const usePaywall = () => ({ requirePlan: async () => true });',
-  // The one brewer path that asks a model for its recipe.
-  'handbrew.js': `export const generateHandBrewRecipe = async (bean, research, preferences, device) => ({ device, title: 'Placeholder recipe', coffeeGrams: 20, waterGrams: 320, ratio: '1:16', steps: [{ time: '0:00', action: 'Pour', waterTotal: 320 }] });
-    export const repairHandBrewRecipe = () => {};`,
   'beanResearch.js': 'export const researchBean = async () => null; export const buildBeanDescription = () => "";',
 };
 
@@ -102,7 +99,6 @@ function startServer(script) {
         res.end(JSON.stringify(result));
       } catch (error) {
         control.saves.push(`${command.slotKey} ${command.recipe.coffeeGrams}g ${error.code}`);
-        control.refusal = error.message;
         res.statusCode = 409;
         res.end(JSON.stringify({ error: error.code, message: error.message }));
       }
@@ -214,27 +210,6 @@ test('recipe saves', async (t) => {
       await until(() => control.store.getBean(BEAN_ID).handBrewRecipes.sd1, 'SD1 recipe saved');
       await retry.waitFor({ state: 'detached' });
     });
-
-    // Delete with isUnknownSlotRefusal, once the server saves these brewers.
-    for (const device of ['chemex', 'aeropress', 'french-press']) {
-      await t.test(`${device}: no message when the server has no slot for it, but a real failure still shows`, async (sub) => {
-        const { page, control } = await open(sub);
-        const brew = async () => {
-          await page.evaluate(() => window.__close());
-          await page.evaluate((name) => { void window.__brew(name); }, device);
-          await until(() => page.evaluate(() => window.__state.shown === 20 && !window.__state.loading), 'recipe on screen');
-        };
-        const alert = page.getByRole('alert');
-        await brew();
-        assert.equal(control.saves.length, 1);
-        assert.match(control.refusal, /^Unknown recipe slot/);
-        assert.equal(await alert.count(), 0);
-        control.refuse = true;
-        await brew();
-        await alert.waitFor();
-        assert.match(await alert.innerText(), /This recipe is not saved yet/);
-      });
-    }
 
     await t.test('trying again works when only the hot half was saved', async (sub) => {
       const { page, control, ask, minus } = await open(sub);

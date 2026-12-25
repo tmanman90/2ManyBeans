@@ -2,7 +2,7 @@ import { getAuth } from 'firebase/auth';
 import { ruphusApiUrl } from './apiBase.js';
 import { RUPHUS_CLIENT_COMMAND_CAPABILITIES, ruphusClientVersion } from './ruphus/census.js';
 import { recipePreviewErrorMessage } from './ruphus/recovery.js';
-import { HAND_BREW_SLOT_KEYS, slotStoragePath } from './brewSlots.js';
+import { HAND_BREW_SLOT_KEYS, SLOTLESS_DEVICES, slotStoragePath } from './brewSlots.js';
 
 const PROTECTED_KEYS = new Set(['aidenRecipe', 'aidenGrind', 'aidenLink', 'aidenIcedLink', 'aidenUsedRelay', 'aidenIcedUsedRelay', 'aidenLinkRevisionId', 'aidenLinkProfileHash', 'aidenIcedLinkProfileHash', 'activeRevisionIds', 'recipeProvenance', 'handBrewRecipes', 'handBrewIcedRecipes', 'handBrewRecipe', 'espressoRecipe']);
 
@@ -10,6 +10,23 @@ export const isProtectedRecipeUpdate = (updates = {}) => Object.keys(updates).so
 export const protectedRecipeUpdates = (updates = {}) => Object.fromEntries(
   Object.entries(updates).filter(([key]) => PROTECTED_KEYS.has(key) || key.startsWith('handBrewRecipes.') || key.startsWith('handBrewIcedRecipes.') || key.startsWith('handBrewRecipe.') || key.startsWith('espressoRecipe.'))
 );
+
+// The command service only knows recipe slots. A save for a brewer without one
+// goes straight to the bean, so return it ready to write, or null when any part
+// of it belongs to a slot. The flat field is left alone when it holds the only
+// copy of another brewer's recipe. Cloned through JSON like a command body,
+// because Firestore refuses undefined values.
+export function slotlessRecipeUpdate(bean, updates = {}) {
+  const device = SLOTLESS_DEVICES.find((name) => updates[`handBrewRecipes.${name}`]?.device === name);
+  if (!device) return null;
+  const own = Object.entries(protectedRecipeUpdates(updates)).every(([key, value]) => (
+    key === `handBrewRecipes.${device}` || (key === 'handBrewRecipe' && value?.device === device)));
+  if (!own) return null;
+  const update = JSON.parse(JSON.stringify(updates));
+  const flat = bean?.handBrewRecipe;
+  if (flat && flat.device !== device && !bean.handBrewRecipes?.[flat.device]) delete update.handBrewRecipe;
+  return update;
+}
 
 // A single editor save can contain hot and iced projections. Each protected
 // slot is its own command so a selected-slot patch can never cross-contaminate.

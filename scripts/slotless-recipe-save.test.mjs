@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
+import { generateV60Recipe } from '../src/lib/v60Adapter.js';
+import { slotForRecipe, SLOTLESS_DEVICES } from '../src/lib/brewSlots.js';
+import { BREW_DEVICES } from '../src/lib/brewMethods.js';
+
+// Chemex, AeroPress and French press recipes have no recipe slot. The app sent
+// them to the slot command anyway, the server refused every one, and the next
+// launch wrote a new recipe and lost the dose (found 2026-12-25).
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const BEAN_ID = 'bean-placeholder-001';
+const step = (time, action, waterTotal) => ({ time, action, waterTotal });
+const written = {
+  title: 'Placeholder', technique: 'standard', coffeeGrams: 30, waterGrams: 480, ratio: '1:16',
+  grindSize: { setting: '7', description: 'Medium', microns: 800 }, waterTemp: { celsius: 96, fahrenheit: 205 },
+  steps: [step('0:00', 'Add 30g coffee.', 0), step('0:10', 'Pour 60g water.', 60), step('1:00', 'Pour to 480g.', 480)],
+  totalBrewTime: '3:00', tips: 'Placeholder.', reasoning: 'Placeholder.',
+};
+
+// The real data hook, brew hook and sheet. Only Firestore, sign-in and the
+// network are replaced; recipe commands reach the real command code.
+const entry = `
+  import React from 'react';
+  import { createRoot } from 'react-dom/client';
+  import { useAppData } from './src/hooks/useAppData.js';
+  import { useHandBrew } from './src/hooks/useHandBrew.js';
+  import { HandBrewModal } from './src/components/HandBrewModal.jsx';
+  function App() {
+    const { beans, updateBean } = useAppData('user-1');
+    const h = useHandBrew(updateBean, async () => {});
+    window.__brew = (device) => h.handleBrewHandBrew(beans[0], { cupStructureFamily: 'medium-washed' }, false, device);
+    window.__state = { beans: beans.length, loading: h.handBrewLoading, error: h.handBrewError, open: h.handBrewModal };
+    return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={h.handBrewBean}
+      deviceKey={h.handBrewRecipe?.device} loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
+      userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange} onPersistDose={h.persistDose} />;
+  }
+  createRoot(document.getElementById('root')).render(<App />);`;
+const mocks = {
+  'firebase/firestore': `const none = () => ({});
+    const read = async (path) => ({ docs: (await (await fetch('/docs?' + path)).json()).map((row) => ({ id: row.id, data: () => row })) });
+    export const collection = (db, ...path) => path.join('/');
+    export const doc = (db, ...path) => path.at(-1);
+    export const getDocs = read;
+    export const onSnapshot = () => () => {};
+    export const updateDoc = async (id, fields) => {
+      const undefinedField = Object.keys(fields).find((key) => fields[key] === undefined);
+      if (undefinedField) throw new Error('Firestore refuses undefined: ' + undefinedField);
+      const { ok } = await fetch('/update', { method: 'POST', body: JSON.stringify(fields) });
+      if (!ok) throw new Error('Refused');
+    };
+    export { none as addDoc, none as setDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
+      none as query, none as where, none as getDoc, none as deleteField, none as runTransaction };`,
+  'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "user-1", getIdToken: async () => "placeholder" } });',
+  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => true, getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {}',
+  'firebase.js': 'export const db = {};',
+  'storage.js': 'export const deleteBeanPhoto = async () => {};',
+  'offlineCache.js': 'export const cacheRead = async () => null; export const cacheWrite = async () => {};',
+  'apiBase.js': 'export const API_BASE = ""; export const RUPHUS_API_BASE = ""; export const ruphusApiUrl = (path) => path;',
+  'fetchWithRetry.js': `export const fetchWithRetry = async () => (await fetch('/api/openai', { method: 'POST' })).json();`,
+  'useUserProfile.jsx': `const preferences = { brewMethod: 'v60', grinder: location.hash.slice(1) || 'fellow-ode-gen2' };
+    export const usePreferences = () => ({ preferences, updatePreferences: async () => {} });`,
+  'AuthContext.jsx': 'export const useAuthContext = () => ({ user: { uid: "user-1" } });',
+  'usePaywall.jsx': 'export const usePaywall = () => ({ requirePlan: async () => true });',
+};
+
+async function compile() {
+  const result = await build({
+    stdin: { contents: entry, resolveDir: root, loader: 'jsx' },
+    bundle: true, write: false, format: 'iife', jsx: 'automatic', loader: { '.png': 'empty', '.mp4': 'empty' },
+    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+    plugins: [{ name: 'mock-boundaries', setup(builder) {
+      builder.onResolve({ filter: /^(firebase\/(firestore|auth)|@capacitor\/core)$/ }, (args) => ({ path: args.path, namespace: 'mock' }));
+      builder.onLoad({ filter: /.*/, namespace: 'mock' }, (args) => ({ contents: mocks[args.path], loader: 'js' }));
+      builder.onLoad({ filter: /\.jsx?$/ }, (args) => {
+        const name = args.path.split('/').at(-1);
+        return args.path.startsWith(`${root}src/`) && Object.hasOwn(mocks, name) ? { contents: mocks[name], loader: 'js' } : undefined;
+      });
+    } }],
+  });
+  return result.outputFiles[0].text;
+}
+
+function startServer(script) {
+  const v60 = { ...generateV60Recipe({}, { dose: 15 }), userCoffeeGrams: 15 };
+  const store = createMemoryCommandStore({ uid: 'user-1' });
+  store.seedBean(BEAN_ID, { name: 'Test bean', process: 'Washed', roastLevel: 'Medium', beanResearch: { cupStructureFamily: 'medium-washed' }, handBrewRecipes: { v60 }, handBrewRecipe: v60 });
+  const log = { generated: 0, commands: [], refuse: false };
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    if (req.url.startsWith('/docs')) {
+      res.end(JSON.stringify(req.url.endsWith('beans') ? [store.getBean(BEAN_ID)] : []));
+    } else if (req.url === '/update' && log.refuse) {
+      res.statusCode = 503;
+      res.end();
+    } else if (req.url === '/update') {
+      const bean = store.getBean(BEAN_ID);
+      for (const [path, value] of Object.entries(JSON.parse(body))) {
+        const keys = path.split('.');
+        const last = keys.pop();
+        keys.reduce((target, key) => (target[key] ||= {}), bean)[last] = value;
+      }
+      store.seedBean(BEAN_ID, bean);
+      res.end('{}');
+    } else if (req.url === '/api/recipe-command') {
+      const { clientVersion: _version, commandCapabilities: _capabilities, ...command } = JSON.parse(body);
+      log.commands.push(command.slotKey);
+      try { res.end(JSON.stringify(store.execute(command))); } catch (error) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: error.code, message: error.message }));
+      }
+    } else if (req.url === '/api/openai') {
+      log.generated += 1;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ text: JSON.stringify(written) }));
+    } else {
+      res.setHeader('Content-Type', req.url === '/app.js' ? 'text/javascript' : 'text/html');
+      res.end(req.url === '/app.js' ? script : '<!doctype html><div id="root"></div><script src="/app.js"></script>');
+    }
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ store, log, server, url: `http://127.0.0.1:${server.address().port}` })));
+}
+
+const until = async (check, label) => {
+  const end = Date.now() + 8000;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error(`Timed out: ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+
+test('every hand brewer has a slot or is listed as slotless', () => {
+  const slotless = BREW_DEVICES.map(({ key }) => key).filter((device) => !slotForRecipe({ device }));
+  assert.deepEqual(slotless.sort(), [...SLOTLESS_DEVICES].sort());
+});
+
+test('slotless recipes survive a relaunch with their dose', async (t) => {
+  const script = await compile();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    await Promise.all(SLOTLESS_DEVICES.map((device) => t.test(device, async (sub) => {
+      const { store, log, server, url } = await startServer(script);
+      sub.after(() => { server.closeAllConnections(); server.close(); });
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const launch = async (error = null, grinder = 'fellow-ode-gen2') => {
+        const page = await context.newPage();
+        page.setDefaultTimeout(8000);
+        await page.goto(`${url}/#${grinder}`);
+        await page.waitForFunction(() => window.__state?.beans === 1);
+        await page.evaluate((name) => { void window.__brew(name); }, device);
+        await page.waitForFunction(() => window.__state.open && !window.__state.loading);
+        assert.equal(await page.evaluate(() => window.__state.error), error);
+        return page;
+      };
+      const saved = () => store.getBean(BEAN_ID).handBrewRecipes[device];
+      const v60Before = store.getBean(BEAN_ID).handBrewRecipes.v60;
+
+      log.refuse = true;
+      const first = await launch('This recipe is not saved yet. You can still brew it.');
+      assert.equal(saved(), undefined);
+      log.refuse = false;
+      await first.getByRole('button', { name: 'Try saving again' }).click();
+      await until(() => saved()?.coffeeGrams === 30, 'retry saved');
+      await first.getByRole('alert').waitFor({ state: 'detached' });
+      const less = first.getByRole('button', { name: 'Decrease coffee dose' });
+      for (let dose = 29; dose >= 10; dose -= 1) await less.click();
+      await first.getByRole('button', { name: 'Close' }).click();
+      await until(() => saved().userCoffeeGrams === 10, 'dose saved');
+      await first.close();
+
+      const second = await launch();
+      assert.equal(log.generated, 1, 'the saved recipe is reused');
+      await second.getByText('160g', { exact: true }).first().waitFor();
+      await second.close();
+
+      // The saved grind setting belongs to one grinder. A new grinder gets a
+      // new recipe, and the dose stays.
+      await (await launch(null, 'comandante-c40')).close();
+      assert.equal(log.generated, 2);
+      assert.equal(saved().userCoffeeGrams, 10);
+      assert.equal(saved().grinder, 'comandante-c40');
+
+      const bean = store.getBean(BEAN_ID);
+      assert.deepEqual(log.commands, [], 'no slot command is sent');
+      assert.deepEqual(bean.handBrewRecipes.v60, v60Before, 'the V60 recipe is untouched');
+      assert.equal(bean.handBrewRecipe.device, device, 'the flat field holds the latest recipe');
+      await context.close();
+    })));
+  } finally {
+    await browser.close();
+  }
+});
