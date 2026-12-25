@@ -205,6 +205,8 @@ export const V60_SOURCES = Object.freeze([
     grind: 'medium (中挽 on the 2021 card); the app starts at 850 microns',
     guideSeconds: 180, guideRangeSeconds: [175, 180], earlyPull: true,
     equalPours: { count: 6, bloomRestSeconds: 30, intervalSeconds: 25, gramsPerSecond: 5, finishSeconds: 180 },
+    // The 2024 deep-roast card: 12g/192g, about 3:00.
+    finishAtDose: { 12: { seconds: 180, url: 'https://note.com/xyzk7r/n/n1b73113f4200' } },
     inferredCadence: 'The card gives the pours and the finish, not when each pour after the bloom starts, so the app spaces them 25 seconds apart.',
     geometry: 'pour 1 over the whole bed; pour 2 in circles so the stream stirs the grounds a little; pours 3-6 a thin, quiet stream on the center only', agitation: 'no spoon, no swirl; only the second pour moves the grounds; the dripper comes off by 3:00', executableCadence: true,
   },

@@ -7,7 +7,7 @@
 
 import { generateKalitaRecipe, kalitaDoseProfile } from '../kalitaAdapter.js';
 import { validTimerEnd } from '../brewTimerSteps.js';
-import { createV60RatioExperiment, generateV60RecipeForTechnique, matchesPreviousMameyaSchedule, resizeShopV60, usesShopDoseSchedule, V60_EXPLICIT_RATIO_RULE_ID } from '../v60Adapter.js';
+import { createV60RatioExperiment, cardAtSourceDose, generateV60RecipeForTechnique, isTimedShopCard, matchesPreviousMameyaSchedule, resizeShopV60, resizeV60Card, usesShopDoseSchedule, V60_EXPLICIT_RATIO_RULE_ID } from '../v60Adapter.js';
 import { generateV60SwitchRecipe, resizeSwitchHybrid, switchResizeRatio } from '../v60SwitchAdapter.js';
 import { generateV60IcedRecipe } from '../v60IcedAdapter.js';
 import { generateKalitaIcedRecipe } from '../kalitaIcedAdapter.js';
@@ -114,7 +114,11 @@ function doseBounds(recipe, route) {
 
 // Shop timing changes even on a one-gram resize within a dose band.
 export function v60PreviewProfile(recipe, dose) {
-  if (usesShopDoseSchedule(recipe)) return `${recipe.technique}:${dose}`;
+  if (usesShopDoseSchedule(recipe) || isTimedShopCard(recipe)) return `${recipe.technique}:${dose}`;
+  return bandFor(dose);
+}
+
+function bandFor(dose) {
   return dose <= 18 ? 'small-10-18' : dose <= 24 ? 'medium-19-24' : 'large-25-30';
 }
 
@@ -534,10 +538,24 @@ export function createRecipePreview({ recipe, dose, requestedDose, ratio, target
   if (!checked.valid) throw new RecipePreviewError(checked.errors[0], `Recipe preview is unavailable: ${checked.errors.join(', ')}.`, checked);
   const targetDose = checked.dose;
   const targetRatioValue = checked.ratio;
-  const sourceProfile = profileFor(recipe, route, recipe.coffeeGrams);
-  const targetProfile = profileFor(recipe, route, targetDose);
-  const profileChanged = sourceProfile !== targetProfile;
   const recognizedSource = route === 'v60-hot' ? recognizedV60Source(sourceRecipe) : null;
+  const shopCard = route === 'v60-hot' && isTimedShopCard(recipe);
+  const card = route === 'v60-hot' && targetDose !== recipe.coffeeGrams && !usesShopDoseSchedule(recipe)
+    && (shopCard || recognizedSource?.customizedSchedule) ? cardAtSourceDose(recipe, configuration) : null;
+  // Pours someone changed on a shop card are theirs: inside a band, only the
+  // amounts follow the dose.
+  const ownPours = shopCard && !card && (!recognizedSource || recognizedSource.customizedSchedule);
+  const sourceProfile = ownPours ? bandFor(recipe.coffeeGrams) : profileFor(recipe, route, recipe.coffeeGrams);
+  const targetProfile = ownPours ? bandFor(targetDose) : profileFor(recipe, route, targetDose);
+  const profileChanged = sourceProfile !== targetProfile;
+  // The saved schedule can be the card's at a dose the generator times
+  // differently. Start again from the card instead of refusing it, so a dose
+  // shows one time whichever doses came before it.
+  if (card && profileChanged && card.coffeeGrams !== recipe.coffeeGrams) {
+    const techniqueLabel = sourceRecipe.techniqueLabel || card.techniqueLabel;
+    const preview = createRecipePreview({ recipe: { ...card, techniqueLabel }, dose: targetDose, ratio, targetRatio, intent, configuration, allowIced });
+    return { ...preview, recipePreview: { ...preview.recipePreview, baseDose: sourceRecipe.coffeeGrams, sourceLineage: sourceRecipe.sourceLineage } };
+  }
   const ratioChanged = route === 'v60-hot'
     && ratioNumber(targetRatioValue) !== ratioNumber(baseRatio(recipe, route));
   if (ratioChanged && !recognizedSource) {
@@ -560,6 +578,8 @@ export function createRecipePreview({ recipe, dose, requestedDose, ratio, target
     const useShopDose = route === 'v60-hot' && usesShopDoseSchedule(recipe) && ratio == null && targetRatio == null;
     const regenerated = useShopDose
       ? resizeShopV60(recipe, targetDose, configuration, intent)
+      : shopCard && ratio == null && targetRatio == null
+      ? resizeV60Card(recipe, targetDose, configuration, intent)
       : regeneratedPreview(recipe, route, targetDose, targetRatioValue, { intent, configuration });
     const checkedGenerated = validateRecipePreview(regenerated, { dose: targetDose, targetRatio: targetRatioValue });
     if (!checkedGenerated.valid) throw new RecipePreviewError('invalid-derived-recipe', `Derived recipe preview is unavailable: ${checkedGenerated.errors.join(', ')}.`, checkedGenerated);

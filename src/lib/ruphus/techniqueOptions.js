@@ -671,7 +671,9 @@ export function applyManualSourceDosePolicy(projection) {
     throw sourceProjectionError(
       checked.errors.includes('unsupported-dose-adaptation') ? 'unsupported-dose-adaptation' : 'source-dose-adaptation-invalid',
       checked.errors.includes('unsupported-dose-adaptation')
-        ? `This source supports an app dose guide only from ${checked.bounds?.[0]}g through ${checked.bounds?.[1]}g; choose a supported dose instead of changing the source schedule.`
+        ? checked.bounds
+          ? `This source supports an app dose guide only from ${checked.bounds[0]}g through ${checked.bounds[1]}g; choose a supported dose instead of changing the source schedule.`
+          : `This recipe only works at its own ${projection?.adaptation?.sourceDose}g dose.`
         : `The changed source dose cannot be presented as a timer-ready app guide: ${checked.errors.join(', ')}.`,
       checked,
     );

@@ -1,4 +1,5 @@
 import { resizeShopV60, usesShopDoseSchedule } from './v60Adapter.js';
+import { resizePickedCard } from './pickedCard.js';
 import { resizeSwitchHybrid, switchResizeRatio } from './v60SwitchAdapter.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration.js';
 
@@ -76,6 +77,10 @@ export function scaleRecipeForDose(recipe, newDose) {
   if (usesShopDoseSchedule(recipe)) {
     try { return resizeShopV60(recipe, newDose); } catch { return recipe; }
   }
+  try {
+    const card = resizePickedCard(recipe, newDose);
+    if (card) return card;
+  } catch { return recipe; }
 
   const divisor = parseRatioDivisor(recipe.ratio);
   if (divisor == null) return recipe;

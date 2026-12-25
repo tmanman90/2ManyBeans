@@ -128,7 +128,7 @@ assert.match(
 );
 assert.match(
   hook,
-  /if \(device === 'v60' && candidateMode === 'candidate' && !isV60Switch\) \{\s*\n\s*const icedResult = generateV60IcedWithFallback/,
+  /if \(device === 'v60' && candidateMode === 'candidate' && !isV60Switch && !savedIcedCard\) \{\s*\n\s*const icedResult = generateV60IcedWithFallback/,
   'fresh-generation path must skip generateV60IcedWithFallback for Switch hot requests'
 );
 assert.match(
