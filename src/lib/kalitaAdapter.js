@@ -14,13 +14,19 @@ const GRINDER_RANGES = {
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
+export function kalitaDoseProfile(size, dose) {
+  if (String(size) === '155') return dose > 18 ? '155-extended' : '155-small';
+  if (dose > 30) return 'large-185';
+  if (dose > 22) return '185-large';
+  return dose < 15 ? '185-small' : '185-standard';
+}
+
 export function normalizeKalitaConfiguration(config = {}) {
   const requestedDose = Number(config.dose);
   const rawSize = String(config.size || config.kalitaSize || '').replace('wave-', '');
   const size = normalizeKalitaSize(rawSize, requestedDose);
   const dose = normalizeKalitaDose(size, config.dose);
-  const doseProfile = dose > 30 ? 'large-185' : size === '155' ? (dose > 18 ? '155-extended' : '155-small') : dose <= 22 ? '185-standard' : '185-large';
-  return { size, dose, doseProfile, defaultedSize: rawSize !== '155' && rawSize !== '185', defaultedDose: config.dose == null || !Number.isFinite(requestedDose) };
+  return { size, dose, doseProfile: kalitaDoseProfile(size, dose), defaultedSize: rawSize !== '155' && rawSize !== '185', defaultedDose: config.dose == null || !Number.isFinite(requestedDose) };
 }
 
 function buildGrind(grinder, targetMicrons) {
@@ -93,9 +99,12 @@ function bloomAction(key, bloom) {
 // finishes 2:30-3:00 (Ozone, Drop, Foundation), 185 at 20-22g 2:45-3:45
 // (Onyx, Madcap), 185 at 25-30g 3:00-4:00 (Drop, Onyx, Ozone, George Howell).
 // Doses above 22g split the water into four pours like Drop's 30g Wave 185
-// recipe so no single pour overfills the brewer.
+// recipe so no single pour overfills the brewer. Below 15g the 185 bed is
+// thinner than the 155's at the same dose and drains at least as fast, so it
+// takes the 155's shorter clock (app estimate, no published 185 recipe there).
 const KALITA_SCHEDULES = {
   '155-small': { pours: [[40, 0.45], [75, 1]], totalSeconds: 165 },
+  '185-small': { pours: [[40, 0.45], [75, 1]], totalSeconds: 165 },
   '155-extended': { pours: [[40, 0.4], [65, 0.7], [90, 1]], totalSeconds: 195 },
   '185-standard': { pours: [[40, 0.45], [90, 1]], totalSeconds: 195 },
   '185-large': { pours: [[45, 0.4], [70, 0.6], [95, 0.8], [120, 1]], totalSeconds: 225 },
@@ -163,7 +172,7 @@ export function generateKalitaRecipe(intent = {}, configuration = {}) {
   const totalBrewTimeSeconds = schedule.totalSeconds + clamp(intent.contactTimeAdjustmentSeconds || 0, -15, 30);
   const reasonCodes = [
     ...(intent.reasonCodes || []), technique.code,
-    config.doseProfile === '155-extended' ? 'WAVE_155_EXTENDED_DOSE_PROFILE' : config.size === '155' ? 'WAVE_155_SMALL_BED_PROFILE' : 'WAVE_185_DEEPER_BED_PROFILE',
+    config.doseProfile === '155-extended' ? 'WAVE_155_EXTENDED_DOSE_PROFILE' : config.size === '155' ? 'WAVE_155_SMALL_BED_PROFILE' : config.doseProfile === '185-small' ? 'WAVE_185_SMALL_DOSE_PROFILE' : 'WAVE_185_DEEPER_BED_PROFILE',
     config.doseProfile === 'large-185' && 'LARGE_DOSE_EXTENDED_DRAWDOWN',
     config.defaultedSize && 'DEFAULTED_KALITA_SIZE', config.defaultedDose && 'DEFAULTED_KALITA_DOSE',
   ].filter(Boolean);

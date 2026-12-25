@@ -116,8 +116,8 @@ assert.deepEqual(
 
 assert.equal(selectKalitaIcedTechnique({}, { size: '185', dose: 31 }).id, 'wave-185-large-spiral-direct');
 assert.equal(validateKalitaIcedCandidate({ ...standard185, sourceLineage: { ...standard185.sourceLineage, parameterSources: { ...standard185.sourceLineage.parameterSources, grind: 'reddit' } } }).valid, false);
-assert.throws(() => generateKalitaIcedRecipe({}, { size: '155', dose: 21 }), /between 12g and 20g/);
-assert.throws(() => generateKalitaIcedRecipe({}, { size: '185', dose: 14 }), /between 15g and 36g/);
+assert.throws(() => generateKalitaIcedRecipe({}, { size: '155', dose: 21 }), /between 10g and 20g/);
+assert.throws(() => generateKalitaIcedRecipe({}, { size: '185', dose: 9 }), /between 10g and 36g/);
 assert.equal(generateKalitaIcedFallback({ size: '185', dose: 20 }).fallback, true);
 assert.equal(generateKalitaIcedFallback({ size: '155', dose: 20, chillingMethod: 'brew-over-ice' }).chillingMethod, 'brew-over-ice');
 

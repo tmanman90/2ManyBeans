@@ -47,7 +47,7 @@ export function normalizeKalitaIcedConfiguration(configuration = {}) {
       ? configuration.chillingMethod
       : 'auto',
     configurationKey: kalitaIcedConfigurationKey(size),
-    doseProfile: size === '155' ? 'wave-155-12-20' : dose > 30 ? 'wave-185-31-36' : 'wave-185-15-30',
+    doseProfile: size === '155' ? 'wave-155-10-20' : dose > 30 ? 'wave-185-31-36' : 'wave-185-10-30',
     bounds,
   };
 }
