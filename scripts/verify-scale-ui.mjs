@@ -135,7 +135,9 @@ try {
     if (query === 'kasuya') await brew.getByText(/Wet the whole bed to 40g/).waitFor();
     return brew;
   }
-  for (const query of ['kasuya', 'kasuya&finalRate=3.6', 'kasuya&finalRate=20&manualStart']) {
+  // A US phone reads in Fahrenheit until Settings says otherwise.
+  for (const query of ['kasuya', 'kasuya&finalRate=3.6', 'kasuya&finalRate=20&manualStart&unit=C']) {
+    const cool = query.includes('unit=C') ? '80°C' : '176°F';
     const slow = query.includes('3.6');
     const early = query.includes('manualStart');
     const kasuya = await startScaleRecipe(query);
@@ -147,17 +149,20 @@ try {
     await advanceKasuya(50);
     await kasuya.getByText(/Leave the valve open. Pour to 200g/).waitFor();
     await kasuya.clock.runFor(early ? 11500 : 8500);
-    await kasuya.getByText('Cool kettle to 80°C').waitFor();
+    await kasuya.getByText(`Cool kettle to ${cool}`).waitFor();
     assert.equal(await kasuya.getByText('Stop pouring').count(), 0);
     if (shots) await kasuya.screenshot({ path: shots + '/kasuya-cool.png', animations: 'disabled' });
     await advanceKasuya(37);
-    await kasuya.getByText(/Close the valve. Pour to 300g at 80°C/).waitFor();
+    await kasuya.getByText(`Close the valve. Pour to 300g at ${cool}`, { exact: false }).waitFor();
+    assert.equal(await kasuya.getByText(cool.endsWith('C') ? '°F' : '°C', { exact: false }).count(), 0);
     if (slow) {
       await advanceKasuya(21);
       await kasuya.getByText('Finish pouring to start the steep').waitFor();
     }
     await kasuya.clock.runFor(early ? 6000 : 8500);
     await kasuya.getByText(/until open/).waitFor();
+    // The last pour is behind you: its chip is done, like the ones before it.
+    assert.equal(await kasuya.getByText('Pour 4', { exact: true }).locator('svg').count(), 1);
     if (shots && slow) await kasuya.screenshot({ path: shots + '/kasuya-steep.png', animations: 'disabled' });
     await advanceKasuya(18);
     await kasuya.getByText(/until open/).waitFor();
@@ -165,6 +170,21 @@ try {
     await kasuya.getByText(/Open the valve and let the coffee drain fully/).waitFor();
     await kasuya.close();
   }
+
+  // Pouring before the kettle countdown ends moves the timer to that pour, so
+  // its flow and speed show, and the steep still counts from the target.
+  const ahead = await startScaleRecipe('kasuya&thirdRate=4');
+  await ahead.clock.fastForward(108000);
+  await ahead.clock.runFor(4000);
+  await ahead.getByText('Cool kettle to 176°F').waitFor();
+  await ahead.clock.fastForward(20000);
+  await ahead.clock.runFor(5000);
+  await ahead.getByText(/Aim 11 g\/s/).waitFor();
+  assert.equal(await ahead.getByText('Cool kettle to 176°F').count(), 0);
+  if (shots) await ahead.screenshot({ path: shots + '/kasuya-ahead.png', animations: 'disabled' });
+  await ahead.clock.runFor(7000);
+  await ahead.getByText(/0:(19|2\d) until open/).waitFor();
+  await ahead.close();
 
   const mameya = await startScaleRecipe('mameyaV60');
   await mameya.getByText('Lift at 1:40', { exact: true }).waitFor();
@@ -289,6 +309,20 @@ try {
   await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
   await plain.getByText(/Lift the dripper while a shallow pool/).waitFor();
   if (shots) await plain.screenshot({ path: shots + '/glitch-plain.png', animations: 'disabled' });
+  // Without a scale, every timed pour names its speed, the last one included.
+  for (const [query, pours] of [
+    ['kasuya', [[2, '40g total · pour at 5 g/s'], [41, '120g total · pour at 5 g/s'], [50, '200g total · pour at 10 g/s'], [45, '300g total · pour at 11 g/s']]],
+    ['kasuya46', [[46, '120g total · pour at 7 g/s'], [115, '300g total · pour at 6 g/s']]],
+  ]) {
+    await plain.goto(url + '?' + query);
+    await plain.getByText('BREWING', { exact: true }).waitFor();
+    for (const [seconds, copy] of pours) {
+      await plain.clock.fastForward(seconds * 1000 - 200);
+      await plain.clock.runFor(200);
+      await plain.getByText(copy, { exact: true }).waitFor();
+      if (shots) await plain.screenshot({ path: `${shots}/${query}-plain-${seconds}.png`, animations: 'disabled' });
+    }
+  }
   await plain.goto(url + '?leaves20');
   await plain.getByText('BREWING', { exact: true }).waitFor();
   await plain.getByText(/Pour 46g over about 9 seconds/).waitFor();

@@ -305,6 +305,7 @@ export function buildTimerSteps(recipe) {
   const total = effective.totalBrewTimeSeconds;
   if (!validTimerEnd(steps.at(-1), total)) return null;
   const out = [];
+  let pace = null;
   for (let i = 0; i < steps.length; i++) {
     const start = steps[i].timeSeconds;
     if (typeof start !== 'number') return null;
@@ -323,7 +324,15 @@ export function buildTimerSteps(recipe) {
       const grams = step.waterTotal - (steps[i - 1]?.waterTotal || 0);
       step = { ...step, gramsPerSecond, pourSeconds: Math.max(3, Math.round(grams / gramsPerSecond)), waitForPour: i === 2 };
     }
-    out.push({ index: i, startSeconds: start, durationSeconds: nextStart - start, step: withPourFlow(step, steps[i - 1]?.waterTotal ?? 0) });
+    const previousWater = steps[i - 1]?.waterTotal ?? 0;
+    step = withPourFlow(step, previousWater);
+    if (step.waterTotal > previousWater) {
+      // Kasuya's 4:6 times every pulse but the last. A later pour with no
+      // length of its own keeps the pace of the pour before it.
+      if (!step.gramsPerSecond && pace) step = { ...step, gramsPerSecond: pace };
+      pace = step.gramsPerSecond || pace;
+    }
+    out.push({ index: i, startSeconds: start, durationSeconds: nextStart - start, step });
   }
   return out;
 }

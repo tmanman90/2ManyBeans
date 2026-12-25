@@ -8,6 +8,7 @@ import { Btn } from './Btn';
 import { DoseStepperCard } from './DoseStepperCard';
 import { ExternalLink, Coffee, RefreshCw, AlertTriangle, Share2, Snowflake, ArrowLeft } from 'lucide-react';
 import { usePreferences } from '../hooks/useUserProfile';
+import { useTemperature } from '../hooks/useTemperature.js';
 import { GRINDER_LABELS, formatAidenGrindValues } from '../lib/brewMethods';
 import { Capacitor } from '@capacitor/core';
 import { RecipeShareCard, captureShareCard, offScreenStyle } from './ShareCard';
@@ -219,7 +220,7 @@ const TempRow = ({ label, temps }) => (
               color: C.text,
               fontFeatureSettings: "'tnum'",
               lineHeight: 1,
-            }}>{t}°</span>
+            }}>{t}</span>
           </div>
         ))}
       </div>
@@ -228,6 +229,7 @@ const TempRow = ({ label, temps }) => (
 );
 
 const TempCard = ({ recipe }) => {
+  const { unit, format } = useTemperature();
   const rows = [
     { label: 'Bloom', temps: [recipe.bloomTemperature] },
     recipe.ssPulseTemperatures && { label: 'Single', temps: recipe.ssPulseTemperatures },
@@ -244,12 +246,12 @@ const TempCard = ({ recipe }) => {
     }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <SectionLabel>Temperature curve</SectionLabel>
-        <div style={{ ...type.caption, color: C.textLight, fontFeatureSettings: "'tnum'" }}>°C</div>
+        <div style={{ ...type.caption, color: C.textLight, fontFeatureSettings: "'tnum'" }}>°{unit}</div>
       </div>
       {rows.map((r, i) => (
         <div key={r.label}>
           {i > 0 && <div style={{ borderTop: `1px solid ${RULE_SOFT}` }} />}
-          <TempRow label={r.label} temps={r.temps} />
+          <TempRow label={r.label} temps={r.temps.map((celsius) => format(celsius).slice(0, -1))} />
         </div>
       ))}
     </div>

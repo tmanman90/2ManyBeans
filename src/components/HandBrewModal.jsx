@@ -9,6 +9,7 @@ import { BrewTimer } from './BrewTimer';
 import { DoseStepperCard } from './DoseStepperCard';
 import { Coffee, Droplets, Thermometer, RefreshCw, Play, Scale, Snowflake, ArrowLeft } from 'lucide-react';
 import { usePreferences } from '../hooks/useUserProfile';
+import { useTemperature } from '../hooks/useTemperature.js';
 import { GRINDER_LABELS } from '../lib/brewMethods';
 import { timerRecipeForMode } from '../lib/brewTimerRecipe';
 import { transformToFlashBrew } from '../lib/flashBrewTransform';
@@ -143,6 +144,7 @@ const sourceFinishGuidance = (finish, clockOrigin, brewer) => {
 };
 
 const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferences, onStart, onCoffeeGramsChange, onPreviewSave, disabled, previewPending, previewError, previewDoseError, previewStale, previewMode, error, onClose, attemptId, extraFooter }) => {
+  const { text } = useTemperature();
   const source = projection?.sourceSnapshot || projection?.sourceExecution || {};
   const display = manualSourceDisplay(projection);
   const stages = display.stages?.length
@@ -222,7 +224,7 @@ const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferen
         <div role="note" style={{ background: C.amberBg, borderRadius: radius.lg, padding: '12px 16px', marginBottom: 14, border: `1px solid ${C.accentLight}` }}>
           <SectionLabel style={{ color: C.accent, marginBottom: 6 }}>Prepare before the clock</SectionLabel>
           <ol style={{ margin: 0, paddingLeft: 20, color: C.text, lineHeight: 1.5 }}>
-            {projection.preparation.map((instruction, index) => <li key={index}>{instruction}</li>)}
+            {projection.preparation.map((instruction, index) => <li key={index}>{text(instruction)}</li>)}
           </ol>
         </div>
       )}
@@ -232,11 +234,11 @@ const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferen
         <ol style={{ display: 'grid', gap: 10, margin: 0, paddingLeft: 22, color: C.text }}>
           {stages.map((stage) => (
             <li key={stage.id} style={{ paddingLeft: 2, lineHeight: 1.45 }}>
-              <div style={{ fontSize: 14 }}>{stage.label}</div>
+              <div style={{ fontSize: 14 }}>{text(stage.label)}</div>
               <div style={{ ...type.caption, color: C.textMuted, marginTop: 3 }}>
                 {sourceStageQuantity(stage) && <span>{sourceStageQuantity(stage)} · </span>}
                 {stage.valve && <span>Valve {stage.valve} · </span>}
-                {sourceTriggerLabel(stage, projection)}
+                {text(sourceTriggerLabel(stage, projection))}
               </div>
             </li>
           ))}
@@ -251,13 +253,13 @@ const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferen
 
       {projection?.temperature && (
         <div style={{ ...type.body, color: C.textMuted, margin: '-2px 4px 12px' }}>
-          Water temperature: {projection.temperature.value == null ? projection.temperature.description : `${projection.temperature.value}°${projection.temperature.unit}`}
+          Water temperature: {text(projection.temperature.value == null ? projection.temperature.description : `${projection.temperature.value}°${projection.temperature.unit}`)}
         </div>
       )}
 
       {projection?.adaptation?.disclosure && (
         <div role="note" style={{ ...type.caption, color: C.textMuted, background: C.bgDeep, borderRadius: radius.md, padding: '10px 12px', marginBottom: 12, lineHeight: 1.45 }}>
-          {readableSourceDisclosure(projection.adaptation.disclosure)}
+          {text(readableSourceDisclosure(projection.adaptation.disclosure))}
         </div>
       )}
 
@@ -549,12 +551,6 @@ const phaseMessages = {
   },
 };
 
-const renderTemp = (wt) => {
-  const c = typeof wt.celsius === 'number' ? wt.celsius : String(wt.celsius).replace(/[^\d.]/g, '');
-  const f = typeof wt.fahrenheit === 'number' ? wt.fahrenheit : String(wt.fahrenheit).replace(/[^\d.]/g, '');
-  return `${c}°C / ${f}°F`;
-};
-
 const renderGuideRange = (recipe) => {
   const range = recipe?.guideRangeSeconds;
   if (Array.isArray(range) && range.length === 2 && range.every(Number.isFinite)) {
@@ -588,7 +584,7 @@ const GrindDisplay = ({ grindSize, grinderName, preferences, accentColor }) => {
 };
 
 // ── Refined step timeline with numbered spine ──────────────────────────────────
-const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent }) => (
+const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) => (
   <div style={{ marginBottom: 14 }}>
     <SectionLabel style={{ marginBottom: 12 }}>Steps</SectionLabel>
     <div style={{ position: 'relative', paddingLeft: 32 }}>
@@ -658,7 +654,7 @@ const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent }) => (
                     {step.name}
                   </div>
                 )}
-                <div style={{ ...type.bodyL, color: C.text, lineHeight: 1.4 }}>{step.action}</div>
+                <div style={{ ...type.bodyL, color: C.text, lineHeight: 1.4 }}>{text(step.action)}</div>
                 {step.waterTotal > 0 && (
                   <div style={{ ...type.caption, color: C.textMuted, marginTop: 3 }}>
                     Total water: {step.waterTotal}{step.waterUnit || 'g'}
@@ -682,6 +678,9 @@ export const HandBrewModal = ({
   sourceTimerState = null, onSourceTimerStateChange = null, sourceTimerBinding = null,
 }) => {
   const { preferences } = usePreferences();
+  const { text, format } = useTemperature();
+  // Older saved recipes hold the number as text, such as "93°C".
+  const renderTemp = (waterTemp) => format(Number(String(waterTemp.celsius).replace(/[^\d.]/g, '')));
   const grinderKey = preferences?.grinder || 'fellow-ode-gen2';
   const grinderName = GRINDER_LABELS[grinderKey] || preferences?.grinderCustomName || 'Grinder';
   const msg = phaseMessages[phase] || phaseMessages.recipe;
@@ -1017,7 +1016,7 @@ export const HandBrewModal = ({
             <button type="button" disabled={loading} onClick={() => onV60VariantChange('switch')}
               style={{ ...type.body, width: '100%', marginBottom: 14, minHeight: 46, background: C.amberBg,
                 color: C.accent, border: `1px solid ${C.accentLight}`, borderRadius: radius.lg, fontWeight: 800 }}>
-              Use Kasuya Hybrid · 90°C → 80°C
+              Use Kasuya Hybrid · {format(90)} → {format(80)}
             </button>
           )}
 
@@ -1072,15 +1071,15 @@ export const HandBrewModal = ({
               }}
             >
               <SectionLabel style={{ color: C.accent, marginBottom: 5 }}>Pouring technique</SectionLabel>
-              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{recipe.techniqueInstruction}</div>
+              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{text(recipe.techniqueInstruction)}</div>
             </div>
           )}
 
           {displayRecipe.candidate && displayedTechniqueReasoning && (
             <div role="note" style={{ background: C.amberBg, borderRadius: radius.lg, padding: '12px 16px', marginBottom: 14, border: `1px solid ${C.accentLight}` }}>
               <SectionLabel style={{ color: C.accent, marginBottom: 5 }}>Why this technique</SectionLabel>
-              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{displayedTechniqueReasoning}</div>
-              {displayRecipe.sourceLineage?.adaptation && <div style={{ ...type.caption, color: C.textMuted, marginTop: 5 }}>{displayRecipe.sourceLineage.adaptation}</div>}
+              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{text(displayedTechniqueReasoning)}</div>
+              {displayRecipe.sourceLineage?.adaptation && <div style={{ ...type.caption, color: C.textMuted, marginTop: 5 }}>{text(displayRecipe.sourceLineage.adaptation)}</div>}
             </div>
           )}
 
@@ -1143,14 +1142,14 @@ export const HandBrewModal = ({
                   </div>
                 )) : (
                   <div style={{ fontFamily: fonts.heading, fontSize: 16, fontWeight: 600, color: C.text, marginTop: 2 }}>
-                    {displayRecipe.sourceTemperatureLabel || (displayRecipe.waterTemp2
+                    {text(displayRecipe.sourceTemperatureLabel) || (displayRecipe.waterTemp2
                       ? `${renderTemp(displayRecipe.waterTemp)} → ${renderTemp(displayRecipe.waterTemp2)}`
                       : renderTemp(displayRecipe.waterTemp))}
                   </div>
                 )}
                 {displayRecipe.sourceTemperatureRange && (
                   <div style={{ ...type.caption, color: C.textMuted, marginTop: 4 }}>
-                    Published range {displayRecipe.sourceTemperatureRange}
+                    Published range {text(displayRecipe.sourceTemperatureRange)}
                   </div>
                 )}
               </div>
@@ -1161,13 +1160,14 @@ export const HandBrewModal = ({
             <div role="note" style={{ background: C.cardMuted, borderRadius: radius.lg, padding: '12px 16px', marginBottom: 14, border: `1px solid ${C.borderLight}` }}>
               <SectionLabel style={{ marginBottom: 6 }}>Prepare before the clock</SectionLabel>
               <ol style={{ margin: 0, paddingLeft: 20, color: C.text, lineHeight: 1.5 }}>
-                {displayRecipe.prepSteps.map((step, index) => <li key={index}>{step.action}</li>)}
+                {displayRecipe.prepSteps.map((step, index) => <li key={index}>{text(step.action)}</li>)}
               </ol>
             </div>
           )}
 
           {/* Steps */}
           <StepTimeline
+            text={text}
             steps={displayRecipe.steps}
             timelineColor={C.borderLight}
             accentColor={C.accent}
@@ -1176,7 +1176,7 @@ export const HandBrewModal = ({
           {(directIcedRecipe || sourceProjection) && displayRecipe.postBrewSteps?.length > 0 && <section aria-label="After brewing" style={{ marginBottom: 14 }}>
             <SectionLabel>{sourceProjection ? 'After the source method' : 'After brewing'}</SectionLabel>
             <ol style={{ margin: 0, paddingLeft: 20, color: C.text, lineHeight: 1.5 }}>
-              {displayRecipe.postBrewSteps.map((step, index) => <li key={index}>{step.action}</li>)}
+              {displayRecipe.postBrewSteps.map((step, index) => <li key={index}>{text(step.action)}</li>)}
             </ol>
           </section>}
 
@@ -1208,7 +1208,7 @@ export const HandBrewModal = ({
               boxShadow: shadows.e1,
             }}>
               <SectionLabel style={{ color: C.green, marginBottom: 6 }}>{displayRecipe.device === 'v60' ? 'Drawdown tip' : 'Tasting tip'}</SectionLabel>
-              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{currentPourOverTips(displayRecipe)}</div>
+              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{text(currentPourOverTips(displayRecipe))}</div>
             </div>
           )}
 
@@ -1222,7 +1222,7 @@ export const HandBrewModal = ({
               lineHeight: 1.6,
               padding: '0 4px',
             }}>
-              {displayRecipe.reasoning}
+              {text(displayRecipe.reasoning)}
             </div>
           )}
 
@@ -1385,9 +1385,9 @@ export const HandBrewModal = ({
             )}
             {icedRecipe.reasoning && (
               <div role="note" style={{ ...type.body, color: C.textMuted, lineHeight: 1.5, marginTop: 8 }}>
-                {icedRecipe.reasoning}
+                {text(icedRecipe.reasoning)}
                 {icedRecipe.sourceLineage?.adaptation && (
-                  <div style={{ ...type.caption, color: C.textLight, marginTop: 5 }}>{icedRecipe.sourceLineage.adaptation}</div>
+                  <div style={{ ...type.caption, color: C.textLight, marginTop: 5 }}>{text(icedRecipe.sourceLineage.adaptation)}</div>
                 )}
               </div>
             )}
@@ -1495,11 +1495,12 @@ export const HandBrewModal = ({
             <div role="note" style={{ background: ICE_TILE_BG, borderRadius: radius.lg, padding: '12px 16px', marginBottom: 14, border: `1px solid ${ICE_RULE}` }}>
               <SectionLabel style={{ color: C.frost, marginBottom: 6 }}>Prepare before the clock</SectionLabel>
               <ol style={{ margin: 0, paddingLeft: 20, color: C.text, lineHeight: 1.5 }}>
-                {icedRecipe.prepSteps.map((step, index) => <li key={index}>{step.action}</li>)}
+                {icedRecipe.prepSteps.map((step, index) => <li key={index}>{text(step.action)}</li>)}
               </ol>
             </div>
           )}
           <StepTimeline
+            text={text}
             steps={icedRecipe.steps}
             timelineColor={ICE_RULE}
             accentColor={C.accent}
@@ -1509,7 +1510,7 @@ export const HandBrewModal = ({
           {icedRecipe.postBrewSteps?.length > 0 && (
             <div role="note" style={{ background: ICE_TILE_BG, borderRadius: radius.lg, padding: '12px 16px', marginBottom: 14, border: `1px solid ${ICE_RULE}` }}>
               <SectionLabel style={{ color: C.frost, marginBottom: 6 }}>After Finish Brew</SectionLabel>
-              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{icedRecipe.postBrewSteps[0].action}</div>
+              <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>{text(icedRecipe.postBrewSteps[0].action)}</div>
             </div>
           )}
 

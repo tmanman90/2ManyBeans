@@ -559,7 +559,10 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       } else if (device === 'v60' && !isV60Switch && usesShopDoseSchedule(generationOverrides.doseRecipe)) {
         recipe = resizeShopV60(generationOverrides.doseRecipe, candidateDose, { grinder: grinderKey });
       }
-      const doseRecipe = generationOverrides.doseRecipe;
+      // A saved Kasuya recipe from older rules takes the new timing and keeps
+      // its tuned grind, ratio and temperature.
+      const doseRecipe = generationOverrides.doseRecipe
+        || (!forceRegenerate && recipeMatchesSource(bean, cachedCandidate) ? cachedCandidate : null);
       if (isV60Switch && doseRecipe?.technique === KASUYA_HYBRID && doseRecipe.grinder === grinderKey) {
         recipe = resizeSwitchHybrid(doseRecipe, candidateDose, parseRatioDivisor(doseRecipe.ratio));
       }

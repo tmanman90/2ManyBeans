@@ -1,9 +1,11 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { C, radius, shadows, type as typeScale } from '../../styles/theme';
+import { useTemperature } from '../../hooks/useTemperature.js';
 import { holdBackScan } from '../../lib/streamChat';
 import { stripMarkdown } from '../../lib/textFormat';
 
 export const StreamingBubble = forwardRef(function StreamingBubble({ onFlush }, ref) {
+  const { text } = useTemperature();
   const textRef = useRef('');
   const rafRef = useRef(0);
   const revealedRef = useRef(0);
@@ -93,7 +95,7 @@ export const StreamingBubble = forwardRef(function StreamingBubble({ onFlush }, 
           '--chat-caret-color': C.accent,
         }}
       >
-        {display}
+        {text(display)}
       </div>
     </div>
   );
