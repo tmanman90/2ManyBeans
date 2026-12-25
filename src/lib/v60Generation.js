@@ -1,5 +1,6 @@
 import { generateV60Recipe, generateV60Fallback } from './v60Adapter.js';
 import { generateV60IcedRecipe, generateV60IcedFallback } from './v60IcedAdapter.js';
+import { V60_DOSE_BOUNDS } from '../data/v60Configuration.js';
 import { generateKasuyaSwitch, generateV60SwitchFallback, switchBeanConfiguration } from './v60SwitchAdapter.js';
 
 // Deterministic cutover boundary. Callers may inject generators in tests, but
@@ -47,14 +48,14 @@ export function generateV60IcedWithFallback({ intent = {}, configuration = {}, c
 export function v60DoseForRequest(value, fallback = 15) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return fallback;
-  return Math.max(12, Math.min(30, numeric));
+  return Math.max(V60_DOSE_BOUNDS.minDose, Math.min(V60_DOSE_BOUNDS.maxDose, numeric));
 }
 
 export function isDeterministicV60Hot(recipe) {
   return recipe?.candidate === true && recipe?.device === 'v60' && recipe?.mode === 'hot';
 }
 
-// Switch dose bounds (15-30g) differ from classic V60 (12-30g) — see
+// Switch dose bounds (15-30g) differ from classic V60 (10-30g) — see
 // docs/data/v60SwitchConfiguration.js. Callers routing a Switch request
 // should clamp against this instead of v60DoseForRequest.
 export function v60SwitchDoseForRequest(value, fallback = 20) {

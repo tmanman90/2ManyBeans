@@ -2,6 +2,7 @@ import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, 
 import { brewRoastBand } from './recipeEvidence.js';
 import { MAMEYA_TIP, YIELD_TIP } from './pourOverCoaching.js';
 import { buildTimerSteps, isInstantLift, validTimerEnd } from './brewTimerSteps.js';
+import { V60_DOSE_BOUNDS } from '../data/v60Configuration.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
@@ -15,8 +16,7 @@ export const V60_EXPLICIT_RATIO_RULE_ID = 'v60-explicit-ratio-adaptation-v1';
 export const V60_EXPLICIT_RATIO_BOUNDS = Object.freeze([...(V60_RULES[V60_EXPLICIT_RATIO_RULE_ID]?.bounds?.ratio || [10, 25])]);
 // 90C is allowed because Koffee Mameya's house V60 runs at 90C.
 export const V60_REVIEWED_TEMPERATURE_BOUNDS = Object.freeze([90, 100]);
-const MIN_DOSE = 12;
-const MAX_DOSE = 30;
+const { minDose: MIN_DOSE, maxDose: MAX_DOSE } = V60_DOSE_BOUNDS;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 const round = (value) => Math.round(value);
@@ -39,7 +39,7 @@ export function normalizeV60Configuration(config = {}) {
     dose,
     grinder: config.grinder || 'fellow-ode-gen2',
     configurationKey: V60_CONFIGURATION_KEY,
-    doseProfile: dose <= 18 ? 'small-12-18' : dose <= 24 ? 'medium-19-24' : 'large-25-30',
+    doseProfile: dose <= 18 ? 'small-10-18' : dose <= 24 ? 'medium-19-24' : 'large-25-30',
   };
 }
 

@@ -12,6 +12,7 @@ import { generateV60SwitchRecipe, resizeSwitchHybrid, switchResizeRatio } from '
 import { generateV60IcedRecipe } from '../v60IcedAdapter.js';
 import { generateKalitaIcedRecipe } from '../kalitaIcedAdapter.js';
 import { kalitaDoseBounds } from '../../data/kalitaConfiguration.js';
+import { V60_DOSE_BOUNDS } from '../../data/v60Configuration.js';
 import { V60_SWITCH_DOSE_BOUNDS, V60_SWITCH_WATER_CAP_GRAMS, SWITCH_MAX_HYBRID_WATER } from '../../data/v60SwitchConfiguration.js';
 import { hasManualSourceProjection, isManualSourceRecipe, validateManualSourceRecipeSnapshot } from './contracts.js';
 import { MANUAL_SOURCE_PROJECTION_VERSION, manualSourceGrindSize } from '../manualSourceProjection.js';
@@ -31,8 +32,6 @@ import {
 
 export const RECIPE_PREVIEW_VERSION = 'ruphus-recipe-preview-v1';
 export const RECIPE_PREVIEW_TIMING_POLICY = 'preserve-source-timing-v1';
-
-const V60_BOUNDS = Object.freeze({ minDose: 12, maxDose: 30 });
 
 export class RecipePreviewError extends Error {
   constructor(code, message, details = {}) {
@@ -109,14 +108,14 @@ export function routeFor(recipe) {
 function doseBounds(recipe, route) {
   if (route === 'kalita-hot' || route === 'kalita-iced') return kalitaDoseBounds(recipe.kalitaSize);
   if (route === 'v60-switch-hot') return V60_SWITCH_DOSE_BOUNDS;
-  if (route === 'v60-hot' || route === 'v60-iced') return V60_BOUNDS;
+  if (route === 'v60-hot' || route === 'v60-iced') return V60_DOSE_BOUNDS;
   return null;
 }
 
 // Shop timing changes even on a one-gram resize within a dose band.
 export function v60PreviewProfile(recipe, dose) {
   if (usesShopDoseSchedule(recipe)) return `${recipe.technique}:${dose}`;
-  return dose <= 18 ? 'small-12-18' : dose <= 24 ? 'medium-19-24' : 'large-25-30';
+  return dose <= 18 ? 'small-10-18' : dose <= 24 ? 'medium-19-24' : 'large-25-30';
 }
 
 function profileFor(recipe, route, dose) {
@@ -124,7 +123,7 @@ function profileFor(recipe, route, dose) {
   if (route === 'kalita-hot') return dose > 30 ? 'large-185' : recipe.kalitaSize === '155' ? (dose > 18 ? '155-extended' : '155-small') : dose <= 22 ? '185-standard' : '185-large';
   if (route === 'kalita-iced') return recipe.kalitaSize === '155' ? 'wave-155-12-20' : dose > 30 ? 'wave-185-31-36' : 'wave-185-15-30';
   if (route === 'v60-switch-hot') return 'switch-15-30';
-  return 'v60-iced-12-30';
+  return 'v60-iced-10-30';
 }
 
 function recognizedV60Source(recipe) {
