@@ -33,6 +33,11 @@ import { generateSd1Recipe } from '../lib/sd1Generation';
 import { hydrateSavedSourceDose, previewSavedSourceDose, savedSourceDosePersistence } from '../lib/savedSourceDose';
 import { isManualBrewMethod } from '../lib/brewMethods';
 
+// TEMPORARY: the server has no recipe slot for Chemex, AeroPress and French
+// press yet and refuses every save of theirs with this message. Trying again
+// cannot help, so the sheet does not ask. Delete once the server accepts them.
+const isUnknownSlotRefusal = (error) => /^Unknown recipe slot\b/.test(error?.message || '');
+
 export function useHandBrew(updateBean, saveHandBrewTiming) {
   const mountedRef = useRef(true);
   const activeRequestRef = useRef(null);
@@ -128,7 +133,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       return true;
     } catch (writeError) {
       console.warn('[handBrew] recipe save failed:', writeError?.message || writeError);
-      if (isActive(rid)) {
+      if (isActive(rid) && !isUnknownSlotRefusal(writeError)) {
         setFailedSave({ beanId, payload });
         setHandBrewError('This recipe is not saved yet. You can still brew it.');
       }
