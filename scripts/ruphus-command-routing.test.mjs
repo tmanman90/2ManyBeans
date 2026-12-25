@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { commandForBeanUpdate, PROTECTED_KEYS, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../src/lib/recipeCommands.js';
+import { commandForBeanUpdate, createSaveIds, PROTECTED_KEYS, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../src/lib/recipeCommands.js';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 import { generateV60IcedRecipe } from '../src/lib/v60IcedAdapter.js';
 
@@ -78,4 +78,23 @@ test('mixed hot and iced editor payloads split into ordered selected-slot comman
   assert.equal(commandForBeanUpdate(bean, groups[0]).slotKey, 'v60_hot');
   assert.equal(commandForBeanUpdate(bean, groups[1]).slotKey, 'v60_iced');
   assert.notDeepEqual(groups[0], groups[1]);
+});
+
+test('a dose goes to the brewer it was set for, not to the last brewed one', () => {
+  const save = { 'handBrewRecipe.userCoffeeGrams': 16, 'handBrewRecipes.kalita.userCoffeeGrams': 16 };
+  const command = commandForBeanUpdate({ ...bean, handBrewRecipe: { ...recipe, device: 'v60' } }, save);
+  assert.deepEqual([command.mode, command.slotKey, command.dose], ['set_dose', 'kalita_hot', 16]);
+});
+
+test('only an unanswered save sent again keeps its id', () => {
+  const ids = createSaveIds();
+  const first = ids.idFor('bean-1:sd1_hot', { dose: 16 });
+  assert.equal(ids.idFor('bean-1:sd1_hot', { dose: 16 }), first, 'the reply was lost: same save');
+  ids.idFor('bean-1:aiden', { grind: 5 });
+  assert.equal(ids.idFor('bean-1:sd1_hot', { dose: 16 }), first, 'another slot does not matter');
+  ids.answered('bean-1:sd1_hot', first);
+  const again = ids.idFor('bean-1:sd1_hot', { dose: 16 });
+  assert.notEqual(again, first, 'answered: the same dose later is a new save');
+  ids.idFor('bean-1:sd1_hot', { dose: 15 });
+  assert.notEqual(ids.idFor('bean-1:sd1_hot', { dose: 16 }), again, 'another dose came in between');
 });
