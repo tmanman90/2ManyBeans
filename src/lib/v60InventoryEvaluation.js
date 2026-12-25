@@ -1,3 +1,4 @@
+import { V60_DOSE_BOUNDS } from '../data/v60Configuration.js';
 import { normalizeRecipeEvidence } from './recipeEvidence.js';
 import { buildExtractionIntent } from './extractionIntent.js';
 import { generateV60Recipe, validateV60Candidate } from './v60Adapter.js';
@@ -10,7 +11,7 @@ export function resolveV60Configuration(bean = {}) {
   const saved = bean.handBrewRecipes?.v60 || bean.handBrewRecipe || {};
   const rawDose = bean.userCoffeeGrams ?? saved.userCoffeeGrams ?? bean.v60Dose;
   const parsedDose = Number(rawDose);
-  const dose = Number.isFinite(parsedDose) && parsedDose >= 12 && parsedDose <= 30
+  const dose = Number.isFinite(parsedDose) && parsedDose >= V60_DOSE_BOUNDS.minDose && parsedDose <= V60_DOSE_BOUNDS.maxDose
     ? parsedDose
     : DEFAULT_V60_DOSE_GRAMS;
   const grinder = bean.grinder || saved.grinder || bean.v60Grinder || DEFAULT_V60_GRINDER;

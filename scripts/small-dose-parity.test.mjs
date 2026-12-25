@@ -6,6 +6,7 @@ import { V60_SWITCH_DOSE_BOUNDS } from '../src/data/v60SwitchConfiguration.js';
 import { KALITA_SOURCES } from '../src/data/manualSources/kalita.js';
 import { SWITCH_SOURCES } from '../src/data/manualSources/switch.js';
 import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
+import { AIDEN_ICED_MIN_DOSE, transformAiden, transformToFlashBrew } from '../src/lib/flashBrewTransform.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
 import { generateKalitaIcedRecipe } from '../src/lib/kalitaIcedAdapter.js';
 import { smallDoseTip } from '../src/lib/pourOverCoaching.js';
@@ -14,6 +15,7 @@ import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { adaptedDoseBounds, generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 import { generateKasuyaSwitch, generateV60SwitchRecipe } from '../src/lib/v60SwitchAdapter.js';
 import { v60SwitchDoseForRequest } from '../src/lib/v60Generation.js';
+import { resolveV60Configuration } from '../src/lib/v60InventoryEvaluation.js';
 
 // Every hand brewer goes down to the same dose (Tal, 2026-12-25).
 const MIN = 10;
@@ -92,4 +94,66 @@ assert.equal(tokyo.waterGrams, 160);
 assert.equal(tokyo.stages.at(-1).trigger.seconds, 120);
 assert.deepEqual(lift(tokyo), [180, 180]);
 assert.match(smallDoseTip(tokyo), /valve closed/);
+
+// Chemex, AeroPress and French press recipes come from a model and are scaled
+// in the sheet. Hot and iced, the step text has to agree with the water tile.
+const step = (timeSeconds, action, waterTotal) => ({ time: `${Math.floor(timeSeconds / 60)}:${String(timeSeconds % 60).padStart(2, '0')}`, timeSeconds, action, waterTotal });
+const written = {
+  chemex: [270, [step(0, 'Add 30g of medium-coarse coffee.', 0), step(10, 'Bloom with 60g water over the coffee.', 60), step(45, 'Pour to 288g.', 288), step(90, 'Pour to 480 grams.', 480)]],
+  aeropress: [150, [step(0, 'Add 30g coffee, then pour 480g water.', 480), step(120, 'Press gently.', 480)]],
+  'french-press': [540, [step(0, 'Pour 480g water over 30g coffee.', 480), step(240, 'Break the crust.', 480)]],
+};
+for (const [device, [totalBrewTimeSeconds, steps]] of Object.entries(written)) {
+  const saved = { device, coffeeGrams: 30, waterGrams: 480, ratio: '1:16', timerReady: true, totalBrewTimeSeconds, steps };
+  const hot = scaleRecipeForDose(saved, MIN);
+  const iced = transformToFlashBrew(hot, device, MIN);
+  assert.deepEqual([hot.coffeeGrams, hot.waterGrams], [10, 160], device);
+  assert.deepEqual([iced.coffeeGrams, iced.waterGrams, iced.iceGrams], [10, 96, 64], device);
+  for (const recipe of [hot, iced]) {
+    const text = recipe.steps.map((item) => item.action).join(' ');
+    assert.ok(buildTimerSteps(recipe)?.length, `${device} must run on the timer`);
+    assert.match(text, /\b10g (?:of medium-coarse )?coffee/, `${device} keeps the coffee dose`);
+    assert.match(text, new RegExp(`\\b${recipe.waterGrams} ?g`), `${device} names its own water`);
+    if (recipe.isIced) assert.doesNotMatch(text, /\b160 ?g/, `${device} iced must not name the hot water`);
+    if (device === 'chemex') assert.match(smallDoseTip(recipe), /slightly finer/);
+    else assert.equal(smallDoseTip(recipe), null, 'immersion brewers have no drain to correct');
+  }
+}
+
+// The iced split applies to water only, however the step words the coffee dose.
+const icedText = (device, dose, action, waterTotal) => {
+  const steps = [step(0, action, waterTotal), step(60, 'Finish.', dose * 16)];
+  const recipe = { device, coffeeGrams: dose, waterGrams: dose * 16, ratio: '1:16', timerReady: true, totalBrewTimeSeconds: 240, steps };
+  return transformToFlashBrew(recipe, device, dose).steps.find((item) => !item.isIceStep).action;
+};
+const wording = [
+  // [as written, water added in the step, iced text]
+  ['Add 30g coffee', 0, 'Add 30g coffee'],
+  ['Add ground coffee (30g)', 0, 'Add ground coffee (30g)'],
+  ['Add ground coffee (30g)', undefined, 'Add ground coffee (30g)'],
+  ['Add the 30g and level the bed', 0, 'Add the 30g and level the bed'],
+  ['Add the 30g and level the bed', undefined, 'Add the 30g and level the bed'],
+  ['Grind 30 grams medium-coarse', 0, 'Grind 30 grams medium-coarse'],
+  ['Coffee: 30g', 0, 'Coffee: 30g'],
+  ['Pour in the 30g and level the bed', 0, 'Pour in the 30g and level the bed'],
+  ['Rinse with hot water and add the 30g', 0, 'Rinse with hot water and add the 30g'],
+  ['Rinse with 200g water, discard, then tip in your dose of 30g.', 0, 'Rinse with 120g water, discard, then tip in your dose of 30g.'],
+  ['Add 30.4g of freshly ground coffee', 0, 'Add 30.4g of freshly ground coffee'],
+  ['Add ground coffee (30g), then bloom with 60g water', 60, 'Add ground coffee (30g), then bloom with 36g water'],
+  ['Add the 30g and level the bed, then bloom with 30g water', 30, 'Add the 30g and level the bed, then bloom with 18g water'],
+  ['Pour 480g water over the 30g of coffee', 480, 'Pour 288g water over the 30g of coffee'],
+  ['Bloom with 30g', 30, 'Bloom with 18g'],
+  ['Add 30g and swirl', 30, 'Add 18g and swirl'],
+  ['Pour 30g over the coffee', 30, 'Pour 18g over the coffee'],
+  ['Bloom the coffee (60g)', 60, 'Bloom the coffee (36g)'],
+  ['Add 60g to the coffee', 60, 'Add 36g to the coffee'],
+];
+for (const device of ['chemex', 'aeropress', 'french-press']) {
+  for (const [written30, waterTotal, expected] of wording) assert.equal(icedText(device, 30, written30, waterTotal), expected, `${device}: ${written30}`);
+}
+
+// The Aiden cannot brew under 150ml, so its iced dose stops at 15g.
+assert.equal(AIDEN_ICED_MIN_DOSE, 15);
+assert.equal(transformAiden({}, AIDEN_ICED_MIN_DOSE).brewWaterMl, 150);
+assert.equal(resolveV60Configuration({ userCoffeeGrams: 10 }).dose, 10);
 console.log('small dose parity passed');
