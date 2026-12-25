@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
-import { generateV60Recipe } from '../src/lib/v60Adapter.js';
+import { generateV60Recipe, generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
+import { buildSourceContextHash } from '../src/lib/sourceInsights.js';
 import { generateSd1Recipe } from '../src/lib/sd1Generation.js';
 import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
 
@@ -37,7 +38,9 @@ const entry = `
     window.__sourceDose = h.handleSourceCoffeeGramsChange;
     window.__dose = (grams) => (h.handBrewRecipe.sourceProjection ? h.handleSourceCoffeeGramsChange : h.handleCoffeeGramsChange)(grams);
     window.__update = (fields) => updateBean(beans[0].id, fields);
-    window.__state = { beans: beans.length, shown: h.handBrewRecipe?.coffeeGrams, loading: h.handBrewLoading };
+    window.__state = { beans: beans.length, shown: h.handBrewRecipe?.coffeeGrams, technique: h.handBrewRecipe?.technique, steps: h.handBrewRecipe?.steps, iced: h.handBrewIcedRecipe?.technique, icedError: h.handBrewIcedError, loading: h.handBrewLoading };
+    window.__retryIced = h.onRetryIced;
+    window.__regenerate = h.onRegenerate;
     return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={bean}
       loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
       userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange}
@@ -314,6 +317,72 @@ test('recipe saves', async (t) => {
       await context.close();
       if (recipe && device !== 'v60') assert.deepEqual(control.store.getBean(BEAN_ID).handBrewRecipes.v60, v60, 'the V60 recipe keeps its own dose');
     })));
+
+    // 2026-12-25: a dose change swapped the card Tal picked for the app's own.
+    const seedOpen = async (sub, device, fields) => {
+      const { control, server, url } = await startServer(script);
+      sub.after(() => { server.closeAllConnections(); server.close(); });
+      const bean = control.store.getBean(BEAN_ID);
+      const sourceContextHash = buildSourceContextHash({ id: BEAN_ID, ...bean });
+      control.store.seedBean(BEAN_ID, { ...bean, ...fields(sourceContextHash) });
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(8000);
+      const launch = async () => {
+        await page.goto(`${url}/?native`);
+        await page.waitForFunction(() => window.__state?.beans === 1);
+        await page.evaluate((key) => { void window.__brew(key); }, device);
+        await page.waitForFunction(() => window.__state.shown > 0 && !window.__state.loading);
+      };
+      await launch();
+      const saved = () => control.store.getBean(BEAN_ID);
+      const state = () => page.evaluate(() => window.__state);
+      const dose = async (grams) => {
+        await page.evaluate((next) => window.__dose(next), grams);
+        await until(() => saved().handBrewRecipes[device].coffeeGrams === grams, `${grams}g saved`);
+      };
+      return { page, saved, state, dose, launch };
+    };
+    await Promise.all(['glitch-card', 'mameya-card-five', 'mameya-card-six', 'hoffmann-small-pulses'].map((technique) => t.test(`a picked card stays put when the dose changes, and after a relaunch (${technique})`, async (sub) => {
+      const card = generateV60RecipeForTechnique(technique, {}, { dose: technique.startsWith('mameya') ? 14 : 15, grinder });
+      const { page, saved, state, dose, launch } = await seedOpen(sub, 'v60', (sourceContextHash) => {
+        const recipe = { ...card, grinder, sourceContextHash, userCoffeeGrams: card.coffeeGrams };
+        return { handBrewRecipe: recipe, handBrewRecipes: { v60: recipe } };
+      });
+      assert.equal((await state()).technique, technique);
+      for (const grams of [16, 12, 20]) {
+        await dose(grams);
+        assert.equal(saved().handBrewRecipes.v60.technique, technique, `${grams}g saved`);
+        assert.deepEqual((await state()).steps, saved().handBrewRecipes.v60.steps, `${grams}g on screen`);
+        const before = saved().handBrewRecipes.v60;
+        await launch();
+        assert.equal((await state()).technique, technique, `${grams}g reopened`);
+        assert.deepEqual(saved().handBrewRecipes.v60, before, 'reopening rebuilds nothing');
+      }
+      await dose(card.coffeeGrams);
+      assert.deepEqual(saved().handBrewRecipes.v60.steps, card.steps, 'back to the card');
+      // Regenerate is still the way back to the app's own choice.
+      await page.evaluate(() => { void window.__regenerate(); });
+      await until(() => !saved().handBrewRecipes.v60.reasonCodes.includes('EXPLICIT_TECHNIQUE_SELECTION'), 'regenerated');
+    })));
+
+    await t.test('a saved iced card survives opening and resizing the hot recipe', async (sub) => {
+      const iced = { ...generateManualSourceTechniqueOption('yamatoya-wave-155-iced-2024', {}, { device: 'kalita', variant: 'wave', size: '155', mode: 'iced', grinder }).recipe, grinder };
+      const { page, saved, state, dose, launch } = await seedOpen(sub, 'kalita', () => ({ handBrewIcedRecipes: { kalita: iced } }));
+      await until(() => saved().handBrewRecipes?.kalita, 'first hot recipe');
+      await launch();
+      const card = saved().handBrewIcedRecipes.kalita;
+      assert.equal(card.sourceId, 'yamatoya-wave-155-iced-2024');
+      assert.match((await state()).icedError, /saved iced card.*20g/);
+      await dose((await state()).shown + 1);
+      assert.deepEqual(saved().handBrewIcedRecipes.kalita, card);
+      await page.evaluate(() => { void window.__retryIced(); });
+      await until(() => !saved().handBrewIcedRecipes.kalita.sourceProjection, 'replaced on request');
+      await dose((await state()).shown + 1);
+      assert.equal((await state()).icedError, null);
+      // The iced half saves after the hot one.
+      const { shown } = await state();
+      await until(() => saved().handBrewIcedRecipes.kalita.coffeeGrams === shown, 'iced dose saved');
+    });
 
     await t.test('an earlier Aiden grind is saved again too', async (sub) => {
       const { page, control, push } = await open(sub);

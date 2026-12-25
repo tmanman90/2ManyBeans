@@ -7,7 +7,7 @@
 
 import { generateKalitaRecipe, kalitaDoseProfile } from '../kalitaAdapter.js';
 import { validTimerEnd } from '../brewTimerSteps.js';
-import { createV60RatioExperiment, generateV60RecipeForTechnique, matchesPreviousMameyaSchedule, resizeShopV60, usesShopDoseSchedule, V60_EXPLICIT_RATIO_RULE_ID } from '../v60Adapter.js';
+import { createV60RatioExperiment, endsOnBed, generateV60RecipeForTechnique, matchesPreviousMameyaSchedule, pickedCardAtSourceDose, resizeShopV60, usesShopDoseSchedule, V60_EXPLICIT_RATIO_RULE_ID } from '../v60Adapter.js';
 import { generateV60SwitchRecipe, resizeSwitchHybrid, switchResizeRatio } from '../v60SwitchAdapter.js';
 import { generateV60IcedRecipe } from '../v60IcedAdapter.js';
 import { generateKalitaIcedRecipe } from '../kalitaIcedAdapter.js';
@@ -119,7 +119,8 @@ export function v60PreviewProfile(recipe, dose) {
 }
 
 function profileFor(recipe, route, dose) {
-  if (route === 'v60-hot') return v60PreviewProfile(recipe, dose);
+  // A small Glitch bed ends on the water level, not on the card's clock.
+  if (route === 'v60-hot') return endsOnBed(recipe.technique, dose) ? `${recipe.technique}:${dose}` : v60PreviewProfile(recipe, dose);
   if (route === 'kalita-hot') return kalitaDoseProfile(recipe.kalitaSize, dose);
   if (route === 'kalita-iced') return recipe.kalitaSize === '155' ? 'wave-155-10-20' : dose > 30 ? 'wave-185-31-36' : 'wave-185-10-30';
   if (route === 'v60-switch-hot') return 'switch-10-30';
@@ -538,6 +539,18 @@ export function createRecipePreview({ recipe, dose, requestedDose, ratio, target
   const targetProfile = profileFor(recipe, route, targetDose);
   const profileChanged = sourceProfile !== targetProfile;
   const recognizedSource = route === 'v60-hot' ? recognizedV60Source(sourceRecipe) : null;
+  // The saved schedule can be the card's at a dose the generator times
+  // differently, or a small Glitch bed with no clock of its own. Start again
+  // from the card instead of refusing it or stretching the small bed.
+  if (route === 'v60-hot' && targetDose !== recipe.coffeeGrams && !usesShopDoseSchedule(recipe)
+    && (endsOnBed(recipe.technique, recipe.coffeeGrams) || (profileChanged && recognizedSource?.customizedSchedule))) {
+    const card = pickedCardAtSourceDose(recipe, configuration);
+    if (card && card.coffeeGrams !== recipe.coffeeGrams) {
+      const techniqueLabel = sourceRecipe.techniqueLabel || card.techniqueLabel;
+      const preview = createRecipePreview({ recipe: { ...card, techniqueLabel }, dose: targetDose, ratio, targetRatio, intent, configuration, allowIced });
+      return { ...preview, recipePreview: { ...preview.recipePreview, baseDose: sourceRecipe.coffeeGrams, sourceLineage: sourceRecipe.sourceLineage } };
+    }
+  }
   const ratioChanged = route === 'v60-hot'
     && ratioNumber(targetRatioValue) !== ratioNumber(baseRatio(recipe, route));
   if (ratioChanged && !recognizedSource) {

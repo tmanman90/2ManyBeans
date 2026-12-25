@@ -254,7 +254,7 @@ function isTunedV60Technique(id) {
 
 // Both Glitch recipes at 10-12g end when the bed says so, not on the clock. For
 // the card that is our inference: Glitch times it for an Origami and Wave 155.
-const endsOnBed = (technique, dose) => ['glitch-v60-guide', 'glitch-card'].includes(technique) && dose <= GLITCH_BED_CUE_MAX_DOSE;
+export const endsOnBed = (technique, dose) => ['glitch-v60-guide', 'glitch-card'].includes(technique) && dose <= GLITCH_BED_CUE_MAX_DOSE;
 const bedPour = { liftAfterPourSeconds: GLITCH_V60_LIFT.afterPour[0], drawdownAction: GLITCH_V60_LIFT.cue };
 const bedLift = (pourEnd, water) => [pourEnd + GLITCH_V60_LIFT.afterPour[0], water, GLITCH_V60_LIFT.cue, 'Lift the dripper', {
   pullWindowSeconds: GLITCH_V60_LIFT.afterPour[1] - GLITCH_V60_LIFT.afterPour[0], liftCue: GLITCH_BED_CUE }];
@@ -917,6 +917,44 @@ export function resizeShopV60(recipe, dose, configuration = {}, intent = {}) {
   const grindSize = grinder && recipe.grinder && grinder !== recipe.grinder ? null : recipe.grindSize;
   const resized = generateV60RecipeForTechnique(recipe.technique, nextIntent, { ...configuration, grinder, dose, grindSize });
   return explicitRatio ? createV60RatioExperiment(resized, recipe.ratio) : resized;
+}
+
+// A V60 card a person chose, not one the app matched to the coffee.
+export function isPickedV60Recipe(recipe) {
+  return recipe?.device === 'v60' && recipe.mode === 'hot' && !recipe.isIced
+    && (recipe.variant || 'classic') === 'classic' && !recipe.sourceProjection
+    && recipe.reasonCodes?.includes('EXPLICIT_TECHNIQUE_SELECTION')
+    && recipe.sourceLineage?.technique === recipe.technique && !!recipe.sourceLineage?.sourceIds?.[0];
+}
+
+const sameSchedule = (left, right) => left?.length === right?.length && left.every((step, index) => (
+  step.timeSeconds === right[index].timeSeconds && step.name === right[index].name
+  && Math.abs(step.waterTotal / left.at(-1).waterTotal - right[index].waterTotal / right.at(-1).waterTotal) <= 0.015));
+
+// The picked card back at the dose its author wrote it for, with the saved
+// ratio, grind and temperature. Every resize starts here, so a dose shows the
+// same times whichever doses came before it. Null when someone changed the
+// pours: those are theirs, not the card's.
+export function pickedCardAtSourceDose(recipe, configuration = {}) {
+  if (!isPickedV60Recipe(recipe)) return null;
+  const intent = Number.isFinite(recipe.waterTemp?.celsius) ? { targetTemperatureC: recipe.waterTemp.celsius } : {};
+  const source = sourceById(recipe.sourceLineage.sourceIds[0]);
+  // A rounded display ratio (1:16.67) is still the card's own ratio.
+  if (recipe.sourceLineage.adaptationRuleId !== V60_EXPLICIT_RATIO_RULE_ID && Math.abs(ratioNumber(recipe.ratio) - source?.ratio) <= 0.051) {
+    recipe = { ...recipe, sourceLineage: { ...recipe.sourceLineage, parameterSources: { ...recipe.sourceLineage.parameterSources, ratio: source.id } } };
+  }
+  const resize = (dose) => {
+    // Only a grind that differs from the card's own counts as a change to it.
+    const own = resizeShopV60({ ...recipe, grindSize: null }, dose, configuration, intent);
+    const tuned = recipe.grindSize && String(recipe.grindSize.setting) !== String(own.grindSize?.setting);
+    return tuned ? resizeShopV60(recipe, dose, configuration, intent) : own;
+  };
+  try {
+    const card = resize(source.doseGrams);
+    return sameSchedule(recipe.steps, card.steps) || sameSchedule(recipe.steps, resize(recipe.coffeeGrams).steps) ? card : null;
+  } catch {
+    return null;
+  }
 }
 
 export function generateV60Fallback(configuration = {}, reason = 'candidate-failed') {
