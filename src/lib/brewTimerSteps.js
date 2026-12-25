@@ -1,5 +1,5 @@
 import { glitchBedCue, glitchLiftWindow, manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
-import { KASUYA_HYBRID } from './v60SwitchAdapter.js';
+import { KASUYA_HYBRID } from '../data/v60SwitchSourceRegistry.js';
 import { currentPourOverSteps, GLITCH_BED_CUE, GLITCH_WAVE_LIFT } from './pourOverCoaching.js';
 import { sourceById } from '../data/v60SourceRegistry.js';
 import { validateManualBrewState } from './ruphus/sourceTimerState.js';
@@ -301,7 +301,14 @@ export function isInstantLift(step) {
   return step?.name === 'Lift the dripper' && step.pullWindowSeconds === 0;
 }
 
+// A drain with no published length has no end time: the brewer ends the brew
+// when the water is through.
+export function drainsUntilDone(step) {
+  return step?.untilDrained === true;
+}
+
 export function validTimerEnd(lastStep, seconds) {
+  if (drainsUntilDone(lastStep)) return seconds == null && Number.isFinite(lastStep.timeSeconds);
   if (!Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(lastStep?.timeSeconds)) return false;
   return isInstantLift(lastStep) ? seconds === lastStep.timeSeconds : seconds > lastStep.timeSeconds;
 }
@@ -321,7 +328,7 @@ export function buildTimerSteps(recipe) {
     if (typeof start !== 'number') return null;
     const nextStart = i + 1 < steps.length ? steps[i + 1].timeSeconds : total;
     let step = steps[i].__sourceStep || steps[i];
-    if (isInstantLift(step)) {
+    if (isInstantLift(step) || drainsUntilDone(step)) {
       if (i !== steps.length - 1) return null;
       out.push({ index: i, startSeconds: start, durationSeconds: null, openEnded: true, step });
       continue;

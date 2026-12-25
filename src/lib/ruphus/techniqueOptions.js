@@ -478,7 +478,7 @@ export function adaptedDoseBounds(record) {
     return bounds ? [bounds.minDose, bounds.maxDose] : null;
   }
   if (equipment.brewer === 'switch' && String(equipment.size) === '03') {
-    if (record.id === 'japan-switch-03-hybrid') return [V60_SWITCH_DOSE_BOUNDS.minDose, V60_SWITCH_DOSE_BOUNDS.maxDose];
+    if (record.id === 'japan-switch-03-hybrid' || record.timedAtSourceDoseOnly) return [V60_SWITCH_DOSE_BOUNDS.minDose, V60_SWITCH_DOSE_BOUNDS.maxDose];
     // Downscaling every source quantity cannot increase any retained phase
     // load or coffee bed. The source's original load, not finished capacity
     // or total throughput, is the conservative upper bound for this policy.
@@ -558,6 +558,27 @@ function scaledSourceTiming(projection) {
     ...stage, durationSeconds: snapshot.stages[index].durationSeconds ?? null,
   }));
   const changes = [];
+  // A recipe the author only times at one dose has no clock at another: the
+  // brewer confirms each step, and the brew ends when the coffee has drained.
+  // The author's own time stays in the label, named as his.
+  if (snapshot.timedAtSourceDoseOnly && dose !== sourceDose) {
+    const reason = 'The source gives no time at this dose.';
+    const set = (index, key, value) => {
+      if (stages[index][key] === value) return;
+      changes.push({ path: `stages.${index}.${key}`, original: stages[index][key], value, reason });
+      stages[index][key] = value;
+    };
+    stages.forEach((stage, index) => {
+      set(index, 'durationSeconds', null);
+      if (index === 0) return;
+      const last = index === stages.length - 1;
+      set(index, 'label', last ? 'When the coffee has drained, take the dripper off.'
+        : `${stage.label} ${snapshot.author} does this at ${clockLabel(stage.trigger.seconds)} with ${sourceDose}g.`);
+      set(index, 'trigger', last ? { type: 'condition', condition: 'Drained', afterStage: stages[index - 1].id } : { type: 'manual' });
+    });
+    changes.push({ path: 'finish', original: { ...execution.finish }, value: null, reason });
+    return { stages, finish: null, changes };
+  }
   const elapsedStarts = stages.map((stage) => (stage.trigger?.type === 'elapsed' ? stage.trigger.seconds : null));
   const pinn = snapshot.id.startsWith('leaves-pinn-wave-');
   if (pinn) {
@@ -657,7 +678,8 @@ export function applyManualSourceDosePolicy(projection) {
   }
   const blockers = (projection.readiness.blockers || []).filter((blocker) => blocker !== 'dose-adaptation-timing-unvalidated');
   const timing = scaledSourceTiming(projection);
-  const longerPours = timing.changes.some((change) => /\.durationSeconds$/.test(change.path));
+  const untimed = projection.sourceSnapshot.timedAtSourceDoseOnly === true;
+  const longerPours = !untimed && timing.changes.some((change) => /\.durationSeconds$/.test(change.path));
   const movedFinish = timing.finish?.cue === 'clock' && timing.changes.some((change) => change.path === 'finish');
   const lift = glitchLiftWindow(projection);
   const adaptedClock = projection.sourceId.startsWith('leaves-pinn-wave-') || projection.sourceId === 'japan-switch-03-hybrid';
@@ -671,13 +693,13 @@ export function applyManualSourceDosePolicy(projection) {
     ],
     notes: [
       ...(projection.adaptation.notes || []),
-      adaptedClock ? 'Use the app clock for this dose.' : `The app keeps the source's start times at ${projection.coffeeGrams}g; this is an app guide, not an author-timed validation.`,
+      untimed ? `The source gives no times at ${projection.coffeeGrams}g. Confirm each step yourself.` : adaptedClock ? 'Use the app clock for this dose.' : `The app keeps the source's start times at ${projection.coffeeGrams}g; this is an app guide, not an author-timed validation.`,
       ...(longerPours && !adaptedClock ? ['Each timed pour keeps the source\'s pour speed, so the bigger pours run a few seconds longer.'] : []),
       ...(glitchBedCue(projection) ? [`${GLITCH_BED_CUE} Usually around ${clockLabel(lift.minSeconds)}–${clockLabel(lift.maxSeconds)}.`]
         : lift ? [`Lift at ${clockLabel(lift.minSeconds)}–${clockLabel(lift.maxSeconds)} with a shallow pool still covering the grounds.`]
         : movedFinish ? [`The pull moves to ${clockLabel(timing.finish.minSeconds)}–${clockLabel(timing.finish.maxSeconds)}: the app moves a pull on the clock 2 s per gram, since more coffee drains slower.`] : []),
     ],
-    disclosure: adaptedClock ? projection.sourceSnapshot.guideNote : `Water amounts and step wording are adjusted for this coffee dose while keeping the source's units and start times${longerPours ? '; the bigger pours keep the source\'s pour speed and run longer' : ''}${movedFinish ? '; the pull on the clock moves with the dose' : ''}. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.`,
+    disclosure: adaptedClock || untimed ? projection.sourceSnapshot.guideNote : `Water amounts and step wording are adjusted for this coffee dose while keeping the source's units and start times${longerPours ? '; the bigger pours keep the source\'s pour speed and run longer' : ''}${movedFinish ? '; the pull on the clock moves with the dose' : ''}. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.`,
   };
   const typed = (stage, index) => ({
     ...projection.stages[index],

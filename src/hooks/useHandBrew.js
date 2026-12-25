@@ -18,7 +18,7 @@ import { generateKalitaIcedWithFallback } from '../lib/kalitaIcedGeneration';
 import { V60_ENGINE_VERSION, V60_RULES_VERSION, V60_CONFIGURATION_KEY, V60_PHASE_CONTRACT_VERSION, validateV60Candidate, v60RecipeCarriesOver, generateV60RecipeForTechnique, resizeShopV60, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { V60_ICED_ENGINE_VERSION, V60_ICED_RULES_VERSION, V60_ICED_CONFIGURATION_KEY, V60_ICED_PHASE_CONTRACT_VERSION, validateV60IcedCandidate } from '../lib/v60IcedAdapter';
 import { parseRatioDivisor } from '../lib/recipeScaling.js';
-import { KASUYA_HYBRID, resizeSwitchHybrid, V60_SWITCH_ENGINE_VERSION, V60_SWITCH_RULES_VERSION, V60_SWITCH_PHASE_CONTRACT_VERSION, validateV60SwitchCandidate } from '../lib/v60SwitchAdapter';
+import { KASUYA_HYBRID, KASUYA_OPEN_BLOOM, resizeSwitchHybrid, V60_SWITCH_ENGINE_VERSION, V60_SWITCH_RULES_VERSION, V60_SWITCH_PHASE_CONTRACT_VERSION, validateV60SwitchCandidate } from '../lib/v60SwitchAdapter';
 import { V60_SWITCH_CONFIGURATION_KEY } from '../data/v60SwitchConfiguration';
 import { V60_SOURCE_REGISTRY_VERSION } from '../data/v60SourceRegistry';
 import { V60_ICED_SOURCE_REGISTRY_VERSION } from '../data/v60IcedSourceRegistry';
@@ -30,13 +30,10 @@ import { usePaywall } from './usePaywall.jsx';
 import { createKeyedLatestWriteQueue } from '../lib/latestWriteQueue';
 import { activeHandBrewChoice, handBrewDose, canUseCachedHotRecipe, kalitaDefaultDose, sd1DoseForRequest, v60SwitchDefaultDose, resolveIcedRetryConfiguration } from '../lib/handBrewCachePolicy';
 import { generateSd1Recipe } from '../lib/sd1Generation';
+import { generateManualSourceTechniqueOption } from '../lib/ruphus/techniqueOptions';
 import { hydrateSavedSourceDose, previewSavedSourceDose, savedSourceDosePersistence } from '../lib/savedSourceDose';
 import { isManualBrewMethod } from '../lib/brewMethods';
-
-// TEMPORARY: the server has no recipe slot for Chemex, AeroPress and French
-// press yet and refuses every save of theirs with this message. Trying again
-// cannot help, so the sheet does not ask. Delete once the server accepts them.
-const isUnknownSlotRefusal = (error) => /^Unknown recipe slot\b/.test(error?.message || '');
+import { SLOTLESS_DEVICES } from '../lib/brewSlots.js';
 
 export function useHandBrew(updateBean, saveHandBrewTiming) {
   const mountedRef = useRef(true);
@@ -133,7 +130,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       return true;
     } catch (writeError) {
       console.warn('[handBrew] recipe save failed:', writeError?.message || writeError);
-      if (isActive(rid) && !isUnknownSlotRefusal(writeError)) {
+      if (isActive(rid)) {
         setFailedSave({ beanId, payload });
         setHandBrewError('This recipe is not saved yet. You can still brew it.');
       }
@@ -449,7 +446,10 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     // Legacy records remain readable compatibility data. They are never a
     // deterministic cache hit and are not rewritten until the user explicitly
     // regenerates or edits the dose.
-    if (!forceRegenerate && cachedCandidate && cachedCandidate.candidate !== true && (recipeMatchesSource(bean, cachedCandidate) || !cachedCandidate.sourceContextHash)) {
+    // A slotless recipe is written for one grinder, so another grinder needs a new one.
+    const slotless = SLOTLESS_DEVICES.includes(device);
+    const writtenForGrinder = !slotless || (cachedCandidate?.grinder || 'fellow-ode-gen2') === grinderKey;
+    if (!forceRegenerate && writtenForGrinder && cachedCandidate && cachedCandidate.candidate !== true && (recipeMatchesSource(bean, cachedCandidate) || !cachedCandidate.sourceContextHash)) {
       const rid = Symbol('handbrew-legacy');
       activeRequestRef.current = rid;
       setHandBrewBean(bean);
@@ -589,8 +589,15 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       } else if (device === 'v60' && !isV60Switch && usesShopDoseSchedule(generationOverrides.doseRecipe)) {
         recipe = resizeShopV60(generationOverrides.doseRecipe, candidateDose, { grinder: grinderKey });
       }
-      const doseRecipe = generationOverrides.doseRecipe;
-      if (isV60Switch && doseRecipe?.technique === KASUYA_HYBRID && doseRecipe.grinder === grinderKey) {
+      // A saved Kasuya recipe from older rules takes the new timing and keeps
+      // its tuned grind, ratio and temperature.
+      const doseRecipe = generationOverrides.doseRecipe
+        || (!forceRegenerate && recipeMatchesSource(bean, cachedCandidate) ? cachedCandidate : null);
+      if (isV60Switch && generationOverrides.technique === KASUYA_OPEN_BLOOM) {
+        recipe = generateManualSourceTechniqueOption(KASUYA_OPEN_BLOOM, sharedIntent, {
+          device: 'v60', variant: 'switch', dose: candidateDose, grinder: grinderKey,
+        }).recipe;
+      } else if (isV60Switch && doseRecipe?.technique === KASUYA_HYBRID && doseRecipe.grinder === grinderKey) {
         recipe = resizeSwitchHybrid(doseRecipe, candidateDose, parseRatioDivisor(doseRecipe.ratio));
       }
       if (device === 'v60' && !recipe) {
@@ -613,12 +620,14 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       if (!isActive(rid)) return;
       const recipeData = {
         ...recipe,
-        ...(recipe.candidate ? { userCoffeeGrams: candidateDose } : {}),
+        ...(recipe.candidate ? { userCoffeeGrams: candidateDose }
+          : slotless && requestedDose > 0 ? { userCoffeeGrams: requestedDose } : {}),
         generatedAt: new Date().toISOString(),
         grinder: grinderKey,
         device,
         sourceContextHash: buildSourceContextHash({ ...bean, beanResearch: research }),
-        ...(recipe.candidate ? {
+        // Source recipes carry their own revision instead of engine versions.
+        ...(recipe.candidate && !recipe.sourceProjection ? {
           engineVersion: recipe.engineVersion,
           rulesVersion: recipe.rulesVersion,
           evidenceHash: recipe.evidenceHash,
@@ -821,12 +830,12 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     setHandBrewBean((current) => current ? { ...current, id: beanId } : current);
   }, []);
 
-  const persistDose = useCallback(async (newDose) => {
+  const persistDose = async (newDose, recipe = handBrewRecipe) => {
     if (typeof newDose !== 'number' || newDose <= 0) return;
     let sourcePersistence = null;
-    if (handBrewRecipe?.sourceProjection) {
+    if (recipe?.sourceProjection) {
       try {
-        sourcePersistence = savedSourceDosePersistence(handBrewRecipe, newDose);
+        sourcePersistence = savedSourceDosePersistence(recipe, newDose);
       } catch (err) {
         console.warn('[handBrew] source persistDose rejected:', err?.message || err);
         return;
@@ -835,18 +844,32 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     setHandBrewRecipe((prev) => sourcePersistence?.persistedRecipe
       || (prev ? { ...prev, userCoffeeGrams: newDose } : prev));
     if (!handBrewBean?.id) return;
-    try {
-      const dev = handBrewRecipe?.device || 'v60';
-      await queueLatestRecipeWrite(handBrewBean.id, sourcePersistence?.update || {
-        'handBrewRecipe.userCoffeeGrams': newDose,
-        [`handBrewRecipes.${dev}.userCoffeeGrams`]: newDose,
-      });
-    } catch (err) {
-      console.warn('[handBrew] persistDose failed:', err?.message || err);
-    }
-  }, [handBrewBean, handBrewRecipe, queueLatestRecipeWrite]);
+    // Join a request already under way. Replacing it would drop its result.
+    activeRequestRef.current ||= Symbol('handbrew-dose');
+    const dev = recipe?.device || 'v60';
+    // No server fills in the rest of a slotless recipe, so save all of it.
+    const slotlessRecipe = SLOTLESS_DEVICES.includes(dev) && { ...recipe, userCoffeeGrams: newDose };
+    await saveShownRecipe(activeRequestRef.current, handBrewBean.id, sourcePersistence?.update || (slotlessRecipe ? {
+      handBrewRecipe: slotlessRecipe,
+      [`handBrewRecipes.${dev}`]: slotlessRecipe,
+    } : {
+      'handBrewRecipe.userCoffeeGrams': newDose,
+      [`handBrewRecipes.${dev}.userCoffeeGrams`]: newDose,
+    }));
+  };
 
-  const handleSourceCoffeeGramsChange = useCallback((newDose) => {
+  // Save a new dose while the sheet is still open, so a failure can be shown.
+  // A recipe that is regenerated for the dose is saved by that request instead.
+  const saveDoseSoon = (newDose, recipe) => {
+    if (!handBrewBean?.id) return;
+    if (doseDebounceRef.current) clearTimeout(doseDebounceRef.current);
+    doseDebounceRef.current = setTimeout(() => {
+      doseDebounceRef.current = null;
+      if (mountedRef.current) void persistDose(newDose, recipe);
+    }, 350);
+  };
+
+  const handleSourceCoffeeGramsChange = (newDose) => {
     if (typeof newDose !== 'number' || newDose <= 0
       || !handBrewRecipe?.sourceProjection || attemptContext?.id) return;
     if (doseDebounceRef.current) {
@@ -863,10 +886,11 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       setHandBrewIcedError(null);
       setHandBrewIcedLoading(false);
       setHandBrewError(null);
+      saveDoseSoon(preview.coffeeGrams, preview);
     } catch (err) {
       setHandBrewError(err?.message || 'Could not resize this source recipe.');
     }
-  }, [attemptContext?.id, handBrewRecipe]);
+  };
 
   const handleCoffeeGramsChange = (newDose) => {
     if (typeof newDose !== 'number' || newDose <= 0) return;
@@ -888,6 +912,9 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         if (!mountedRef.current || requestedFingerprintRef.current !== fingerprint) return;
         handleBrewHandBrew(handBrewBean, handBrewResearch, true, handBrewRecipe.device, { doseOverride: newDose, chillingMethod, doseRecipe: handBrewRecipe, v60Variant: handBrewRecipe.variant });
       }, 350);
+    } else if (SLOTLESS_DEVICES.includes(handBrewRecipe?.device) && !attemptContext?.id) {
+      setHandBrewError(null);
+      saveDoseSoon(newDose, handBrewRecipe);
     }
   };
 

@@ -104,7 +104,7 @@ try {
   await glitch.getByText(/straight down the center/).waitFor({ timeout: 2500 });
   await glitch.getByRole('button', { name: 'Increase coffee dose' }).click();
   await glitch.getByText('13g', { exact: true }).waitFor();
-  await glitch.getByText(/Lift at 2:00–2:07/).waitFor({ timeout: 2500 });
+  await glitch.getByText(/Lift at 1:53–1:59/).waitFor({ timeout: 2500 });
   assert.equal(await glitch.getByText(/thin layer/).count(), 0);
   assert.ok(await kettle.isVisible() && await published.isVisible());
   await glitch.close();

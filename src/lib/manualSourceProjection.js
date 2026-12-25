@@ -561,6 +561,12 @@ function scaledCheckpoint(execution, index, key, original, factor) {
     const open = Math.max(Math.round(total / 3), total - 240);
     return index === 0 ? Math.round(open / 2) : index === 1 ? open : total;
   }
+  if (execution.timedAtSourceDoseOnly && key === 'waterToGrams') {
+    const total = execution.water.brewGrams;
+    if (total > SWITCH_MAX_HYBRID_WATER) throw new ManualSourceProjectionError('source-capacity-exceeded', 'Use at most 510g total for the Switch 03 hybrid.');
+    const grams = original * factor;
+    return Math.abs(grams - total) < 1 ? total : Math.round(grams);
+  }
   if (key === 'waterToGrams' && execution.equalPourCount === execution.stages.length && finite(execution.water.brewGrams)) {
     return Math.round(execution.water.brewGrams * (index + 1) / execution.equalPourCount);
   }
@@ -591,7 +597,8 @@ function applyDoseAdaptation(execution, sourceDose, dose, changes, options = {})
     if (execution.water?.[key] == null) continue;
     const original = execution.water[key];
     const value = execution.id.startsWith('leaves-pinn-wave-') && key === 'brewGrams'
-      ? Math.round(dose * 200 / 13) : scaleQuantity(original, factor);
+      ? Math.round(dose * 200 / 13)
+      : execution.timedAtSourceDoseOnly ? Math.round(original * factor) : scaleQuantity(original, factor);
     addChange(changes, `water.${key}`, original, value, 'Scale the source quantity with the explicit dose adaptation; preserve native units.');
     execution.water[key] = value;
   }

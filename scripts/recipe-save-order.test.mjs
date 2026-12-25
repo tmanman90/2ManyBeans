@@ -5,6 +5,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { generateSd1Recipe } from '../src/lib/sd1Generation.js';
 import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
 
 // 2026-12-25: Tal set a V60 to 10 g and the sheet stayed on "Waiting for this
@@ -22,6 +23,7 @@ const entry = `
   import { useAppData } from './src/hooks/useAppData.js';
   import { useHandBrew } from './src/hooks/useHandBrew.js';
   import { HandBrewModal } from './src/components/HandBrewModal.jsx';
+  import { InventoryTab } from './src/tabs/InventoryTab.jsx';
   function App() {
     const { beans, updateBean, refetch } = useAppData('user-1');
     const h = useHandBrew(updateBean, async () => {});
@@ -30,12 +32,19 @@ const entry = `
     window.__brew = (device) => h.handleBrewHandBrew(beans[0], null, false, device);
     window.__close = h.closeHandBrewModal;
     window.__minus = () => h.handleCoffeeGramsChange(h.userCoffeeGrams - 1);
+    window.__sourceDose = h.handleSourceCoffeeGramsChange;
     window.__state = { beans: beans.length, shown: h.handBrewRecipe?.coffeeGrams, loading: h.handBrewLoading };
     return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={bean}
       loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
-      userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange} onOpenRuphus={() => {}} />;
+      userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange}
+      onRegenerate={h.onRegenerate} onV60VariantChange={h.handleV60VariantChange} onSourceCoffeeGramsChange={h.handleSourceCoffeeGramsChange} onOpenRuphus={() => {}} />;
   }
-  createRoot(document.getElementById('root')).render(<App />);`;
+  function Inventory() {
+    const { beans, updateBean } = useAppData('user-1');
+    window.__state = { beans: beans.length };
+    return <InventoryTab uid="user-1" beans={beans} tastings={[]} updateBean={updateBean} saveHandBrewTiming={async () => {}} getBeanById={(id) => beans.find((bean) => bean.id === id)} />;
+  }
+  createRoot(document.getElementById('root')).render(location.hash.includes('inventory') ? <Inventory /> : <App />);`;
 const mocks = {
   'firebase/firestore': `const none = () => ({});
     const docs = (rows) => ({ docs: rows.map((row) => ({ id: row.id, data: () => row })) });
@@ -46,18 +55,16 @@ const mocks = {
     export { none as doc, none as addDoc, none as setDoc, none as updateDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
       none as query, none as where, none as getDoc, none as deleteField, none as runTransaction };`,
   'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "user-1", getIdToken: async () => "placeholder" } });',
-  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search === "?native", getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {}',
+  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search === "?native", getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {} export const buildRequestInit = () => ({}); export class CapacitorException extends Error {}',
   'firebase.js': 'export const db = {};',
-  'storage.js': 'export const deleteBeanPhoto = async () => {};',
+  'storage.js': 'export const deleteBeanPhoto = async () => {}; export const uploadOriginalPhoto = async () => null;',
   'offlineCache.js': 'export const cacheRead = async () => null; export const cacheWrite = async () => {};',
   'apiBase.js': 'export const API_BASE = ""; export const RUPHUS_API_BASE = ""; export const ruphusApiUrl = (path) => path;',
-  'useUserProfile.jsx': `const preferences = { brewMethod: 'v60', grinder: 'fellow-ode-gen2', v60Variant: new URLSearchParams(location.hash.slice(1)).get('variant') || 'classic' };
+  'useUserProfile.jsx': `const preferences = { brewMethod: new URLSearchParams(location.hash.slice(1)).get('brewer') || 'v60', grinder: 'fellow-ode-gen2', v60Variant: new URLSearchParams(location.hash.slice(1)).get('variant') || 'classic' };
     export const usePreferences = () => ({ preferences, updatePreferences: async () => {} });`,
   'AuthContext.jsx': 'export const useAuthContext = () => ({ user: { uid: "user-1" } });',
   'usePaywall.jsx': 'export const usePaywall = () => ({ requirePlan: async () => true });',
-  // The one brewer path that asks a model for its recipe.
-  'handbrew.js': `export const generateHandBrewRecipe = async (bean, research, preferences, device) => ({ device, title: 'Placeholder recipe', coffeeGrams: 20, waterGrams: 320, ratio: '1:16', steps: [{ time: '0:00', action: 'Pour', waterTotal: 320 }] });
-    export const repairHandBrewRecipe = () => {};`,
+  'SubscriptionContext.jsx': 'export const useSubscription = () => ({ hasPro: true, hasUltra: true, planKnown: true });',
   'beanResearch.js': 'export const researchBean = async () => null; export const buildBeanDescription = () => "";',
 };
 
@@ -98,11 +105,10 @@ function startServer(script) {
       try {
         if (control.refuse) throw Object.assign(new Error('Refused'), { code: 'entitlement_check_unavailable' });
         const result = store.execute(command);
-        control.saves.push(`${command.slotKey} ${command.recipe.coffeeGrams}g ok`);
+        control.saves.push(`${command.slotKey} ${command.recipe?.coffeeGrams ?? command.dose}g ok`);
         res.end(JSON.stringify(result));
       } catch (error) {
-        control.saves.push(`${command.slotKey} ${command.recipe.coffeeGrams}g ${error.code}`);
-        control.refusal = error.message;
+        control.saves.push(`${command.slotKey} ${command.recipe?.coffeeGrams ?? command.dose}g ${error.code}`);
         res.statusCode = 409;
         res.end(JSON.stringify({ error: error.code, message: error.message }));
       }
@@ -147,6 +153,24 @@ test('recipe saves', async (t) => {
     const shown = () => page.evaluate(() => window.__state.shown);
     return { page, control, saved, ask, push, minus, shown };
   };
+
+  await t.test('Kasuya Open Bloom is a choice on the Switch, with a way back, and never on a classic V60', async (sub) => {
+    const classic = await open(sub);
+    assert.equal(await classic.page.getByRole('button', { name: /Kasuya Open Bloom/ }).count(), 0);
+    const { page, control } = await open(sub, { variant: 'switch' });
+    const recipe = () => control.store.getBean(BEAN_ID).handBrewRecipes.v60;
+    assert.equal(recipe().technique, 'kasuya-new-hybrid-2025', 'the default stays the closed-bloom hybrid');
+    const dose = recipe().coffeeGrams;
+    await page.getByRole('button', { name: /Use Kasuya Open Bloom/ }).click();
+    await until(() => recipe().sourceId === 'kasuya-switch-open-bloom-15', 'open bloom saved');
+    assert.equal(recipe().coffeeGrams, dose);
+    await page.getByText(/Tetsu Kasuya’s own 15g recipe/).first().waitFor();
+    assert.equal(await page.getByRole('button', { name: /Use Kasuya Open Bloom/ }).count(), 0);
+    if (process.env.SHEET_SHOTS) await page.screenshot({ path: `${process.env.SHEET_SHOTS}/open-bloom-sheet.png`, fullPage: true });
+    await page.getByRole('button', { name: /Use Kasuya Hybrid/ }).click();
+    await until(() => recipe().technique === 'kasuya-new-hybrid-2025', 'back to the default');
+    assert.equal(recipe().sourceProjection, undefined);
+  });
 
   const cases = [
     { platform: 'native', device: 'v60' },
@@ -203,7 +227,7 @@ test('recipe saves', async (t) => {
     });
 
     await t.test('a failed SD1 save says so too', async (sub) => {
-      const { page, control } = await open(sub);
+      const { page, control, shown } = await open(sub);
       await page.evaluate(() => window.__close());
       control.refuse = true;
       await page.evaluate(() => { void window.__brew('sd1'); });
@@ -211,30 +235,38 @@ test('recipe saves', async (t) => {
       await retry.waitFor();
       control.refuse = false;
       await retry.click();
-      await until(() => control.store.getBean(BEAN_ID).handBrewRecipes.sd1, 'SD1 recipe saved');
+      const saved = () => control.store.getBean(BEAN_ID).handBrewRecipes.sd1;
+      await until(saved, 'SD1 recipe saved');
+      await retry.waitFor({ state: 'detached' });
+      // A failed dose change says so while the sheet is open.
+      const dose = await shown() + 1;
+      control.refuse = true;
+      await page.evaluate((grams) => window.__sourceDose(grams), dose);
+      await retry.waitFor();
+      assert.notEqual(saved().userCoffeeGrams, dose);
+      control.refuse = false;
+      await retry.click();
+      await until(() => saved().userCoffeeGrams === dose, 'SD1 dose saved');
       await retry.waitFor({ state: 'detached' });
     });
 
-    // Delete with isUnknownSlotRefusal, once the server saves these brewers.
-    for (const device of ['chemex', 'aeropress', 'french-press']) {
-      await t.test(`${device}: no message when the server has no slot for it, but a real failure still shows`, async (sub) => {
-        const { page, control } = await open(sub);
-        const brew = async () => {
-          await page.evaluate(() => window.__close());
-          await page.evaluate((name) => { void window.__brew(name); }, device);
-          await until(() => page.evaluate(() => window.__state.shown === 20 && !window.__state.loading), 'recipe on screen');
-        };
-        const alert = page.getByRole('alert');
-        await brew();
-        assert.equal(control.saves.length, 1);
-        assert.match(control.refusal, /^Unknown recipe slot/);
-        assert.equal(await alert.count(), 0);
-        control.refuse = true;
-        await brew();
-        await alert.waitFor();
-        assert.match(await alert.innerText(), /This recipe is not saved yet/);
-      });
-    }
+    await t.test('a saved SD1 recipe opened from Inventory can change its dose', async (sub) => {
+      const { control, server, url } = await startServer(script);
+      sub.after(() => { server.closeAllConnections(); server.close(); });
+      const sd1 = { ...generateSd1Recipe({ dose: 15, grinder: 'fellow-ode-gen2' }), userCoffeeGrams: 15, generatedAt: '2026-12-01T00:00:00.000Z', grinder: 'fellow-ode-gen2' };
+      control.store.seedBean(BEAN_ID, { ...control.store.getBean(BEAN_ID), status: 'SEALED', handBrewRecipes: { sd1 } });
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(8000);
+      await page.goto(`${url}/?web#view=inventory&brewer=sd1`);
+      const open = () => page.getByRole('button', { name: 'Brew', exact: true }).click();
+      await open();
+      await page.getByRole('button', { name: 'Increase coffee dose' }).click();
+      await until(() => control.store.getBean(BEAN_ID).handBrewRecipes.sd1.userCoffeeGrams === 16, 'dose saved');
+      await page.evaluate(() => Promise.all(window.__push.map((send) => send())));
+      await page.getByRole('button', { name: 'Close' }).click();
+      await open();
+      await page.getByText('16g', { exact: true }).first().waitFor();
+    });
 
     await t.test('trying again works when only the hot half was saved', async (sub) => {
       const { page, control, ask, minus } = await open(sub);
@@ -257,6 +289,15 @@ test('recipe saves', async (t) => {
     });
   } finally {
     await browser.close();
+  }
+});
+
+test('every sheet lets a saved shop or SD1 recipe change its dose', () => {
+  for (const file of ['tabs/RotationTab', 'tabs/InventoryTab', 'tabs/ChatTab', 'components/QuickRecipeFlow']) {
+    const source = readFileSync(new URL(`../src/${file}.jsx`, import.meta.url), 'utf8');
+    for (const sheet of source.split('<HandBrewModal').slice(1)) {
+      assert.match(sheet.split('/>')[0], /onSourceCoffeeGramsChange=/, file);
+    }
   }
 });
 
