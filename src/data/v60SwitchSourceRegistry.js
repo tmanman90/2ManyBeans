@@ -21,7 +21,7 @@ export const V60_SWITCH_SOURCES = Object.freeze([
     // from his older open-bloom 15g video (youtube.com/watch?v=t5QNy3biFvY).
     // Notes and links: docs/data/kasuya-switch-timing-2026-12-25.md
     drainSecondsByDose: Object.freeze({ 15: 30, 20: 45 }),
-    notes: 'Video brew clock at 20g: third pour about 1:31–1:38, water added to kettle around 1:58, final pour 2:15–2:23, release around 2:47. App targets 80°C, rounds pour durations and preserves 24s after pouring. Other doses are adaptations.',
+    notes: 'Video brew clock at 20g: first pour about 5.5 g/s, second about 9 g/s, third pour about 1:31–1:38, water added to kettle around 1:58, final pour 2:15–2:23, release around 2:47. App targets 80°C, rounds pour durations and preserves 24s after pouring. Other doses are adaptations.',
   },
   {
     id: 'kasuya-hybrid-resolved', author: 'Tetsu Kasuya (God/Devil Method)',

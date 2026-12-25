@@ -52,9 +52,10 @@ for (const [name, generate] of Object.entries(generators)) {
   assert.equal(resized.coffeeGrams, 10, name);
   assert.ok(buildTimerSteps(resized)?.length, name);
   assert.throws(() => createRecipePreview({ recipe: generate(15), dose: 9 }), /unsupported-dose/, name);
-  const tip = name.includes('Switch') ? /valve closed about 10 seconds longer/ : /slightly finer/;
-  assert.match(smallDoseTip(generate(10)), tip, name);
-  assert.match(smallDoseTip(generate(11)), tip, name);
+  for (const dose of [10, 11]) {
+    if (name.includes('Switch')) assert.equal(smallDoseTip(generate(dose)), null, `${name}: no source for a small-dose tip`);
+    else assert.match(smallDoseTip(generate(dose)), /slightly finer/, name);
+  }
   assert.equal(smallDoseTip(generate(12)), null, name);
 }
 assert.equal(smallDoseTip({ device: 'sd1', coffeeGrams: 10 }), null, 'the SD1 recipes are written for 10g');
@@ -110,7 +111,7 @@ const tokyo = source('japan-switch-03-hybrid', 10);
 assert.equal(tokyo.waterGrams, 160);
 assert.equal(tokyo.stages.at(-1).trigger.seconds, 120);
 assert.deepEqual(lift(tokyo), [180, 180]);
-assert.match(smallDoseTip(tokyo), /valve closed/);
+assert.equal(smallDoseTip(tokyo), null);
 for (const id of ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide']) {
   let previous = 0;
   for (let dose = 10; dose <= 20; dose += 0.5) {

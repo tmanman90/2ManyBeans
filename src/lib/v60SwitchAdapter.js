@@ -13,7 +13,7 @@ import { KASUYA_HYBRID, KASUYA_OPEN_BLOOM, V60_SWITCH_SOURCE_REGISTRY_VERSION, s
 import { validTimerEnd } from './brewTimerSteps.js';
 
 export const V60_SWITCH_ENGINE_VERSION = 'v60-switch-engine-v1';
-export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v8-kasuya-drain';
+export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v9-kasuya-second-pour';
 export { KASUYA_HYBRID, KASUYA_OPEN_BLOOM };
 export const V60_SWITCH_PHASE_CONTRACT_VERSION = 1;
 
@@ -234,8 +234,8 @@ function publishedDrainSeconds(source, dose, ratio) {
   return ratio === source.ratio ? source.drainSecondsByDose[dose] ?? null : null;
 }
 
-// Scale pouring time, keeping the rests separate. At 20g the last two
-// pours take about 8s and 9s, with 37s to cool and 24s to steep.
+// Scale pouring time, keeping the rests separate. At 20g the last three
+// pours take about 9s, 8s and 9s, with 37s to cool and 24s to steep.
 export function generateKasuyaSwitch(intent = {}, configuration = {}) {
   const config = normalizeV60SwitchConfiguration(configuration);
   const source = sourceById(KASUYA_HYBRID);
@@ -243,12 +243,14 @@ export function generateKasuyaSwitch(intent = {}, configuration = {}) {
   const hot = configuration.reviewedTemperatureC ?? source.temperaturePhase1C;
   const cool = source.temperaturePhase2C;
   const targets = [round(config.dose * 2), round(waterGrams * 0.4), round(waterGrams * 2 / 3), waterGrams];
-  const rates = [5, 5, 10, 11];
+  const rates = [5, 9, 10, 11];
   const durations = targets.map((grams, i) => {
     const seconds = (grams - (targets[i - 1] || 0)) / rates[i];
-    return i < 2 ? Math.ceil(seconds) : Math.round(seconds);
+    return i < 1 ? Math.ceil(seconds) : Math.round(seconds);
   });
-  const thirdAt = 40 + durations[1] + 34;
+  // Pour 3 starts at 1:30 at 20g, as in the video. How fast pour 2 goes in
+  // never moves it.
+  const thirdAt = 40 + Math.ceil((targets[1] - targets[0]) / 5) + 34;
   const coolAt = thirdAt + durations[2];
   const lastAt = coolAt + 37;
   const steepAt = lastAt + durations[3];
@@ -258,7 +260,7 @@ export function generateKasuyaSwitch(intent = {}, configuration = {}) {
   const finish = drainSeconds == null ? null : releaseAt + drainSeconds;
   const step = (i, at, name, phase, action) => ({
     time: timeLabel(at), timeSeconds: at, name, phase, action, waterTotal: targets[i], pourSeconds: durations[i],
-    ...(i >= 2 && { gramsPerSecond: rates[i] }),
+    ...(i >= 1 && { gramsPerSecond: rates[i] }),
   });
   const steps = [
     step(0, 0, 'Closed bloom', 'immersion', `Close the valve. Wet the whole bed to ${targets[0]}g at ${hot}°C.`),
