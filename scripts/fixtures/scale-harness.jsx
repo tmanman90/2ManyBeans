@@ -3,6 +3,8 @@
 // scale brew of the bean so the summary draws the dotted reference line.
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+// The app's own fonts and box sizing, so text wraps where it does on a phone.
+import '../../src/styles/global.css';
 import { BrewTimer } from '../../src/components/BrewTimer.jsx';
 import { UserPreferencesContext } from '../../src/contexts/UserPreferencesContext.js';
 import { AuthContext } from '../../src/contexts/AuthContext.jsx';
@@ -15,7 +17,7 @@ const params = new URLSearchParams(location.search);
 const recipe = params.has('kasuya')
   ? generateV60HotWithFallback({ configuration: { variant: 'switch', dose: Number(params.get('kasuya')) || 20 } }).recipe
   : params.has('glitchV60') || params.has('mameyaV60')
-  ? generateV60RecipeForTechnique(params.has('glitchV60') ? 'glitch-v60-guide' : 'mameya-three-pour', {}, { dose: 20 })
+  ? generateV60RecipeForTechnique(params.has('glitchV60') ? 'glitch-v60-guide' : 'mameya-three-pour', {}, { dose: Number(params.get('glitchV60')) || 20 })
   : params.has('leaves20')
   ? generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 20, grinder: 'fellow-ode-gen2' })
   : params.has('leavesWave')
@@ -33,6 +35,8 @@ const recipe = params.has('kasuya')
   : generateKalitaRecipe({}, { size: '185', dose: 20, grinder: 'fellow-ode-gen2' });
 // Simulate a 28s or 5s final pour while keeping the planned 9s step.
 if (params.has('finalRate')) recipe.steps.find(step => step.name === 'Close and pour').gramsPerSecond = Number(params.get('finalRate'));
+// Finish a V60 recipe's last pour faster or slower than planned.
+if (params.has('lastRate')) recipe.steps[2].gramsPerSecond = Number(params.get('lastRate'));
 // A slow third pour runs into the kettle countdown, so the fake scale's last
 // pour, which keeps the recipe's clock, starts before that countdown ends.
 if (params.has('thirdRate')) recipe.steps.find(step => step.name === 'Pour 3').gramsPerSecond = Number(params.get('thirdRate'));

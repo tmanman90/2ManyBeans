@@ -1,6 +1,21 @@
 export const MAMEYA_TIP = 'Treat the lift time as a starting point. If you like the cup, keep the recipe even if water sits high. If it tastes too intense, bitter or drying, try a slightly coarser grind with the same pour times.';
 export const WAVE_TIP = 'Lift when the steady stream slows to drips. If you like the cup, keep the recipe even if it drains early or late. If it drains slowly and tastes dry, try one step coarser. If it runs fast and tastes sour, try one step finer.';
 
+// Glitch at 10-12g ends on the bed, not on the clock: its barista takes the
+// server away with coffee still on the bed, and a thin bed drains at its own
+// speed. 15-20 s is what brewers show on a Wave-type filter. On a V60 the only
+// source supports a wider 10-40 s. docs/data/glitch-research-2026-12-10.md.
+export const GLITCH_BED_CUE = 'Lift when the water is down to a thin layer, just before the grounds show.';
+export const GLITCH_BED_CUE_MAX_DOSE = 12;
+export const GLITCH_WAVE_LIFT = {
+  afterPour: [15, 20],
+  cue: `${GLITCH_BED_CUE} Usually 15 to 20 seconds after you stop pouring.`,
+};
+export const GLITCH_V60_LIFT = {
+  afterPour: [10, 40],
+  cue: `${GLITCH_BED_CUE} Usually 10 to 40 seconds after pouring, or when it slows to drips.`,
+};
+
 const oldMameya = 'If the water drains slowly or the cup tastes bitter or drying, grind slightly coarser. Keep the same pour times.';
 const oldWave = 'If it stalls, go coarser before reducing agitation; if it races and tastes thin, make one bounded finer or hotter adjustment.';
 const oldYield = '; well under means grind a little coarser next time, more means a little finer.';

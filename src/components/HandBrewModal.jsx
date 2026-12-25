@@ -21,7 +21,7 @@ import { KASUYA_HYBRID, KASUYA_OPEN_BLOOM } from '../lib/v60SwitchAdapter';
 import { V60_DOSE_BOUNDS } from '../data/v60Configuration';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration';
 import { formatTimingMs, selectTimingMemory, timingContextFromRecipe } from '../lib/brewTimingMemory';
-import { buildTimerSteps, drainsUntilDone, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
+import { buildTimerSteps, drainsUntilDone, liftsOnBed, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
 import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
 import { buildRecipeLaunchContext, handBrewQuestion, handBrewRevisionReady } from '../lib/ruphus/launch.js';
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
@@ -764,6 +764,7 @@ export const HandBrewModal = ({
   }, [displayRecipe]);
   const hotTimerSteps = useMemo(() => buildTimerSteps(displayRecipe), [displayRecipe]);
   const timerReady = Boolean(hotTimerSteps);
+  const bedLift = liftsOnBed(hotTimerSteps);
   const sourceTimerReady = Boolean(sourceProjection?.timerReady === true && sourceExecution);
   const effectiveTimerReady = sourceProjection ? sourceTimerReady : timerReady && !doseUpdating;
   const sourceDoseBounds = displayRecipe?.sourceDoseBounds || null;
@@ -1204,7 +1205,7 @@ export const HandBrewModal = ({
               paddingTop: 4,
             }}>
               {displayRecipe.sourceFinishLabel || (drainsUntilDone(displayRecipe.steps?.at(-1)) ? 'Finish when the coffee has drained.' : liftWindowLabel
-                ? <>Lift the dripper: <strong style={{ color: C.text, fontFamily: fonts.heading }}>{liftWindowLabel}</strong></>
+                ? <>{bedLift ? 'Lift at a thin layer of water, usually around ' : 'Lift the dripper: '}<strong style={{ color: C.text, fontFamily: fonts.heading }}>{liftWindowLabel}</strong></>
                 : <>Expected drawdown: <strong style={{ color: C.text, fontFamily: fonts.heading }}>{hotGuideRange}</strong></>)}
             </div>
           )}

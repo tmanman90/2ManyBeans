@@ -35,6 +35,67 @@ async function waitForServer() {
   throw new Error('Scale UI harness did not start');
 }
 
+// The smallest iPhone the app supports (SE): 375x667 with a 20pt status bar.
+// A browser has no status bar, so without the inset a cut-off button passes.
+async function newSmallPhone() {
+  const phone = await browser.newPage({ viewport: { width: 375, height: 667 } });
+  await (await phone.context().newCDPSession(phone)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 20 } });
+  phone.setDefaultTimeout(20000);
+  await phone.clock.install();
+  return phone;
+}
+
+// Walk a whole brew and return the most cramped moment: the space left under the
+// pause button, the ring's size, whether the ring's text stays inside it, and
+// whether one block's text runs into the block below.
+async function walkBrew(query, withScale) {
+  const phone = await newSmallPhone();
+  await phone.goto(url + '?' + query);
+  await phone.evaluate(() => document.fonts.ready);
+  if (withScale) {
+    await phone.getByRole('button', { name: 'Connect a scale' }).click();
+    await phone.getByText('Acaia Lunar').waitFor();
+    await phone.getByRole('button', { name: 'Connect', exact: true }).first().click();
+    await phone.getByText('Tare to start').waitFor();
+    await phone.getByRole('button', { name: 'Tare', exact: true }).click();
+    await phone.clock.runFor(3500);
+  }
+  await phone.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  const worst = { spare: Infinity, ringSpare: Infinity, ringSize: Infinity, gap: Infinity };
+  for (let second = 0; second < 200; second += 3) {
+    const now = await phone.evaluate(() => {
+      const pause = document.querySelector('[aria-label="Pause"]')?.getBoundingClientRect();
+      if (!pause) return null;
+      const ring = document.querySelector('[data-brew-ring]');
+      const box = ring?.getBoundingClientRect();
+      const text = ring && [...ring.querySelectorAll('[data-brew-ring-text] *')].map((item) => item.getBoundingClientRect());
+      const width = document.documentElement.clientWidth;
+      const blocks = [...document.querySelector('[data-brew-stage]').firstElementChild.children].map((block) => {
+        const parts = [block, ...block.querySelectorAll('div, span, button')].map((item) => item.getBoundingClientRect()).filter((item) => item.height > 0);
+        return { top: Math.min(...parts.map((item) => item.top)), bottom: Math.max(...parts.map((item) => item.bottom)) };
+      }).filter((block) => Number.isFinite(block.top));
+      return {
+        spare: innerHeight - pause.bottom,
+        ringSpare: ring ? Math.min(...text.flatMap((item) => [item.top - box.top, box.bottom - item.bottom, item.left, width - item.right])) : Infinity,
+        ringSize: box?.height,
+        gap: Math.min(...blocks.slice(1).map((block, index) => block.top - blocks[index].bottom)),
+        copy: document.querySelector('[data-brew-timer-overlay]').innerText.replace(/\s+/g, ' ').slice(0, 260),
+      };
+    });
+    if (!now) break;
+    if (now.spare < worst.spare || (now.spare === worst.spare && now.ringSize < worst.ringSize)) {
+      Object.assign(worst, { spare: now.spare, ringSize: now.ringSize, second, copy: now.copy });
+      if (shots) await phone.screenshot({ path: `${shots}/se-${withScale ? 'scale' : 'plain'}-${query || 'kalita'}.png`, animations: 'disabled' });
+    }
+    worst.ringSpare = Math.min(worst.ringSpare, now.ringSpare);
+    worst.gap = Math.min(worst.gap, now.gap);
+    await phone.clock.fastForward(2800);
+    await phone.clock.runFor(200);
+  }
+  await phone.context().close();
+  return worst;
+}
+
 let browser;
 try {
   await waitForServer();
@@ -260,7 +321,7 @@ try {
 
   const glitch = await startScaleRecipe('glitch12');
   await glitch.getByText(/Wet the whole bed in low, small circles/).waitFor();
-  await glitch.getByText('Lift at 1:40–1:43').waitFor();
+  await glitch.getByText('Lift at a thin layer of water · ~1:50–1:55').waitFor();
   const advance = async (seconds) => {
     await glitch.clock.fastForward(seconds * 1000 - 200);
     await glitch.clock.runFor(200);
@@ -277,15 +338,19 @@ try {
   if (shots) await glitch.screenshot({ path: shots + '/glitch-pour.png', animations: 'disabled' });
   await advance(15);
   await glitch.getByText('Drawdown', { exact: true }).waitFor();
-  await glitch.getByText('Lift at 1:40–1:43').waitFor();
-  await glitch.getByText('Lift by 1:43').waitFor();
-  await glitch.getByText(/Lift while a shallow pool/).waitFor();
+  // Counted from the weighed end of the pour, so a second or two off the plan.
+  await glitch.getByText(/^Lift at a thin layer of water · ~1:(49|5\d)–1:5\d$/).waitFor();
+  await glitch.getByText(/^Lift ~1:(49|5\d)–1:5\d$/).waitFor();
+  await glitch.getByText(/just before the grounds show\. Usually 15 to 20 seconds after you stop pouring/).waitFor();
   for (const grams of [32, 112, 192]) await glitch.getByText(grams + ' g', { exact: true }).waitFor();
   if (shots) await glitch.screenshot({ path: shots + '/glitch-drawdown.png', animations: 'disabled' });
-  await advance(4);
-  await glitch.getByRole('status').filter({ hasText: 'Lift the dripper now' }).waitFor();
-  await glitch.getByText(/0:0\d since target/).waitFor();
-  await glitch.getByText(/Lift the dripper while a shallow pool/).waitFor();
+  await glitch.getByRole('button', { name: 'Dripper Lifted' }).waitFor();
+  await advance(9);
+  assert.equal(await glitch.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).count(), 0, 'not 9 s after the pour');
+  await advance(6);
+  await glitch.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).waitFor();
+  await glitch.getByText(/0:1\d since target/).waitFor();
+  assert.equal(await glitch.getByText(/Lift the dripper now/).count(), 0, 'the bed decides, not the clock');
   if (shots) await glitch.screenshot({ path: shots + '/glitch-lift.png', animations: 'disabled' });
   await glitch.setViewportSize({ width: 375, height: 667 });
   if (shots) await glitch.screenshot({ path: shots + '/glitch-compact.png', animations: 'disabled' });
@@ -293,22 +358,47 @@ try {
   const pauseBounds = await pause.boundingBox();
   assert.ok(pauseBounds.y + pauseBounds.height <= 667, 'pause stays on screen at compact height');
   await advance(5);
-  await glitch.getByRole('status').filter({ hasText: 'Lift the dripper now' }).waitFor();
+  await glitch.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).waitFor();
+  // A 12g V60 poured slowly: the last 72g take about 18 s instead of 8, so
+  // the pour is held past 1:27 and the look at the bed moves with it.
+  const slow = await startScaleRecipe('glitchV60=12&lastRate=4');
+  const slowBy = async (seconds) => {
+    await slow.clock.fastForward(seconds * 1000 - 200);
+    await slow.clock.runFor(400);
+  };
+  for (const seconds of [35, 36]) await slowBy(seconds);
+  await slow.getByText('Lift at a thin layer of water · ~1:27–1:57').waitFor();
+  for (let second = 0; second < 15; second += 1) await slowBy(1);
+  await slow.getByText('Drawdown', { exact: true }).waitFor();
+  const moved = await slow.getByText(/thin layer of water · ~/).innerText();
+  const [, minute, second] = moved.match(/~(\d):(\d\d)/);
+  const liftFrom = Number(minute) * 60 + Number(second);
+  assert.ok(liftFrom >= 95 && liftFrom <= 101, `lift moved to ${moved}`);
+  if (shots) await slow.screenshot({ path: shots + '/glitch-v60-slow.png', animations: 'disabled' });
+  for (let second = 0; second < 8; second += 1) await slowBy(1);
+  await slow.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).waitFor();
+  if (shots) await slow.screenshot({ path: shots + '/glitch-v60-slow-lift.png', animations: 'disabled' });
+  await slow.setViewportSize({ width: 375, height: 667 });
+  if (shots) await slow.screenshot({ path: shots + '/glitch-v60-compact.png', animations: 'disabled' });
+  const slowPause = await slow.getByRole('button', { name: 'Pause', exact: true }).boundingBox();
+  assert.ok(slowPause.y + slowPause.height <= 667, 'pause stays on screen for the V60 cue too');
+  await slow.close();
   const plain = await browser.newPage({ viewport: { width: 375, height: 667 } });
   plain.setDefaultTimeout(6000);
   await plain.clock.install();
   await plain.goto(url + '?glitch12');
   await plain.getByText('BREWING', { exact: true }).waitFor();
-  await plain.getByText('Lift at 1:40–1:43').waitFor();
+  await plain.getByText('Lift ~1:50–1:55', { exact: true }).waitFor();
   for (const seconds of [36, 45, 16]) {
     await plain.clock.fastForward(seconds * 1000 - 200);
     await plain.clock.runFor(200);
   }
   await plain.getByText(/Drawdown · 0:0\d/).waitFor();
-  await plain.clock.fastForward(4000);
+  if (shots) await plain.screenshot({ path: shots + '/glitch-plain-drawdown.png', animations: 'disabled' });
+  await plain.clock.fastForward(15000);
   await plain.clock.runFor(200);
-  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
-  await plain.getByText(/Lift the dripper while a shallow pool/).waitFor();
+  await plain.getByText('Lift at a thin layer', { exact: true }).first().waitFor();
+  await plain.getByText(/Usually 15 to 20 seconds after you stop pouring/).waitFor();
   if (shots) await plain.screenshot({ path: shots + '/glitch-plain.png', animations: 'disabled' });
   // Without a scale, every timed pour names its speed, the last one included.
   for (const [query, pours] of [
@@ -406,6 +496,18 @@ try {
   await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
   await plain.goto(url);
   await plain.getByText(/Lift when the flow slows to drips/).waitFor();
+  // Pause stays whole on an iPhone SE for every step of every kind of recipe.
+  const cramped = [];
+  const recipes = ['', 'glitch12', 'glitchV60=12', 'glitchV60=20', 'mameyaV60', 'leaves20', 'leavesWave', 'kasuya', 'openBloom=15', 'openBloom=20'];
+  for (const withScale of [true, false]) {
+    const walks = await Promise.all(recipes.map((query) => walkBrew(query, withScale)));
+    for (const [index, worst] of walks.entries()) {
+      const query = recipes[index];
+      if (process.env.SCALE_SHOTS) console.log(withScale ? 'scale' : 'plain', query || 'kalita', JSON.stringify(worst));
+      if (worst.spare < 0 || worst.ringSpare < 0 || worst.gap < -1) cramped.push([withScale ? 'scale' : 'plain', query, worst]);
+    }
+  }
+  assert.deepEqual(cramped, [], 'every control and line must stay whole on an iPhone SE');
   console.log('Scale UI flow passed');
 } catch (error) {
   console.error(error);

@@ -42,6 +42,7 @@ export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, be
   const [flow, setFlow] = useState(0);
   const [reached, setReached] = useState({});
   const [lastTargetMs, setLastTargetMs] = useState(null);
+  const [lastFlowMs, setLastFlowMs] = useState(null);
   const [summary, setSummary] = useState(null);
   const startAtRef = useRef(null);
   const reachedRef = useRef({});
@@ -83,6 +84,7 @@ export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, be
     reachedRef.current = {};
     setReached({});
     setLastTargetMs(null);
+    setLastFlowMs(null);
     setLive(true);
     setStartedToast(onPour);
     haptic.heavy().catch(() => {});
@@ -108,7 +110,10 @@ export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, be
     if (stage !== 'live' || scale.grams == null) return;
     const gps = flowRate(scale.samplesRef.current);
     setFlow(gps);
-    if (gps >= FLOW_BAND.idle) lastFlowAtRef.current = Date.now();
+    if (gps >= FLOW_BAND.idle) {
+      lastFlowAtRef.current = Date.now();
+      setLastFlowMs(readGlobalMs());
+    }
     if (phase !== 'running' || !target || reachedRef.current[target.stepIndex]) return;
     if (scale.grams < target.targetG - TARGET_REACHED_G) return;
     reachedRef.current = { ...reachedRef.current, [target.stepIndex]: Date.now() };
@@ -182,6 +187,7 @@ export function useScaleBrew({ open, phase, stepIndex, timerSteps, doseGrams, be
     target,
     reached,
     lastTargetMs,
+    lastFlowMs,
     flow,
     pourIdleMs,
     startedToast,

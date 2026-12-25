@@ -11,12 +11,13 @@ import { currentPourOverTips } from '../src/lib/pourOverCoaching.js';
 // before drawdown ends.
 const exact = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 12, grinder: 'fellow-ode-gen2' });
 assert.equal(validateV60Candidate(exact).valid, true, validateV60Candidate(exact).errors.join(', '));
-assert.deepEqual(exact.steps.map((step) => step.timeSeconds), [0, 35, 70, 85]);
+assert.deepEqual(exact.steps.map((step) => step.timeSeconds), [0, 35, 70, 90]);
 assert.deepEqual(exact.steps.map((step) => step.waterTotal), [60, 120, 180, 180]);
 assert.equal(exact.ratio, '1:15');
 assert.equal(exact.guideTargetSeconds, 90, 'the brew ends at the 1:30 pull, not at drawdown');
 assert.deepEqual(exact.guideRangeSeconds, [85, 95]);
-assert.match(exact.steps.at(-1).action, /lift the dripper off the server by 1:30/i);
+assert.match(exact.steps.at(-1).action, /Finish around 1:30\. Lift the dripper/);
+assert.equal(exact.steps.at(-1).pullWindowSeconds, 0, 'one lift cue at 1:30, like every other dose');
 // Pour path from the video (frame tracking of the kettle neck): pour 1 holds
 // the center 2-3 s then small circles about once a second, pour 2 is small
 // circles the whole way, pour 3 circles for the first half then holds still
@@ -30,7 +31,7 @@ assert.doesNotMatch(exact.tips, /occasional drips/i, 'early-pull tips must not s
 // The cards say medium to medium-fine; the app starts at 800 microns.
 assert.equal(exact.grindSize.microns, 806);
 assert.equal(exact.grindSize.setting, '7');
-assert.match(exact.tips, /After brewing, give the server \(not the dripper\) a gentle swirl before you pour your cup/);
+assert.match(exact.tips, /^Treat the lift time as a starting point/, 'same tip as every other dose');
 assert.ok(buildTimerSteps(exact).length === 4);
 
 // 90C is the house temperature and is part of the method: a bean's usual

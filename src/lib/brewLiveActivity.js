@@ -64,7 +64,7 @@ export function describeBrewSteps(timerSteps = []) {
     }
     return {
       title: clip(names[index]),
-      detail: clip(step.action || names[index]),
+      detail: clip(step.liftCue || step.action || names[index]),
       short: clip(names[index]),
       seconds,
       pour: false,

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  liftStepEndMs,
   activePour, buildScaleSummary, detectFirstPour, flowLabel, flowRate, lastScaleCurve,
   nextPourStartedAt, normalizeScaleSummary, pourProgress, pourTargets, stepAfterLastPour, targetState, thinCurve,
 } from '../src/lib/scale/scaleSession.js';
@@ -132,6 +133,21 @@ test('saved summaries are validated and kept on the timing record', () => {
   assert.deepEqual(lastScaleCurve(history, { device: 'v60', mode: 'hot', beforeMs: 2_000_000 }), summary.curve);
   assert.equal(lastScaleCurve(history, { device: 'v60', mode: 'hot', beforeMs: summary.firstWaterAtMs }), null, 'not the brew itself');
   assert.equal(lastScaleCurve(history, { device: 'kalita', mode: 'hot', beforeMs: 3_000_000 }), null);
+});
+
+test('the bed-cue lift counts from the end of the last pour the scale saw', () => {
+  const target = { stepIndex: 2, targetG: 192 };
+  const base = { step: { liftAfterPourSeconds: 15 }, stepStartMs: 80_000, nowMs: 90_000, target, targetAtMs: null, lastFlowMs: 90_000, grams: 120, connected: true };
+  assert.equal(liftStepEndMs(base), Infinity, 'still pouring, however late');
+  assert.equal(liftStepEndMs({ ...base, targetAtMs: 95_000 }), 30_000, 'on time');
+  assert.equal(liftStepEndMs({ ...base, targetAtMs: 108_000 }), 43_000, 'a slow pour moves the lift later');
+  assert.equal(liftStepEndMs({ ...base, targetAtMs: 90_000 }), 25_000, 'a fast pour moves it earlier');
+  assert.equal(liftStepEndMs({ ...base, grams: 185, nowMs: 100_000, lastFlowMs: 94_000 }), 29_000, 'stopped just short');
+  assert.equal(liftStepEndMs({ ...base, grams: 120, nowMs: 100_000, lastFlowMs: 94_000 }), Infinity, 'a pause half way is not the end');
+  assert.equal(liftStepEndMs({ ...base, targetAtMs: 95_000, stepStartMs: 99_000 }), null, 'step opened again: the recipe clock');
+  assert.equal(liftStepEndMs({ ...base, connected: false }), null, 'no scale: the recipe clock');
+  assert.equal(liftStepEndMs({ ...base, connected: false, targetAtMs: 95_000 }), 30_000, 'lost after the pour ended');
+  assert.equal(liftStepEndMs({ ...base, step: {} }), null, 'other recipes');
 });
 
 test('fake scale reads gross weight until tare, then pours the plan', async () => {

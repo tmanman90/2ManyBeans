@@ -5,7 +5,7 @@ import {
   V60_TECHNIQUES,
   sourceById,
 } from '../../data/v60SourceRegistry.js';
-import { MAMEYA_TIP } from '../pourOverCoaching.js';
+import { GLITCH_BED_CUE, MAMEYA_TIP } from '../pourOverCoaching.js';
 import {
   generateV60RecipeForTechnique,
   v60GrindAdjustmentMicrons,
@@ -29,6 +29,7 @@ import {
   MANUAL_SOURCE_PROJECTION_VERSION,
   ManualSourceProjectionError,
   buildManualSourceGrindEnvelope,
+  glitchBedCue,
   glitchLiftWindow,
   projectManualSource,
   validateManualSourceProjection,
@@ -544,9 +545,9 @@ function retimeLabel(label, swaps) {
 // says moves with the dose (`finish.cue === 'clock'` and `movesWithDose`, e.g.
 // Glitch lifts the dripper while coffee is still on the bed) moves 2 s per
 // gram, the V60 engine's rule, and the drain after the last pour is never
-// shorter at larger doses. The 12g Glitch Wave has a tested fast drain
-// and an experimental lift window, which smaller doses share. Every other
-// finish keeps the card's window.
+// shorter at larger doses. Glitch on the Wave at 10-12g ends on the bed: its
+// times are only a guide, 15-20 s after the final pour. Every other finish
+// keeps the card's window.
 function scaledSourceTiming(projection) {
   const snapshot = projection.sourceSnapshot;
   const execution = projection.sourceExecution;
@@ -639,6 +640,7 @@ function scaledSourceTiming(projection) {
       ? Math.max(roundToFive(90 + (dose - 13) * 2), ceilToFive(lastPourEnd + 35))
       : Math.max(roundToFive(finish.minSeconds + (dose - sourceDose) * 2), ceilToFive(lastPourEnd + drain));
     const maxSeconds = lift?.maxSeconds ?? minSeconds + (finish.maxSeconds - finish.minSeconds);
+    const bedCue = glitchBedCue(projection);
     const reason = lift ? 'Lift earlier on a shallower bed while water still covers the grounds.'
       : 'A pull on the clock moves 2 s per gram of dose: more coffee drains slower.';
     if (minSeconds !== finish.minSeconds) {
@@ -647,7 +649,9 @@ function scaledSourceTiming(projection) {
       if (stage.kind === 'finish') {
         const trigger = stage.trigger?.type === 'elapsed' && stage.trigger.seconds === finish.minSeconds
           ? { ...stage.trigger, seconds: minSeconds } : stage.trigger;
-        const label = lift
+        const label = bedCue
+          ? `${GLITCH_BED_CUE} Usually around ${clockLabel(minSeconds)}–${clockLabel(maxSeconds)}.`
+          : lift
           ? `Lift at ${clockLabel(minSeconds)}–${clockLabel(maxSeconds)} while a shallow pool still covers the grounds.`
           : retimeLabel(stage.label, [[finish.minSeconds, minSeconds], [finish.maxSeconds, maxSeconds]]);
         if (trigger !== stage.trigger) changes.push({ path: `stages.${last}.trigger.seconds`, original: stage.trigger.seconds, value: minSeconds, reason: lift ? reason : 'A pull on the clock moves with the dose: more coffee drains slower.' });
@@ -691,7 +695,8 @@ export function applyManualSourceDosePolicy(projection) {
       ...(projection.adaptation.notes || []),
       untimed ? `The source gives no times at ${projection.coffeeGrams}g. Confirm each step yourself.` : adaptedClock ? 'Use the app clock for this dose.' : `The app keeps the source's start times at ${projection.coffeeGrams}g; this is an app guide, not an author-timed validation.`,
       ...(longerPours && !adaptedClock ? ['Each timed pour keeps the source\'s pour speed, so the bigger pours run a few seconds longer.'] : []),
-      ...(lift ? [`Lift at ${clockLabel(lift.minSeconds)}–${clockLabel(lift.maxSeconds)} with a shallow pool still covering the grounds.`]
+      ...(glitchBedCue(projection) ? [`${GLITCH_BED_CUE} Usually around ${clockLabel(lift.minSeconds)}–${clockLabel(lift.maxSeconds)}.`]
+        : lift ? [`Lift at ${clockLabel(lift.minSeconds)}–${clockLabel(lift.maxSeconds)} with a shallow pool still covering the grounds.`]
         : movedFinish ? [`The pull moves to ${clockLabel(timing.finish.minSeconds)}–${clockLabel(timing.finish.maxSeconds)}: the app moves a pull on the clock 2 s per gram, since more coffee drains slower.`] : []),
     ],
     disclosure: adaptedClock || untimed ? projection.sourceSnapshot.guideNote : `Water amounts and step wording are adjusted for this coffee dose while keeping the source's units and start times${longerPours ? '; the bigger pours keep the source\'s pour speed and run longer' : ''}${movedFinish ? '; the pull on the clock moves with the dose' : ''}. The original recipe wording remains available for comparison; this is an app adaptation, not an author-validated timing claim.`,
