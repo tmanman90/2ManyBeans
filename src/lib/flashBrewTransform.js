@@ -2,12 +2,10 @@
 // Deterministic, no AI calls, no side effects.
 
 import { nearestOdeStep, BREW_METHODS, parseTimeString } from './brewMethods.js';
-import { normalizeRecipePhases } from './brewTimerSteps.js';
 
 
 const ICE_FRACTION = 0.4;
 const HOT_FRACTION = 0.6;
-const ICE_PREP_DURATION = 10;
 
 function computeIceSplit(hotRecipe, userDose) {
   const dose = userDose || hotRecipe.coffeeGrams;
@@ -84,6 +82,37 @@ function hotWaterAction(steps, index, dose) {
   ));
 }
 
+// The brew ice goes into the vessel that catches the rinse water, so every
+// rinse and discard has to come before it, however the model words the step.
+const RINSE = String.raw`(?:rinse(?!\s+down)|pre-?(?:heat|wet|warm)|warm\s+the|discard|dump|empty|pour\s+(?:it\s+|the\s+(?:rinse\s+)?water\s+)?(?:out|off|away)|wet\s+the\s+(?:paper\s+)?filter)`;
+const RINSES = new RegExp(String.raw`\b${RINSE}`, 'i');
+const BREW_POUR = String.raw`(?:bloom|pour|saturate|soak|wet)\b[^.;]*?\d+\s*(?:g|grams?|ml)\b`;
+const BREWS = new RegExp(String.raw`\b${BREW_POUR}`, 'i');
+const RINSE_THEN_BREW = new RegExp(String.raw`^(.*\b${RINSE}\b.*?)[.;,]?\s+(?:and\s+)?(?:then\s+)?(${BREW_POUR}.*)$`, 'is');
+
+function splitRinseSteps(steps) {
+  const setup = [];
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index];
+    const action = String(step?.action || '');
+    // One step can hold the rinse and the first pour. Keep the pour timed.
+    const [, before, pour] = action.match(RINSE_THEN_BREW) || [];
+    if (pour && !/\bbloom/i.test(before) && step.waterTotal !== 0) {
+      return {
+        setup: [...setup, { action: `${before}.`, phase: 'prep' }],
+        brew: [{ ...step, action: pour[0].toUpperCase() + pour.slice(1) }, ...steps.slice(index + 1)],
+      };
+    }
+    const rinseOnly = RINSES.test(action) && !/\b(?:bloom|coffee|grounds|pour(?:ing)?\s+to)\b/i.test(action);
+    if (step?.waterTotal > 0 ? !rinseOnly : !RINSES.test(action) && BREWS.test(action)) {
+      return { setup, brew: steps.slice(index) };
+    }
+    setup.push({ ...step, phase: 'prep' });
+  }
+  // Nothing to put on the clock: leave the recipe as it was written.
+  return { setup: [], brew: steps };
+}
+
 function formatTime(totalSeconds) {
   const m = Math.floor(totalSeconds / 60);
   const s = totalSeconds % 60;
@@ -99,96 +128,61 @@ export function transformPourOver(hotRecipe, userDose) {
   }
   const { dose, hotWater, iceGrams } = computeIceSplit(hotRecipe, userDose);
 
-  // Versioned legacy phase recipes are still readable, but server ice is
-  // preparation, never a timed 0:00 step. Keep the stored guide and re-anchor
-  // only the first identifiable brew-water instruction.
-  if ((hotRecipe?.device || 'v60') === 'v60') {
-    const effective = normalizeRecipePhases(hotRecipe);
-    const sourceSteps = Array.isArray(effective?.steps) ? effective.steps : [];
-    const steps = sourceSteps.map((step) => {
-      const waterTotal = typeof step.waterTotal === 'number' ? Math.round(step.waterTotal * HOT_FRACTION) : step.waterTotal;
-      const action = typeof step.action === 'string'
-        ? step.action.replace(/(\d+(?:\.\d+)?)\s*(grams?|g)\b/gi, (_, value, unit) => `${Math.round(Number(value) * HOT_FRACTION)}${unit}`)
-        : step.action;
-      const timeSeconds = Number.isFinite(step.timeSeconds) ? step.timeSeconds : null;
-      return { ...step, timeSeconds, time: timeSeconds != null ? formatTime(timeSeconds) : step.time, waterTotal, action, phase: 'brew', isIceStep: false };
-    });
-    const timerReady = hotRecipe.timerReady === true && steps.length > 0 && steps.every((step, index) => Number.isFinite(step.timeSeconds) && (index === 0 || step.timeSeconds > steps[index - 1].timeSeconds));
-    return {
-      ...hotRecipe, coffeeGrams: dose, waterGrams: hotWater, iceGrams,
-      prepSteps: [...(effective?.prepSteps || hotRecipe.prepSteps || []), { action: `Add ${iceGrams}g brew ice to the server before brewing.`, phase: 'prep' }],
-      steps, postBrewSteps: [{ action: 'After Finish Brew, swirl until the brew ice melts; serve over fresh ice.', phase: 'post-brew', untimed: true }],
-      totalBrewTimeSeconds: Number.isFinite(effective?.totalBrewTimeSeconds) ? effective.totalBrewTimeSeconds : null,
-      timerReady: timerReady && Number.isFinite(effective?.totalBrewTimeSeconds) && effective.totalBrewTimeSeconds > steps.at(-1)?.timeSeconds,
-      isIced: true, mode: 'iced', phaseContractVersion: 1, icePlacement: 'server',
-    };
-  }
-
-  // Prefer the repaired timeSeconds (handles range times like "0:30-1:10"
-  // which the old naive parser returned null for — that null broke the
-  // BrewTimer's strict timer-data gate on every iced recipe with ranges).
-  let timerIntact = hotRecipe.timerReady === true;
-  const icedSteps = (hotRecipe.steps || []).map((step, index, steps) => {
-    const origSeconds = typeof step.timeSeconds === 'number'
-      ? step.timeSeconds
-      : parseTimeString(step.time);
-    const shifted = origSeconds != null ? origSeconds + ICE_PREP_DURATION : null;
-    if (shifted == null) timerIntact = false;
-    return {
-      ...step,
-      time: shifted != null ? formatTime(shifted) : step.time,
-      timeSeconds: shifted,
-      action: hotWaterAction(steps, index, dose),
-      waterTotal: typeof step.waterTotal === 'number'
-        ? Math.round(step.waterTotal * HOT_FRACTION)
-        : step.waterTotal,
-    };
-  });
-
+  // Brew ice is preparation, never a timed 0:00 step, so the sheet and the
+  // timer count the same clock from the first pour.
   const device = hotRecipe.device || 'v60';
   const icePlacement = device === 'kalita' ? 'glass'
     : device === 'chemex' ? 'carafe' : 'server';
-
-  icedSteps.unshift({
-    time: '0:00',
-    timeSeconds: 0,
-    action: `Add ${iceGrams}g ice to ${icePlacement}`,
-    waterTotal: 0,
-    isIceStep: true,
-  });
-
-  // Ice-prep shift moves every step +10s, so the total must move with it or
-  // the timer gate (total > last step start) rejects the recipe.
-  const totalSeconds = Number.isFinite(hotRecipe.totalBrewTimeSeconds)
-    ? hotRecipe.totalBrewTimeSeconds + ICE_PREP_DURATION
-    : null;
-  if (totalSeconds == null) timerIntact = false;
-
-  // The BrewTimer gate requires STRICTLY ascending timeSeconds and
-  // total > last step. Range-midpoint parsing can produce collisions
-  // ([0,20,20]) — if the final sequence violates the gate, demote
-  // timerReady so the UI degrades gracefully instead of hard-failing.
-  if (timerIntact) {
-    const secs = icedSteps.map((s) => s.timeSeconds);
-    for (let i = 1; i < secs.length; i++) {
-      if (typeof secs[i] !== 'number' || secs[i] <= secs[i - 1]) { timerIntact = false; break; }
-    }
-    if (timerIntact && !(totalSeconds > secs[secs.length - 1])) timerIntact = false;
-  }
+  // Range times like "0:30-1:10" may not have been repaired to seconds yet.
+  const timed = (hotRecipe?.steps || []).map((step) => (
+    Number.isFinite(step.timeSeconds) ? step : { ...step, timeSeconds: parseTimeString(step.time) }));
+  const { setup, brew } = splitRinseSteps(timed);
+  // The clock starts at the first pour. The total stays as written, as in
+  // normalizeRecipePhases, unless the recipe says it includes the setup.
+  const startsAt = Number.isFinite(brew[0]?.timeSeconds) ? brew[0].timeSeconds : 0;
+  const steps = brew.map((step, index) => ({
+    ...step,
+    ...(Number.isFinite(step.timeSeconds) ? {
+      timeSeconds: Math.max(0, step.timeSeconds - startsAt),
+      time: formatTime(Math.max(0, step.timeSeconds - startsAt)),
+    } : {}),
+    action: hotWaterAction(brew, index, dose),
+    waterTotal: typeof step.waterTotal === 'number' ? Math.round(step.waterTotal * HOT_FRACTION) : step.waterTotal,
+    phase: 'brew',
+    isIceStep: false,
+  }));
+  const hotTotal = hotRecipe?.totalBrewTimeSeconds;
+  const total = !Number.isFinite(hotTotal) ? null
+    : hotRecipe.legacyTimingIncludesPrep === true ? Math.max(1, hotTotal - startsAt) : hotTotal;
+  // The BrewTimer gate needs strictly ascending times and a total after the
+  // last step. Range midpoints can collide, so demote timerReady instead of
+  // letting the timer refuse the recipe.
+  const timerReady = hotRecipe?.timerReady === true && total != null && steps.length > 0
+    && steps.every((step, index) => Number.isFinite(step.timeSeconds) && (index === 0 || step.timeSeconds > steps[index - 1].timeSeconds))
+    && total > steps.at(-1).timeSeconds;
 
   return {
     ...hotRecipe,
     coffeeGrams: dose,
     waterGrams: hotWater,
     iceGrams,
-    steps: icedSteps,
-    totalBrewTimeSeconds: totalSeconds,
-    totalBrewTime: totalSeconds != null ? formatTime(totalSeconds) : hotRecipe.totalBrewTime,
-    timerReady: timerIntact,
-    // Kalita's restricted flat bed stalls if pushed too fine — cap the iced shift
-    grindSize: shiftGrindFiner(hotRecipe.grindSize, device === 'kalita' ? 1 : 1.5),
-    waterTemp: bumpTemp(hotRecipe.waterTemp),
+    // The sheet hands over a recipe with its own prepSteps already filled in.
+    prepSteps: [...(hotRecipe.prepSteps || []), ...setup, { action: `Add ${iceGrams}g brew ice to the ${icePlacement} before brewing.`, phase: 'prep' }],
+    steps,
+    totalBrewTimeSeconds: total,
+    totalBrewTime: total != null ? formatTime(total) : hotRecipe.totalBrewTime,
+    timerReady,
+    // The legacy V60 path keeps its hot grind and temperature.
+    ...(device === 'v60' ? {
+      postBrewSteps: [{ action: 'After Finish Brew, swirl until the brew ice melts; serve over fresh ice.', phase: 'post-brew', untimed: true }],
+    } : {
+      // Kalita's restricted flat bed stalls if pushed too fine, so cap the iced shift
+      grindSize: shiftGrindFiner(hotRecipe.grindSize, device === 'kalita' ? 1 : 1.5),
+      waterTemp: bumpTemp(hotRecipe.waterTemp),
+    }),
     isIced: true,
+    mode: 'iced',
+    phaseContractVersion: 1,
     icePlacement,
   };
 }

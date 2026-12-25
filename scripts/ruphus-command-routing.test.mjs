@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { commandForBeanUpdate, PROTECTED_KEYS, splitProtectedRecipeUpdates } from '../src/lib/recipeCommands.js';
+import { commandForBeanUpdate, PROTECTED_KEYS, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../src/lib/recipeCommands.js';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 import { generateV60IcedRecipe } from '../src/lib/v60IcedAdapter.js';
 
@@ -22,10 +22,32 @@ test('every protected writer shape resolves to a canonical command mode', () => 
 
 test('the app update seam intercepts protected fields before direct Firestore update', async () => {
   const source = await readFile(new URL('../src/hooks/useAppData.js', import.meta.url), 'utf8');
-  assert.match(source, /if \(isProtectedRecipeUpdate\(updates\)\)/);
+  assert.match(source, /if \(!slotlessUpdate && isProtectedRecipeUpdate\(updates\)\)/);
   assert.match(source, /executeRecipeCommand\(/);
   assert.match(source, /await updateDoc\(beanRef/);
   assert.ok(source.indexOf('isProtectedRecipeUpdate(updates)') < source.indexOf('await updateDoc(beanRef'));
+});
+
+test('only a whole recipe for a brewer without a slot skips the command', () => {
+  const chemex = { device: 'chemex', coffeeGrams: 30, waterGrams: 480, technique: undefined };
+  const save = { handBrewRecipe: chemex, 'handBrewRecipes.chemex': chemex };
+  const written = { device: 'chemex', coffeeGrams: 30, waterGrams: 480 };
+  assert.deepEqual(slotlessRecipeUpdate(bean, save), { handBrewRecipe: written, 'handBrewRecipes.chemex': written });
+  // An old bean can keep its V60 recipe only in the flat field.
+  assert.deepEqual(slotlessRecipeUpdate({ handBrewRecipe: recipe }, save), { 'handBrewRecipes.chemex': written });
+  assert.deepEqual(slotlessRecipeUpdate({ handBrewRecipe: { coffeeGrams: 15 } }, save), { 'handBrewRecipes.chemex': written });
+  for (const other of [
+    { handBrewRecipe: recipe, 'handBrewRecipes.v60': recipe },
+    { ...save, 'handBrewRecipes.v60': recipe },
+    { ...save, 'handBrewIcedRecipes.v60': iced },
+    { ...save, handBrewRecipe: recipe },
+    { ...save, activeRevisionIds: {} },
+    { ...save, recipeProvenance: {} },
+    { ...save, aidenRecipe: bean.aidenRecipe },
+    { 'handBrewRecipes.chemex': recipe },
+    { 'handBrewRecipes.unknown': { device: 'unknown' } },
+    { displayName: 'Updated label' },
+  ]) assert.equal(slotlessRecipeUpdate(bean, other), null, Object.keys(other).join(' '));
 });
 
 test('recipe provenance is a server-owned bean field in the compatible rules seam', async () => {
