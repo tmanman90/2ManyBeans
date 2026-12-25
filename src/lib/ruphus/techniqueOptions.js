@@ -545,7 +545,8 @@ function retimeLabel(label, swaps) {
 // Glitch lifts the dripper while coffee is still on the bed) moves 2 s per
 // gram, the V60 engine's rule, and the drain after the last pour is never
 // shorter at larger doses. The 12g Glitch Wave has a tested fast drain
-// and an experimental lift window. Every other finish keeps the card's window.
+// and an experimental lift window, which smaller doses share. Every other
+// finish keeps the card's window.
 function scaledSourceTiming(projection) {
   const snapshot = projection.sourceSnapshot;
   const execution = projection.sourceExecution;
@@ -590,9 +591,10 @@ function scaledSourceTiming(projection) {
     });
   }
   let finish = execution.finish == null ? null : { ...execution.finish };
-  if (snapshot.id === 'japan-switch-03-hybrid') {
+  if (snapshot.id === 'japan-switch-03-hybrid' && dose > sourceDose) {
     // Match THE COFFEESHOP's 2:00 release at 15g and the larger
     // Chronicler hybrid's 2:30 at 30g. The intermediate clocks are ours.
+    // A smaller dose keeps the 2:00 release, so it never steeps for less time.
     const extension = roundToFive((dose - 15) * 2);
     const release = stages.at(-1);
     const seconds = 120 + extension;

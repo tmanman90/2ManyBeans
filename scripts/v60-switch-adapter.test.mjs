@@ -167,9 +167,9 @@ const findValveCloseAt = (recipe) => recipe.steps.find((s) => /close the valve/i
 assert.notEqual(findValveCloseAt(denseWashedRecipe), findValveCloseAt(softNaturalRecipe), 'same-roast beans with different cup direction must produce different valve-close timestamps');
 
 // --- Dose bounds RangeError ----------------------------------------------
-assert.throws(() => generateV60SwitchRecipe({}, { dose: 14 }), RangeError);
+assert.throws(() => generateV60SwitchRecipe({}, { dose: 9 }), RangeError);
 assert.throws(() => generateV60SwitchRecipe({}, { dose: 31 }), RangeError);
-assert.doesNotThrow(() => generateV60SwitchRecipe({}, { dose: 15 }));
+assert.doesNotThrow(() => generateV60SwitchRecipe({}, { dose: 10 }));
 assert.doesNotThrow(() => generateV60SwitchRecipe({}, { dose: 30 }));
 
 // A full 30g hybrid still uses 1:16.5. Only the closed addition stays in the cone.

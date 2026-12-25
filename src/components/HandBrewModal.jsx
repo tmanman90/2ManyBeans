@@ -26,7 +26,7 @@ import { buildRecipeLaunchContext, handBrewQuestion, handBrewRevisionReady } fro
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
 import { manualSourceDisplay, manualSourceGrindGuidance } from '../lib/manualSourceProjection.js';
 import { manualSourceRecipeView, sourceBrewerLabel } from '../lib/manualSourceRecipeView.js';
-import { currentPourOverTips, smallDoseGrindTip } from '../lib/pourOverCoaching.js';
+import { currentPourOverTips, smallDoseTip } from '../lib/pourOverCoaching.js';
 import { slotForRecipe } from '../lib/brewSlots.js';
 
 const ICE_RULE       = C.frostBorder;
@@ -53,8 +53,8 @@ const SectionLabel = ({ children, style }) => (
   <div style={{ ...type.label, color: C.textMuted, ...style }}>{children}</div>
 );
 
-const SmallDoseGrindTip = ({ recipe }) => {
-  const tip = smallDoseGrindTip(recipe);
+const SmallDoseTip = ({ recipe }) => {
+  const tip = smallDoseTip(recipe);
   return tip && <div role="note" style={{ ...type.body, color: C.text, marginTop: 8, lineHeight: 1.45 }}>{tip}</div>;
 };
 
@@ -674,7 +674,7 @@ const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent }) => (
 );
 
 export const HandBrewModal = ({
-  open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, loading, error, phase, onRetry, onRegenerate,
+  open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, loading, error, phase, onRetry, onRetrySave = null, onRegenerate,
   extraFooter, bean, attemptId = null, revisionId = null, provenanceSource = null, recipeProvenance = null, onStartTasting, onOpenRuphus = null, onDismissAttempt = null,
   userCoffeeGrams, onCoffeeGramsChange, onPersistDose,
   deviceKey, onKalitaSizeChange, onV60VariantChange, onKalitaIcedChillingMethodChange, onSaveTimingEvent, onSourceCoffeeGramsChange,
@@ -790,7 +790,7 @@ export const HandBrewModal = ({
     <Btn variant="ghost" disabled={!ready}
       onClick={() => onOpenRuphus(recipeLaunchContext(mode, displayedRecipe), handBrewQuestion(displayedRecipe, device, mode))}
       style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>
-      {ready ? 'Ask Ruphus about this recipe' : 'Waiting for this recipe to sync'}
+      {ready ? 'Ask Ruphus about this recipe' : onRetrySave ? 'Save this recipe to ask Ruphus' : 'Waiting for this recipe to sync'}
     </Btn>
   );
 
@@ -944,6 +944,14 @@ export const HandBrewModal = ({
       )}
       {/* Quick Recipe's brewer picker, so a failed recipe is not a dead end */}
       {error && !recipe && extraFooter}
+
+      {/* The recipe is on screen, but saving it (or its brewer setting) failed */}
+      {error && recipe && !previewMode && !attemptId && (
+        <div role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 12, lineHeight: 1.45 }}>
+          {error}
+          {onRetrySave && <Btn variant="secondary" onClick={onRetrySave} style={{ width: '100%', justifyContent: 'center', marginTop: 10, minHeight: 44 }}>Try saving again</Btn>}
+        </div>
+      )}
 
       {/* Hot recipe display */}
       {recipe && !icedMode && (
@@ -1113,7 +1121,7 @@ export const HandBrewModal = ({
                   The old setting {recipe.recipePreview.grindNormalization.from} falls between clicks. This preview uses the nearest Ode Gen 2 click, {recipe.recipePreview.grindNormalization.to}.
                 </div>
               )}
-              <SmallDoseGrindTip recipe={displayRecipe} />
+              <SmallDoseTip recipe={displayRecipe} />
             </div>
           )}
 
@@ -1464,7 +1472,7 @@ export const HandBrewModal = ({
             }}>
               <SectionLabel style={{ marginBottom: 8 }}>{icedRecipe.grindSize.grinderSpecific === false ? 'Grind' : `${grinderName} Grind`}</SectionLabel>
               <GrindDisplay grindSize={icedRecipe.grindSize} grinderName={grinderName} preferences={preferences} accentColor={C.frost} />
-              <SmallDoseGrindTip recipe={icedRecipe} />
+              <SmallDoseTip recipe={icedRecipe} />
             </div>
           )}
 

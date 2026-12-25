@@ -3,7 +3,7 @@ import { generateV60HotWithFallback, generateV60IcedWithFallback, v60DoseForRequ
 import { generateV60Recipe, generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 import { generateV60IcedRecipe } from '../src/lib/v60IcedAdapter.js';
 import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
-import { smallDoseGrindTip } from '../src/lib/pourOverCoaching.js';
+import { smallDoseTip } from '../src/lib/pourOverCoaching.js';
 import { V60_DOSE_BOUNDS } from '../src/data/v60Configuration.js';
 
 for (const [input, expected] of [[8, 10], [10, 10], [11, 11], [12, 12], [30, 30], [31, 30], [40, 30]]) assert.equal(v60DoseForRequest(input), expected);
@@ -28,11 +28,10 @@ for (const technique of offered) {
 }
 
 for (const generate of [generateV60Recipe, generateV60IcedRecipe]) {
-  assert.match(smallDoseGrindTip(generate({}, { dose: 10 })), /10g of coffee.*slightly finer/);
-  assert.match(smallDoseGrindTip(generate({}, { dose: 11 })), /11g of coffee.*slightly finer/);
-  assert.equal(smallDoseGrindTip(generate({}, { dose: 12 })), null);
+  assert.match(smallDoseTip(generate({}, { dose: 10 })), /10g of coffee.*slightly finer/);
+  assert.match(smallDoseTip(generate({}, { dose: 11 })), /11g of coffee.*slightly finer/);
+  assert.equal(smallDoseTip(generate({}, { dose: 12 })), null);
 }
-assert.equal(smallDoseGrindTip({ device: 'sd1', coffeeGrams: 10 }), null, 'only the V60 gets the tip');
 
 let legacyCalls = 0;
 const failedHot = generateV60HotWithFallback({ candidateGenerator: () => { throw new Error('candidate'); }, fallbackGenerator: () => { throw new Error('fallback'); } });
