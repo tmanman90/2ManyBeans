@@ -584,7 +584,11 @@ const GrindDisplay = ({ grindSize, grinderName, preferences, accentColor }) => {
 };
 
 // ── Refined step timeline with numbered spine ──────────────────────────────────
-const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) => (
+const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) => {
+  // Cues in words ("Begin when ready") vary in length. One shared width keeps
+  // the instructions lined up; clock times keep their own narrow column.
+  const cueWidth = (steps || []).some((step) => String(step.time || '').length > 11) ? 92 : undefined;
+  return (
   <div style={{ marginBottom: 14 }}>
     <SectionLabel style={{ marginBottom: 12 }}>Steps</SectionLabel>
     <div style={{ position: 'relative', paddingLeft: 32 }}>
@@ -643,12 +647,13 @@ const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) =>
                 fontWeight: 700,
                 color: step.isIceStep ? (iceAccent || C.frost) : accentColor,
                 minWidth: 46,
+                width: cueWidth,
                 flexShrink: 0,
                 paddingTop: 3,
               }}>
                 {step.time}
               </div>
-              <div style={{ flex: 1 }}>
+              <div data-step-body style={{ flex: 1, minWidth: 0 }}>
                 {step.name && (
                   <div style={{ ...type.caption, color: C.textMuted, fontWeight: 800, marginBottom: 2 }}>
                     {step.name}
@@ -667,7 +672,8 @@ const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) =>
       })}
     </div>
   </div>
-);
+  );
+};
 
 export const HandBrewModal = ({
   open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, loading, error, phase, onRetry, onRetrySave = null, onRegenerate,

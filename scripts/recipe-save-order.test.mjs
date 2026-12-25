@@ -167,6 +167,9 @@ test('recipe saves', async (t) => {
     await page.getByText(/Tetsu Kasuya’s own 15g recipe/).first().waitFor();
     assert.equal(await page.getByRole('button', { name: /Use Kasuya Open Bloom/ }).count(), 0);
     if (process.env.SHEET_SHOTS) await page.screenshot({ path: `${process.env.SHEET_SHOTS}/open-bloom-sheet.png`, fullPage: true });
+    const edges = await page.locator('[data-step-body]').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().left)));
+    assert.equal(edges.length, 5);
+    assert.equal(new Set(edges).size, 1, `step text lines up: ${edges}`);
     await page.getByRole('button', { name: /Use Kasuya Hybrid/ }).click();
     await until(() => recipe().technique === 'kasuya-new-hybrid-2025', 'back to the default');
     assert.equal(recipe().sourceProjection, undefined);
