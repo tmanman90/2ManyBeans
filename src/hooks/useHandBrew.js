@@ -66,6 +66,8 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
   const [handBrewIcedUnsupported, setHandBrewIcedUnsupported] = useState(false);
   const [handBrewLoading, setHandBrewLoading] = useState(false);
   const [handBrewError, setHandBrewError] = useState(null);
+  // The recipe write that failed for the sheet on screen, kept for a retry.
+  const [failedSave, setFailedSave] = useState(null);
   const [handBrewBean, setHandBrewBean] = useState(null);
   const [handBrewResearch, setHandBrewResearch] = useState(null);
   const [attemptContext, setAttemptContext] = useState(null);
@@ -111,10 +113,34 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     }
   }, [attemptContext, handBrewBean?.id]);
 
-  const queueLatestRecipeWrite = (beanId, payload) => {
+  const queueLatestRecipeWrite = useCallback((beanId, payload) => {
     return recipeWriteQueueRef.current.enqueue(beanId, {
       write: () => updateBean(beanId, payload),
     });
+  }, [updateBean]);
+
+  // Save the recipe on screen. A failure stays on the sheet with a retry, but
+  // not once a newer request (whose own save follows) has replaced this one.
+  const saveShownRecipe = async (rid, beanId, payload) => {
+    try {
+      await queueLatestRecipeWrite(beanId, payload);
+      if (isActive(rid)) setFailedSave(null);
+      return true;
+    } catch (writeError) {
+      console.warn('[handBrew] recipe save failed:', writeError?.message || writeError);
+      if (isActive(rid)) {
+        setFailedSave({ beanId, payload });
+        setHandBrewError('This recipe is not saved yet. You can still brew it.');
+      }
+      return false;
+    }
+  };
+
+  const retrySave = () => {
+    const rid = Symbol('handbrew-save');
+    activeRequestRef.current = rid;
+    setHandBrewError(null);
+    return saveShownRecipe(rid, failedSave.beanId, failedSave.payload);
   };
 
   const recipeMatchesSource = (bean, recipe) => {
@@ -255,8 +281,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       return;
     }
     showSavedSourceRecipe(bean, recipe, { icedUnsupported: true });
-    if (bean.id) queueLatestRecipeWrite(bean.id, { [`handBrewRecipes.${recipe.device}`]: recipe })
-      .catch((writeError) => console.warn('[handBrew] SD1 recipe persistence failed:', writeError?.message || writeError));
+    if (bean.id) void saveShownRecipe(activeRequestRef.current, bean.id, { [`handBrewRecipes.${recipe.device}`]: recipe });
   };
 
   // Resolve the brew device from preferences (default to v60 for non-aiden methods)
@@ -403,8 +428,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
             const repairedIced = { ...icedResult.recipe, generatedAt, sourceContextHash, grinder: grinderKey };
             setHandBrewIcedRecipe(repairedIced);
             setHandBrewIcedError(null);
-            if (bean.id) queueLatestRecipeWrite(bean.id, { [`handBrewIcedRecipes.${device}`]: repairedIced })
-              .catch((writeError) => console.warn('[handBrew] iced cache repair persistence failed:', writeError?.message || writeError));
+            if (bean.id) void saveShownRecipe(rid, bean.id, { [`handBrewIcedRecipes.${device}`]: repairedIced });
           } else {
             setHandBrewIcedRecipe(null);
             setHandBrewIcedError(`Iced ${device === 'kalita' ? 'Kalita' : 'V60'} regeneration unavailable: ${icedResult.error?.message || icedResult.error}`);
@@ -446,6 +470,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     setHandBrewModal(true);
 
     if (!isActive(rid)) return;
+    setFailedSave(null);
     setHandBrewRecipe(null);
     setHandBrewIcedRecipe(null);
     setHandBrewIcedError(null);
@@ -609,11 +634,12 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         // the legacy path until the separately gated cutover is enabled.
         const persistedRecipe = { ...recipeData };
         delete persistedRecipe.shadowCandidate;
-        await queueLatestRecipeWrite(bean.id, {
+        const saved = await saveShownRecipe(rid, bean.id, {
           handBrewRecipe: persistedRecipe,
           [`handBrewRecipes.${device}`]: persistedRecipe,
           ...(icedRecipe ? { [`handBrewIcedRecipes.${device}`]: { ...icedRecipe, generatedAt: recipeData.generatedAt, sourceContextHash: recipeData.sourceContextHash, grinder: grinderKey } } : {}),
-        }).catch(() => { throw new Error('Could not save this recipe. Try again to sync it.'); });
+        });
+        if (!saved) generatedAt = null;
       }
     } catch (err) {
       if (!isActive(rid)) return;
@@ -664,8 +690,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       const hydrated = { ...result.recipe, generatedAt: new Date().toISOString(), sourceContextHash: buildSourceContextHash({ ...handBrewBean, beanResearch: research }), grinder: grinderKey };
       setHandBrewIcedRecipe(hydrated);
       setHandBrewIcedError(null);
-      if (handBrewBean.id) queueLatestRecipeWrite(handBrewBean.id, { [`handBrewIcedRecipes.${device}`]: hydrated })
-        .catch((writeError) => console.warn('[handBrew] iced recipe persistence failed:', writeError?.message || writeError));
+      if (handBrewBean.id) void saveShownRecipe(rid, handBrewBean.id, { [`handBrewIcedRecipes.${device}`]: hydrated });
     } catch (err) {
       if (isActive(rid)) setHandBrewIcedError(`Iced ${device === 'kalita' ? 'Kalita' : 'V60'} regeneration unavailable: ${err.message || err}`);
     } finally {
@@ -780,6 +805,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     activeRequestRef.current = null;
     setHandBrewModal(false);
     setAttemptContext(null);
+    setFailedSave(null);
     setHandBrewLoading(false);
     setHandBrewPhase(null);
     setHandBrewIcedLoading(false);
@@ -806,14 +832,14 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     if (!handBrewBean?.id) return;
     try {
       const dev = handBrewRecipe?.device || 'v60';
-      await updateBean(handBrewBean.id, sourcePersistence?.update || {
+      await queueLatestRecipeWrite(handBrewBean.id, sourcePersistence?.update || {
         'handBrewRecipe.userCoffeeGrams': newDose,
         [`handBrewRecipes.${dev}.userCoffeeGrams`]: newDose,
       });
     } catch (err) {
       console.warn('[handBrew] persistDose failed:', err?.message || err);
     }
-  }, [handBrewBean, handBrewRecipe, updateBean]);
+  }, [handBrewBean, handBrewRecipe, queueLatestRecipeWrite]);
 
   const handleSourceCoffeeGramsChange = useCallback((newDose) => {
     if (typeof newDose !== 'number' || newDose <= 0
@@ -888,6 +914,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     handleSourceCoffeeGramsChange,
     persistDose,
     saveTimingEvent,
+    onRetrySave: failedSave ? retrySave : undefined,
     onRetryIced: regenerateIced,
     onRetry: handBrewBean ? () => handleBrewHandBrew(handBrewBean, handBrewResearch, false, handBrewRecipe?.device, {
       chillingMethod: handBrewRecipe?.device === 'kalita' ? handBrewIcedRecipe?.chillingMethod : undefined,
