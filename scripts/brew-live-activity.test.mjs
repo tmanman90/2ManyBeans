@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
-import { buildTimerSteps } from '../src/lib/brewTimerSteps.js';
+import { buildTimerSteps, shiftClockTimes } from '../src/lib/brewTimerSteps.js';
 import {
   brewActivityAttributes,
   buildBrewActivity,
@@ -62,6 +62,28 @@ const skipped = buildBrewActivity({
 });
 assert.deepEqual(skipped.alerts.map((alert) => alert.at), [now + 35_000, now + 85_000]);
 assert.deepEqual(skipped.alerts.map((alert) => alert.title), ['Pour 1 of 2 · 0:40', 'Pour 2 of 2 · 1:30']);
+
+// The last pour ended late: the lift alert and the total move with it, even
+// while the step runs past its plan.
+const pourDone = buildBrewActivity({
+  phase: 'running', stepIndex: 1, timerSteps, holding: true,
+  globalElapsedMs: 95_000, stepElapsedMs: 55_000,
+  currentStepDurationMs: 50_000, stepEndMs: 60_000, totalMs, nowMs: now,
+});
+assert.deepEqual(pourDone.alerts.map(({ at, title }) => [at, title]), [[now + 5_000, 'Pour 2 of 2 · 1:40']]);
+assert.equal(pourDone.state.totalSeconds, recipe.totalBrewTimeSeconds + 10);
+// A lift that falls between two seconds: the title and the text name the same one.
+for (const lateMs of [-7_600, -7_500, -7_400, 9_400, 9_500, 9_600, 29_700]) {
+  const stepEndMs = 50_000 + lateMs;
+  const lift = timerSteps.map((entry, index) => index < 2 ? entry
+    : { ...entry, step: { ...entry.step, action: shiftClockTimes('Finish around 1:30. Lift the dripper.', lateMs), waterTotal: null } });
+  const [alert] = buildBrewActivity({
+    phase: 'running', stepIndex: 1, timerSteps: lift,
+    globalElapsedMs: 80_000, stepElapsedMs: 40_000,
+    currentStepDurationMs: 50_000, stepEndMs, totalMs, nowMs: now,
+  }).alerts;
+  assert.equal(alert.title.match(/\d+:\d\d/)[0], alert.body.match(/\d+:\d\d/)[0], `${lateMs} ms late`);
+}
 
 // Paused: no live anchors, no alerts, frozen remaining time.
 const paused = buildBrewActivity({

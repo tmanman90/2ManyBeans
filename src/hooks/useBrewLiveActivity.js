@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { BREW_METHODS } from '../lib/brewMethods';
 import { useTemperature } from './useTemperature.js';
+import { shiftClockTimes } from '../lib/brewTimerSteps.js';
 import {
   brewActivityAttributes,
   buildBrewActivity,
@@ -16,8 +17,9 @@ const methodLabel = (context) => {
 };
 
 // Mirrors the open brew timer on the Dynamic Island and Lock Screen.
-// Publishes on transitions only (phase, step, source readiness, scale hold, chill).
-export function useBrewLiveActivity({ open, timer, recipe, bean, sessionRef, attemptId, chilled, onRateCup }) {
+// Publishes on transitions only (phase, step, source readiness, scale hold, the
+// end of the last pour, chill).
+export function useBrewLiveActivity({ open, timer, recipe, bean, sessionRef, attemptId, chilled, onRateCup, stepEndMs = null, liftTextShiftMs = 0, pourEndKey = null }) {
   const { phase, stepIndex, timerSteps } = timer;
   const { text } = useTemperature();
   const sourceStatus = timer.sourceReadiness?.status || null;
@@ -28,7 +30,7 @@ export function useBrewLiveActivity({ open, timer, recipe, bean, sessionRef, att
   const latest = useRef(null);
   // Layout effects run before the effects below, so they read this render.
   useLayoutEffect(() => {
-    latest.current = { timer, recipe, bean, sessionRef, attemptId, iced, onRateCup };
+    latest.current = { timer, recipe, bean, sessionRef, attemptId, iced, onRateCup, stepEndMs, liftTextShiftMs };
   });
   const publishedRef = useRef(false);
 
@@ -39,14 +41,18 @@ export function useBrewLiveActivity({ open, timer, recipe, bean, sessionRef, att
   }, [open]);
 
   useEffect(() => {
-    const { timer: t, recipe: r, bean: b, sessionRef: s, attemptId: id, iced: isIced } = latest.current;
+    const { timer: t, recipe: r, bean: b, sessionRef: s, attemptId: id, iced: isIced, stepEndMs: endMs, liftTextShiftMs: liftShift } = latest.current;
     const activity = open ? buildBrewActivity({
       phase,
       stepIndex,
-      timerSteps: timerSteps?.map((entry) => ({ ...entry, step: { ...entry.step, action: text(entry.step.action) } })),
+      timerSteps: timerSteps?.map((entry, index) => {
+        const action = index === timerSteps.length - 1 ? shiftClockTimes(entry.step.action, liftShift) : entry.step.action;
+        return { ...entry, step: { ...entry.step, action: text(action) } };
+      }),
       globalElapsedMs: t.readGlobalMs(),
       stepElapsedMs: t.readStepMs(),
       currentStepDurationMs: t.currentStepDurationMs,
+      stepEndMs: endMs,
       totalMs: t.totalMs,
       confirmedSource: t.sourceMode === 'confirmed',
       holding,
@@ -72,7 +78,7 @@ export function useBrewLiveActivity({ open, timer, recipe, bean, sessionRef, att
       iced: isIced,
     }), activity);
     publishedRef.current = true;
-  }, [open, phase, stepIndex, timerSteps, sourceStatus, sourceActive, holding, chilled, text]);
+  }, [open, phase, stepIndex, timerSteps, sourceStatus, sourceActive, holding, pourEndKey, chilled, text]);
 
   useEffect(() => () => {
     if (publishedRef.current) endBrewActivity();

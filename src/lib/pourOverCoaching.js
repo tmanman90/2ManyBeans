@@ -22,11 +22,12 @@ const oldYield = '; well under means grind a little coarser next time, more mean
 export const YIELD_TIP = 'If you like the cup, keep the recipe even outside that range.';
 
 // The app keeps the same grind setting at every dose. Under 12g the thin
-// coffee bed can drain fast, so say how to correct it. No source gives such
-// advice for the Switch, so it gets none.
+// coffee bed can drain fast, so say how to correct it. "Thin or watery, then
+// finer" is Kurasu's advice for its 12g V60 recipe; the Kalita use is carried
+// over from it. No source gives such advice for the Switch, so it gets none.
 export function smallDoseTip(recipe) {
   if (!['v60', 'kalita'].includes(recipe.device) || recipe.variant === 'switch' || !(recipe.coffeeGrams < 12)) return null;
-  return `With only ${recipe.coffeeGrams}g of coffee, water can drain fast and the cup can taste thin. Try grinding slightly finer than shown.`;
+  return `With only ${recipe.coffeeGrams}g of coffee, water can drain fast. If the cup tastes thin or watery, grind slightly finer next time.`;
 }
 
 // Update only stock display text. Leave saved snapshots, timings and user notes intact.

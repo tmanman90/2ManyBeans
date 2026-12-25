@@ -265,4 +265,14 @@ Sources, each with its brewer:
 
 None of the non-Glitch pages describes a Glitch recipe. They only show what a 10-12 g bed does in that brewer.
 
-Not changed here: the Glitch Origami card on the classic V60, and every dose above 12 g on both brewers, keep their clock times.
+### Glitch's 15 g card on a classic V60, at 10-12 g: our inference
+
+The card is written for an Origami with Kalita Wave 155 paper, 15 g to 240 g, off at 2:20-2:30. The app scaled that to 2:10-2:25 for 10-12 g on a V60. No source supports a classic V60 holding a 10-12 g brew that long: Qianjie's 10 g is over at 1:35, REC COFFEE's 10 g drains by 1:30-1:40 (https://rec-coffee.com/pages/hario-recipe), and Kurasu takes its 12 g off at 2:00-2:30 after a last pour at 1:40, later than the card's.
+
+So at 10-12 g the card now uses the same cue as the V60 guide: lift at a thin layer, usually 10-40 s after the last pour (about 1:45-2:15, DERIVED). **This is the app's inference, not Glitch's.** The recipe's own notes say so. At 13 g and up the card keeps its clock.
+
+### "Pour done"
+
+Without a scale the timer only knows the recipe clock, so a slow last pour made the lift come too soon. "Pour done" restarts the recipe's own wait from the tap. It adds no new number: the wait is the recipe's planned lift minus its planned pour end. The SD1 recipe has no button, because Koffee Mameya does not say how long its last pour takes, and its lift time counts from first water.
+
+Not changed here: every dose above 12 g on both brewers keeps its clock time.

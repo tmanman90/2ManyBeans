@@ -124,8 +124,9 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
   // guide total grows by the time held.
   const holdStepRef = options.holdStepRef || null;
   const pourReachedRef = options.pourReachedRef || null;
-  // How long the current step really lasts, when the scale knows better than
-  // the plan (liftStepEndMs): ms, Infinity while it cannot end yet, or null.
+  // How long the current step really lasts, when the scale (liftStepEndMs) or
+  // "Pour done" knows better than the plan: ms, Infinity while it cannot end
+  // yet, or null.
   const stepEndMsRef = options.stepEndMsRef || null;
   const holdingRef = useRef(false);
   const [holding, setHolding] = useState(false);
@@ -413,13 +414,25 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
 
   const rewind = useCallback(() => {
     if (!timerSteps || state.stepIndex <= 0) return;
-    releaseHold(readStepMs());
-    // Global elapsed clock keeps ticking. Only the step clock resets.
+    holdingRef.current = false;
+    setHolding(false);
+    // Global elapsed clock keeps ticking. Only the step clock resets. The step
+    // runs again in full from now, so the guide total counts from here too.
+    setHeldMs(readGlobalMs() - timerSteps[state.stepIndex - 1].startSeconds * 1000);
     stepStartedAtRef.current = stepNavAnchor();
     stepPausedAccumMsRef.current = 0;
     setStepElapsedMs(0);
     dispatch({ type: 'SET_STEP', stepIndex: state.stepIndex - 1 });
-  }, [timerSteps, state.stepIndex, releaseHold, readStepMs]);
+  }, [timerSteps, state.stepIndex, readGlobalMs]);
+
+  // Go back a step as if it had never ended: the pour outlasted its plan. The
+  // brew clock and the step's own start stay put, unlike rewind.
+  const reopenPreviousStep = useCallback(() => {
+    if (!timerSteps || state.stepIndex <= 0) return;
+    stepStartedAtRef.current -= timerSteps[state.stepIndex - 1].durationSeconds * 1000;
+    setStepElapsedMs(readStepMs());
+    dispatch({ type: 'SET_STEP', stepIndex: state.stepIndex - 1 });
+  }, [timerSteps, state.stepIndex, readStepMs]);
 
   const reset = useCallback(() => {
     clearCheckpoint(checkpointRef.current?.id);
@@ -448,6 +461,8 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
     globalElapsedMs,
     stepElapsedMs,
     totalMs,
+    // How far the brew has moved off the recipe clock. Already in totalMs.
+    heldMs,
     holding,
     // Live readers for rAF loops — read Date.now() against internal refs
     // every frame so animations stay 60fps without React state churn.
@@ -464,6 +479,7 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
     completionAtMs: completion?.atMs ?? null,
     skipForward,
     rewind,
+    reopenPreviousStep,
     reset,
     isReady: !!timerSteps,
     sourceMode: resolvedSourceMode,

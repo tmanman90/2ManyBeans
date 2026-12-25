@@ -374,6 +374,7 @@ try {
   const [, minute, second] = moved.match(/~(\d):(\d\d)/);
   const liftFrom = Number(minute) * 60 + Number(second);
   assert.ok(liftFrom >= 95 && liftFrom <= 101, `lift moved to ${moved}`);
+  assert.equal(await slow.getByRole('button', { name: 'Pour done' }).count(), 0, 'the scale already knows');
   if (shots) await slow.screenshot({ path: shots + '/glitch-v60-slow.png', animations: 'disabled' });
   for (let second = 0; second < 8; second += 1) await slowBy(1);
   await slow.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).waitFor();
@@ -400,6 +401,87 @@ try {
   await plain.getByText('Lift at a thin layer', { exact: true }).first().waitFor();
   await plain.getByText(/Usually 15 to 20 seconds after you stop pouring/).waitFor();
   if (shots) await plain.screenshot({ path: shots + '/glitch-plain.png', animations: 'disabled' });
+  // "Pour done" without a scale: the lift counts from the tap.
+  const pourDone = plain.getByRole('button', { name: 'Pour done' });
+  const run = async (seconds) => {
+    await plain.clock.fastForward(seconds * 1000 - 200);
+    await plain.clock.runFor(200);
+  };
+  const open = async (query, timing) => {
+    await plain.goto(url + '?' + query);
+    await plain.getByText('BREWING', { exact: true }).waitFor();
+    for (const seconds of timing) {
+      assert.equal(await pourDone.count(), 0, `${query}: only on the last pour`);
+      await run(seconds);
+    }
+  };
+  // Glitch's card at 12g on a V60. The pour ends about 6 s late (planned 1:35),
+  // so the look at the bed moves by the same 6 s.
+  await open('glitchCard=12', [36, 45]);
+  await plain.getByText('Lift ~1:45–2:15', { exact: true }).waitFor();
+  await pourDone.waitFor();
+  if (shots) await plain.screenshot({ path: shots + '/card-pouring.png', animations: 'disabled' });
+  await run(20);
+  await pourDone.click();
+  await plain.getByText(/^Lift ~1:5[0-3]–2:2[0-3]$/).waitFor();
+  await plain.getByText(/Drawdown · 0:00/).waitFor();
+  assert.equal(await pourDone.count(), 0, 'one tap is enough');
+  if (shots) await plain.screenshot({ path: shots + '/card-pour-done.png', animations: 'disabled' });
+  await run(8);
+  assert.equal(await plain.getByText('Lift at a thin layer', { exact: true }).count(), 0);
+  await run(3);
+  await plain.getByText('Lift at a thin layer', { exact: true }).first().waitFor();
+  assert.equal(await pourDone.count(), 0);
+  if (shots) await plain.screenshot({ path: shots + '/card-lift.png', animations: 'disabled' });
+  // Going back to the pour asks again, drops the tapped time, and runs the pour
+  // in full, so the time shown is when the lift cue really comes back.
+  const clockOf = (copy) => {
+    const [, minutes, seconds] = copy.match(/(\d+):(\d\d)/);
+    return Number(minutes) * 60 + Number(seconds);
+  };
+  await plain.getByRole('button', { name: 'Previous step' }).click();
+  await pourDone.waitFor();
+  const wentBackAt = clockOf(await plain.locator('[data-brew-ring-text]').innerText());
+  const liftAgain = clockOf(await plain.getByText(/^Lift ~\d:\d\d–\d:\d\d$/).innerText());
+  assert.ok(Math.abs(liftAgain - (wentBackAt + 25)) <= 1, `back at ${wentBackAt}s, lift again at ${liftAgain}s`);
+  await run(23);
+  assert.equal(await plain.getByText('Lift at a thin layer', { exact: true }).count(), 0);
+  await run(3);
+  await plain.getByText('Lift at a thin layer', { exact: true }).first().waitFor();
+  // The pour outlasts the planned lift: the tap takes the lift cue back. Mameya
+  // leaves 20 s after a 20g pour that should end at 1:20.
+  await open('mameyaV60', [36, 35]);
+  await run(32);
+  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
+  if (shots) await plain.screenshot({ path: shots + '/mameya-overrun.png', animations: 'disabled' });
+  await pourDone.click();
+  const tappedLift = clockOf(await plain.getByText(/^Lift at 2:0[1-5]$/).innerText());
+  assert.equal(await plain.getByText('Lift the dripper now', { exact: true }).count(), 0);
+  if (shots) await plain.screenshot({ path: shots + '/mameya-pour-done.png', animations: 'disabled' });
+  await run(18);
+  assert.equal(await plain.getByText('Lift the dripper now', { exact: true }).count(), 0);
+  await run(3);
+  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
+  // The lift step's text names the same time as the clock did.
+  assert.equal(clockOf(await plain.getByText(/^Finish around \d:\d\d\./).innerText()), tappedLift);
+  if (shots) await plain.screenshot({ path: shots + '/mameya-lift-after-tap.png', animations: 'disabled' });
+  // An early tap, and a pause between the tap and the lift.
+  await open('leavesWave', [31, 20]);
+  await run(6);
+  await pourDone.click();
+  await plain.getByText(/^Lift at 1:3\d$/).waitFor();
+  await plain.getByRole('button', { name: 'Pause', exact: true }).click();
+  await run(60);
+  await plain.getByRole('button', { name: 'Resume' }).click();
+  await run(30);
+  assert.equal(await plain.getByText('Lift the dripper now', { exact: true }).count(), 0, 'a pause does not count');
+  await run(10);
+  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
+  // No lift, no button.
+  for (const [query, timing] of [['kasuya', [2, 41, 50, 45, 30]], ['', [41, 50, 60]], ['sd1', [56, 36, 46, 60]], ['openBloom=15', [42, 40, 41]]]) {
+    await open(query, timing);
+    assert.equal(await pourDone.count(), 0, `${query || 'kalita'} has no Pour done`);
+  }
   // Without a scale, every timed pour names its speed, the last one included.
   for (const [query, pours] of [
     ['kasuya', [[2, '40g total · pour at 5 g/s'], [41, '120g total · pour at 9 g/s'], [50, '200g total · pour at 10 g/s'], [45, '300g total · pour at 11 g/s']]],
@@ -437,6 +519,22 @@ try {
       assert.equal(await plain.getByText(/past expected|over$|drawdown \d/).count(), 0);
     }
   }
+  // Skipping ahead and then going back: the steps left run in full from now, so
+  // the brew ends sooner than planned and the finish time says when.
+  await plain.goto(url + '?kasuya=15');
+  await plain.getByText('BREWING', { exact: true }).waitFor();
+  await run(5);
+  await plain.getByRole('button', { name: 'Next step' }).click();
+  await plain.getByRole('button', { name: 'Next step' }).click();
+  await plain.getByRole('button', { name: 'Previous step' }).click();
+  // Back on the second step at 0:05, planned for 0:40.
+  await plain.getByText('expected drawdown 2:35', { exact: true }).waitFor();
+  for (const seconds of [46, 6, 37, 7, 24]) await run(seconds);
+  await plain.getByText('Open the valve and let the coffee drain for about 30s, then finish.').waitFor();
+  assert.equal(clockOf(await plain.locator('[data-brew-ring-text]').innerText()), 125);
+  assert.equal(await plain.getByText(/past expected window/).count(), 0);
+  await run(32);
+  await plain.getByText(/past expected window/).waitFor();
   // Kasuya's open bloom: his clock at 15g, confirmed steps at any other dose.
   await plain.goto(url + '?openBloom=15');
   await plain.getByText('BREWING', { exact: true }).waitFor();
@@ -498,7 +596,7 @@ try {
   await plain.getByText(/Lift when the flow slows to drips/).waitFor();
   // Pause stays whole on an iPhone SE for every step of every kind of recipe.
   const cramped = [];
-  const recipes = ['', 'glitch12', 'glitchV60=12', 'glitchV60=20', 'mameyaV60', 'leaves20', 'leavesWave', 'kasuya', 'openBloom=15', 'openBloom=20'];
+  const recipes = ['', 'glitch12', 'glitchV60=12', 'glitchV60=20', 'mameyaV60', 'leaves20', 'leavesWave', 'kasuya', 'openBloom=15', 'openBloom=20', 'glitchCard=12', 'sd1'];
   for (const withScale of [true, false]) {
     const walks = await Promise.all(recipes.map((query) => walkBrew(query, withScale)));
     for (const [index, worst] of walks.entries()) {

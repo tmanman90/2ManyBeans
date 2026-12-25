@@ -40,7 +40,9 @@ import { BigGrams, FlowCard, PourChips, RingLabel, RingSub, ScaleRing, ScaleStat
 import {
   activePourCue,
   drainsUntilDone,
+  liftGapSeconds,
   liftsOnBed,
+  shiftClockTimes,
   resolveGuideState,
   resolveStepTiming,
   restorableSourceTimerState,
@@ -534,7 +536,7 @@ const BrewTimerShell = ({
     phase, stepIndex, timerSteps, currentStep, currentStepDurationMs,
     globalElapsedMs, stepElapsedMs, totalMs,
     readGlobalMs, readStepMs, getClockSnapshot,
-    start, beginRunning, pause, resume, finish, skipForward, rewind, reset, completionKind, completionElapsedMs, completionAtMs,
+    start, beginRunning, pause, resume, finish, skipForward, rewind, reopenPreviousStep, reset, completionKind, completionElapsedMs, completionAtMs,
     isReady,
   } = timer;
   const temperature = useTemperature();
@@ -549,11 +551,19 @@ const BrewTimerShell = ({
   });
   const scale = scaleBrew.scale;
   const scaleLive = scaleBrew.stage === 'live' && (phase === 'running' || phase === 'paused');
-  const liftEndMs = scaleLive ? liftStepEndMs({
+  // Without a scale, "Pour done" says when the last pour ended, in ms into its
+  // step. The lift then keeps the recipe's own wait after that.
+  const [pourDoneMs, setPourDoneMs] = useState(null);
+  const liftGap = isConfirmedSource ? null : liftGapSeconds(recipe, timerSteps);
+  const lastPourIndex = liftGap ? timerSteps.length - 2 : null;
+  const brewing = phase === 'running' || phase === 'paused';
+  if (pourDoneMs != null && (!brewing || stepIndex < lastPourIndex)) setPourDoneMs(null);
+  const canMarkPourDone = brewing && !scaleLive && liftGap != null && stepIndex >= lastPourIndex && pourDoneMs == null;
+  const liftEndMs = !scaleLive ? pourDoneMs != null && stepIndex === lastPourIndex ? pourDoneMs + liftGap * 1000 : null : liftStepEndMs({
     step: currentStep?.step, stepStartMs: globalElapsedMs - stepElapsedMs, nowMs: globalElapsedMs,
     target: scaleBrew.target, targetAtMs: scaleBrew.lastTargetMs, lastFlowMs: scaleBrew.lastFlowMs,
     grams: scale.grams, connected: scale.status === 'connected',
-  }) : null;
+  });
   useLayoutEffect(() => {
     stepEndMsRef.current = liftEndMs;
     pourReachedRef.current = !scaleLive || scale.status !== 'connected' ? null
@@ -601,8 +611,11 @@ const BrewTimerShell = ({
   // of the window equally, and a single lift cue has no window duration.
   const timedLift = finishIsPull && !isConfirmedSource && totalMs > 0 && timerSteps?.length > 0;
   const liftNow = finishIsPull && isFinalStep;
-  // Once the scale has seen the last pour end, the lift moves with it.
+  // The lift step's text names the planned time, so it moves with the clock.
+  const liftTextShiftMs = timedLift ? (timer.heldMs || 0) + (Number.isFinite(liftEndMs) ? liftEndMs - currentStepDurationMs : 0) : 0;
+  // Once the last pour's end is known, the lift moves with it.
   const liftShiftMs = Number.isFinite(liftEndMs) ? liftEndMs - currentStepDurationMs : 0;
+  const stepLengthMs = pourDoneMs != null && liftEndMs != null ? liftEndMs : currentStepDurationMs;
   const liftDeadlineMs = Math.round((totalMs + liftShiftMs) / 1000) * 1000;
   // The bed decides this lift, so times read as a guide and never as "now".
   const bedLift = timedLift && liftsOnBed(timerSteps);
@@ -655,6 +668,9 @@ const BrewTimerShell = ({
     open, timer, recipe, bean, sessionRef, attemptId, chilled,
     // "Rate this cup" only appears once the iced chill is confirmed.
     onRateCup: recipe?.isIced && !chilled ? null : startTastingFromTimer,
+    stepEndMs: liftEndMs,
+    liftTextShiftMs,
+    pourEndKey: pourDoneMs ?? (Number.isFinite(liftEndMs) ? scaleBrew.lastTargetMs ?? scaleBrew.lastFlowMs : null),
   });
 
   // Store structural clock changes so a reclaimed WebView can reopen the
@@ -767,7 +783,7 @@ const BrewTimerShell = ({
       const stepMs = readStepMs();
       const timing = resolveStepTiming({
         isFinalStep,
-        nominalDurationMs: currentStepDurationMs,
+        nominalDurationMs: stepLengthMs,
         totalMs,
         globalElapsedMs: readGlobalMs(),
         stepElapsedMs: stepMs,
@@ -784,7 +800,7 @@ const BrewTimerShell = ({
     };
     raf = requestAnimationFrame(paint);
     return () => cancelAnimationFrame(raf);
-  }, [phase, currentStepDurationMs, totalMs, stepIndex, isFinalStep, readGlobalMs, readStepMs]);
+  }, [phase, stepLengthMs, totalMs, stepIndex, isFinalStep, readGlobalMs, readStepMs]);
 
   // Flicker-free ring reset on step boundary. Must run synchronously before
   // the next paint. We compute the new step's correct starting offset from
@@ -798,7 +814,7 @@ const BrewTimerShell = ({
     const stepMs = readStepMs();
     const timing = resolveStepTiming({
       isFinalStep,
-      nominalDurationMs: currentStepDurationMs,
+      nominalDurationMs: stepLengthMs,
       totalMs,
       globalElapsedMs: readGlobalMs(),
       stepElapsedMs: stepMs,
@@ -808,7 +824,7 @@ const BrewTimerShell = ({
     // force reflow
     void ringRef.current.getBoundingClientRect();
     ringRef.current.style.transition = '';
-  }, [stepIndex, currentStepDurationMs, totalMs, isFinalStep, readGlobalMs, readStepMs]);
+  }, [stepIndex, stepLengthMs, totalMs, isFinalStep, readGlobalMs, readStepMs]);
 
   // Auto-scroll the step pills row to keep the current step visible.
   useEffect(() => {
@@ -903,7 +919,19 @@ const BrewTimerShell = ({
   const handleRewind = () => {
     suppressStepAlert();
     haptic.medium().catch(() => {});
+    setPourDoneMs(null);
     rewind();
+  };
+
+  // The pour can outlast the planned lift. Then the lift cue came too early, so
+  // go back to the pour and count from now.
+  const handlePourDone = () => {
+    haptic.medium().catch(() => {});
+    if (isFinalStep) {
+      suppressStepAlert();
+      reopenPreviousStep();
+    }
+    setPourDoneMs(readStepMs());
   };
 
   const handlePauseToggle = () => {
@@ -945,7 +973,7 @@ const BrewTimerShell = ({
   const stepAfterPours = scaleLive ? stepAfterLastPour(timerSteps, scaleBrew.targets, stepIndex) : null;
   const scalePourDone = scaleState === 'reached' || scaleState === 'over' || (isLastPour && scaleBrew.lastTargetMs != null);
   const timedCue = !isConfirmedSource
-    ? activePourCue(recipe, currentStep, stepElapsedMs, scaleLive ? scalePourDone : null)
+    ? activePourCue(recipe, currentStep, stepElapsedMs, scaleLive ? scalePourDone : pourDoneMs != null ? true : null)
     : null;
   // The scale already shows the cumulative goal. A nominal addition (e.g.
   // another 80g after an overshoot) would send the brewer past that goal.
@@ -961,7 +989,7 @@ const BrewTimerShell = ({
     ? `${formatMMSS(globalElapsedMs - scaleBrew.lastTargetMs)} since target` : null;
   const currentStepRemainingMs = resolveStepTiming({
     isFinalStep,
-    nominalDurationMs: currentStepDurationMs,
+    nominalDurationMs: stepLengthMs,
     totalMs,
     globalElapsedMs,
     stepElapsedMs,
@@ -1258,6 +1286,15 @@ const BrewTimerShell = ({
         )}
 
         {(phase === 'running' || phase === 'paused') && (
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
+          {canMarkPourDone && (
+            <button
+              onClick={handlePourDone}
+              style={{ minHeight: 44, padding: '10px 22px', borderRadius: radius.pill, border: `1px solid ${C.accent}`, background: C.accent, color: '#fff', fontFamily: fonts.body, fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
+            >
+              Pour done
+            </button>
+          )}
           <button
             onClick={isConfirmedSource && currentStep ? handleSourceAction : handleFinishBrew}
             disabled={isConfirmedSource && currentStep ? timer.sourceActionDisabled || phase === 'paused' : false}
@@ -1268,6 +1305,7 @@ const BrewTimerShell = ({
               ? timer.sourceActionLabel
               : finishIsPull ? (liftNow || (bedLift && timedCue?.name === 'Drawdown') ? (pullNoun === 'dripper' ? 'Dripper Lifted' : 'Filter Lifted') : 'Finish Brew') : guideWindowStarted || (untilDrained && isFinalStep) ? 'Finish When Drawdown Ends' : 'Finish Brew'}
           </button>
+          </div>
         )}
 
         {/* Current step name + instruction */}
@@ -1282,7 +1320,7 @@ const BrewTimerShell = ({
             letterSpacing: '-0.01em',
           }}>
             {timedCue?.name || currentStep?.step?.name || currentStep?.step?.label || `Step ${stepIndex + 1}`}
-            {timedCue?.name === 'Drawdown' && ` · ${formatMMSS(stepElapsedMs - (pourStep.pourSeconds ?? pourStep.durationSeconds) * 1000)}`}
+            {timedCue?.name === 'Drawdown' && ` · ${formatMMSS(stepElapsedMs - (pourDoneMs ?? (pourStep.pourSeconds ?? pourStep.durationSeconds) * 1000))}`}
           </div>}
           <div className="brew-cue" role="status" aria-live="polite" aria-atomic="true" style={{
             fontSize: 14,
@@ -1290,7 +1328,7 @@ const BrewTimerShell = ({
             margin: '0 auto',
             fontWeight: 500,
           }}>
-            {temperature.text(leavesAction || timedCue?.action || scalePourAction || pourStep?.action || '')}
+            {temperature.text(leavesAction || timedCue?.action || scalePourAction || (liftNow ? shiftClockTimes(pourStep?.action, liftTextShiftMs) : pourStep?.action) || '')}
           </div>
           {cooling && (
             <div style={{ ...scaleBannerStyle, background: C.frostSoft, color: '#25546B', marginTop: 8, gap: 6 }}>

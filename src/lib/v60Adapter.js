@@ -6,7 +6,7 @@ import { V60_DOSE_BOUNDS } from '../data/v60Configuration.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v16-bed-cue';
+export const V60_RULES_VERSION = 'v60-hot-rules-v17-card-bed-cue';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -132,12 +132,12 @@ export function v60RecipeCarriesOver(recipe, evidence = null, bean = null) {
     && !recipe.reasonCodes?.includes('EXPLICIT_TECHNIQUE_SELECTION')
     && isLightRoast(bean?.roastLevel || bean?.beanResearch?.roastLevel)
     && !sourceRecipesFor(evidence).length && !roasterCardTechnique(evidence?.roaster)) return false;
-  // v16 changed only how a small Glitch V60 guide ends.
+  // v16 and v17 changed only how a small Glitch V60 recipe ends.
   if (!selected && endsOnBed(recipe?.technique, recipe?.coffeeGrams)) return false;
   if (recipe?.engineVersion === V60_ENGINE_VERSION
-      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow', 'v60-hot-rules-v13-shop-dose', 'v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast'].includes(recipe.rulesVersion)
+      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow', 'v60-hot-rules-v13-shop-dose', 'v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast', 'v60-hot-rules-v16-bed-cue'].includes(recipe.rulesVersion)
       && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION) {
-    return ['v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast'].includes(recipe.rulesVersion)
+    return ['v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast', 'v60-hot-rules-v16-bed-cue'].includes(recipe.rulesVersion)
       || (recipe.rulesVersion === 'v60-hot-rules-v13-shop-dose' && recipe.technique !== 'mameya-three-pour')
       || !isTunedV60Technique(recipe.technique)
       || selected;
@@ -252,8 +252,12 @@ function isTunedV60Technique(id) {
   return ['glitch-v60-guide', 'leaves-v60-card', 'mameya-three-pour'].includes(id);
 }
 
-// Glitch's V60 guide at 10-12g ends when the bed says so, not on the clock.
-const endsOnBed = (technique, dose) => technique === 'glitch-v60-guide' && dose <= GLITCH_BED_CUE_MAX_DOSE;
+// Both Glitch recipes at 10-12g end when the bed says so, not on the clock. For
+// the card that is our inference: Glitch times it for an Origami and Wave 155.
+const endsOnBed = (technique, dose) => ['glitch-v60-guide', 'glitch-card'].includes(technique) && dose <= GLITCH_BED_CUE_MAX_DOSE;
+const bedPour = { liftAfterPourSeconds: GLITCH_V60_LIFT.afterPour[0], drawdownAction: GLITCH_V60_LIFT.cue };
+const bedLift = (pourEnd, water) => [pourEnd + GLITCH_V60_LIFT.afterPour[0], water, GLITCH_V60_LIFT.cue, 'Lift the dripper', {
+  pullWindowSeconds: GLITCH_V60_LIFT.afterPour[1] - GLITCH_V60_LIFT.afterPour[0], liftCue: GLITCH_BED_CUE }];
 
 // Interpolate between the roaster's reference dose and the 20g home brew.
 // Beyond 20g keep the calibrated flow and let the pour durations grow.
@@ -421,11 +425,10 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
       [0, bloom, `Pour ${bloom}g by ${timeLabel(firstSeconds)} in small circles from the center to wet the whole bed. Then stir 5 times with a spoon.`, 'First pour & stir', { pourSeconds: firstSeconds }],
       [secondStart, second, `Pour ${second - bloom}g, to ${second}g total, by ${timeLabel(secondStart + secondSeconds)} in stronger, steady circles around the center. No more stirring.`, 'Second pour', { pourSeconds: secondSeconds }],
       [lastStart, water, `Pour the last ${water - second}g, to ${water}g total, by ${timeLabel(lastEnd)}. Lower the spout and use slower, smaller circles around the center. Do not swirl.`, 'Third pour', { pourSeconds: lastSeconds,
-        ...(onBed ? { liftAfterPourSeconds: GLITCH_V60_LIFT.afterPour[0], drawdownAction: GLITCH_V60_LIFT.cue }
+        ...(onBed ? bedPour
           : { drawdownAction: 'Lift while a shallow pool still covers the grounds. Lift sooner if the bed is about to drain.' }) }],
       onBed
-        ? [lastEnd + GLITCH_V60_LIFT.afterPour[0], water, GLITCH_V60_LIFT.cue, 'Lift the dripper', {
-          pullWindowSeconds: GLITCH_V60_LIFT.afterPour[1] - GLITCH_V60_LIFT.afterPour[0], liftCue: GLITCH_BED_CUE }]
+        ? bedLift(lastEnd, water)
         : homeLift(water, lift, 'while a shallow pool still covers the grounds.'),
     ];
   }
@@ -433,11 +436,12 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     const { pours, pullStart } = timedCardSchedule(source, dose, water);
     const [first, second, third] = pours;
     const pullEnd = timeLabel(pullStart + source.pullWindowSeconds);
+    const onBed = endsOnBed(technique.id, dose);
     return [
       [0, first.total, `Pour ${first.total}g by ${timeLabel(first.end)} with the spout low: start in the center and drift outward in small circles so every ground is wet. Do not stir or swirl.`, 'First pour', { pourSeconds: first.end - first.start }],
       [second.start, second.total, `Pour ${second.amount}g, to ${second.total}g total, by ${timeLabel(second.end)}, in small circles kept around the center.`, 'Second pour', { pourSeconds: second.end - second.start }],
-      [third.start, water, `Pour the last ${third.amount}g, to ${water}g total, by ${timeLabel(third.end)}, in small circles kept around the center. Then leave it alone.`, 'Third pour', { pourSeconds: third.end - third.start }],
-      [pullStart, water, `Finish between ${timeLabel(pullStart)} and ${pullEnd}: lift the dripper off the server, even if coffee is still on the bed. Glitch stops the brew before it drains, for a clean, sweet cup.`, 'Lift the dripper'],
+      [third.start, water, `Pour the last ${third.amount}g, to ${water}g total, by ${timeLabel(third.end)}, in small circles kept around the center. Then leave it alone.`, 'Third pour', { pourSeconds: third.end - third.start, ...(onBed && bedPour) }],
+      onBed ? bedLift(third.end, water) : [pullStart, water, `Finish between ${timeLabel(pullStart)} and ${pullEnd}: lift the dripper off the server, even if coffee is still on the bed. Glitch stops the brew before it drains, for a clean, sweet cup.`, 'Lift the dripper'],
     ];
   }
   if (technique.id === 'mameya-card-five' || technique.id === 'mameya-card-six') {
@@ -641,7 +645,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     : technique.structuredSource
       ? 'Keeps the roaster’s available guidance inside a complete, tested V60 02 method.'
       : sourceSupportsV60
-        ? `${source.evidenceType === 'observed' ? 'Observed method' : 'Published method'}: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.${temperatureAssumed && !temperatureAdapted ? ` Kettle temperature was not recorded, so the app uses ${temperature}°C.` : ''}${brewerAdapted ? ` Written for ${source.sourceBrewer}; the app runs it on the V60 02.` : ''}${cadenceInferred ? ` ${source.inferredCadence}` : ''}`
+        ? `${source.evidenceType === 'observed' ? 'Observed method' : 'Published method'}: ${source.author} — ${source.publication}${exactSourceDose ? '' : `, scaled to ${config.dose}g`}${temperatureAdapted ? ' with a bean-specific temperature adjustment' : ''}${ratioAdapted ? ' with the reviewed ratio' : ''}${grindAdapted ? ' with the reviewed grind' : ''}.${temperatureAssumed && !temperatureAdapted ? ` Kettle temperature was not recorded, so the app uses ${temperature}°C.` : ''}${brewerAdapted ? ` Written for ${source.sourceBrewer}; the app runs it on the V60 02.` : ''}${cadenceInferred ? ` ${source.inferredCadence}` : ''}${onBed ? ' The card gives a clock time for 15g on that dripper. At this dose on a V60 the app lifts by the water level instead, which is the app’s inference.' : ''}`
         : `Adapted from ${source.author}’s V60 01 guide for V60 02 and ${config.dose}g.`;
   const lineage = {
     method: 'v60', mode: 'hot', configurationKey: V60_CONFIGURATION_KEY, technique: technique.id, structuredSource: Boolean(technique.sourceRecipe),
