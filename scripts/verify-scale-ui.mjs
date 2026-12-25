@@ -326,7 +326,7 @@ try {
   await plain.clock.install();
   await plain.goto(url + '?glitch12');
   await plain.getByText('BREWING', { exact: true }).waitFor();
-  await plain.getByText('Lift at a thin layer of water · ~1:50–1:55').waitFor();
+  await plain.getByText('Lift ~1:50–1:55', { exact: true }).waitFor();
   for (const seconds of [36, 45, 16]) {
     await plain.clock.fastForward(seconds * 1000 - 200);
     await plain.clock.runFor(200);

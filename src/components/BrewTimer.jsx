@@ -1226,7 +1226,7 @@ const BrewTimerShell = ({
               marginTop: 4,
               letterSpacing: '0.01em',
             }}>
-              {(timedLift ? (liftNow ? liftNowText : liftHint) : waveDrainHint) || (!hasGuideWindow
+              {(timedLift ? (liftNow ? liftNowText : bedLift ? `Lift ~${liftAtText}` : liftHint) : waveDrainHint) || (!hasGuideWindow
                 ? isConfirmedSource && timer.sourceReadiness?.status === 'awaiting-observation'
                   ? 'waiting for your confirmation'
                   : 'finish on the source condition'
