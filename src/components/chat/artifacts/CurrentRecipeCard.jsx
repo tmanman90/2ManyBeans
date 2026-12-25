@@ -1,4 +1,5 @@
 import { C, radius, shadows, type as typeScale } from '../../../styles/theme';
+import { useTemperature } from '../../../hooks/useTemperature.js';
 import { aidenProfileRows } from '../../../lib/ruphus/aidenProfilePreview';
 
 const TECHNIQUE_LABELS = Object.freeze({
@@ -34,6 +35,7 @@ const techniqueLabel = (recipe) => {
 };
 
 export function CurrentRecipeCard({ recipe = {}, title = 'Current recipe' }) {
+  const { text } = useTemperature();
   const isIced = recipe.mode === 'iced' || recipe.isIced === true;
   const nativeWater = recipe.sourceProjection?.water;
   const water = nativeWater?.unit ? quantity(nativeWater.value, nativeWater.unit)
@@ -73,10 +75,10 @@ export function CurrentRecipeCard({ recipe = {}, title = 'Current recipe' }) {
   const postBrewSteps = Array.isArray(recipe.postBrewSteps) ? recipe.postBrewSteps : [];
   return <div data-artifact="current_recipe" style={{ padding: 14, border: `1px solid ${C.hairline}`, borderRadius: radius.lg, boxShadow: shadows.e1, background: C.cream }}>
     <div style={typeScale.h3}>{title}</div>
-    {rows.filter(([, value]) => value != null).map(([label, value]) => <div key={label} style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, paddingTop: 7, fontVariantNumeric: 'tabular-nums' }}><span style={{ color: C.textMuted }}>{label}</span><span>{String(value)}</span></div>)}
+    {rows.filter(([, value]) => value != null).map(([label, value]) => <div key={label} style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, paddingTop: 7, fontVariantNumeric: 'tabular-nums' }}><span style={{ color: C.textMuted }}>{label}</span><span>{text(String(value))}</span></div>)}
     {isIced && recipe.requiresCompleteMelt === false && <div style={{ color: C.textMuted, marginTop: 12, lineHeight: 1.5 }}>Final beverage water and ratio are not assumed; complete melt is not part of this source profile.</div>}
-    {prepSteps.length > 0 && <section aria-label="Prepare before brewing" style={{ marginTop: 16 }}><div style={{ ...typeScale.label, color: C.textMuted }}>Prepare before brewing</div><ol style={{ margin: '8px 0 0', paddingLeft: 20, lineHeight: 1.5 }}>{prepSteps.map((step, index) => <li key={index} style={{ paddingLeft: 4, marginBottom: 8 }}>{[step.time, step.action].filter(Boolean).join(' · ')}</li>)}</ol></section>}
-    {brewSteps.length > 0 && <ol style={{ margin: prepSteps.length > 0 ? '12px 0 0' : '16px 0 0', paddingLeft: 20, lineHeight: 1.5 }}>{brewSteps.map((step, index) => <li key={index} style={{ paddingLeft: 4, marginBottom: 12 }}>{[step.time, step.action].filter(Boolean).join(' · ')}</li>)}</ol>}
-    {postBrewSteps.length > 0 && <section aria-label="After brewing" style={{ marginTop: 4 }}><div style={{ ...typeScale.label, color: C.textMuted }}>After brewing</div><ol style={{ margin: '8px 0 0', paddingLeft: 20, lineHeight: 1.5 }}>{postBrewSteps.map((step, index) => <li key={index} style={{ paddingLeft: 4, marginBottom: 8 }}>{[step.time, step.action].filter(Boolean).join(' · ')}</li>)}</ol></section>}
+    {prepSteps.length > 0 && <section aria-label="Prepare before brewing" style={{ marginTop: 16 }}><div style={{ ...typeScale.label, color: C.textMuted }}>Prepare before brewing</div><ol style={{ margin: '8px 0 0', paddingLeft: 20, lineHeight: 1.5 }}>{prepSteps.map((step, index) => <li key={index} style={{ paddingLeft: 4, marginBottom: 8 }}>{text([step.time, step.action].filter(Boolean).join(' · '))}</li>)}</ol></section>}
+    {brewSteps.length > 0 && <ol style={{ margin: prepSteps.length > 0 ? '12px 0 0' : '16px 0 0', paddingLeft: 20, lineHeight: 1.5 }}>{brewSteps.map((step, index) => <li key={index} style={{ paddingLeft: 4, marginBottom: 12 }}>{text([step.time, step.action].filter(Boolean).join(' · '))}</li>)}</ol>}
+    {postBrewSteps.length > 0 && <section aria-label="After brewing" style={{ marginTop: 4 }}><div style={{ ...typeScale.label, color: C.textMuted }}>After brewing</div><ol style={{ margin: '8px 0 0', paddingLeft: 20, lineHeight: 1.5 }}>{postBrewSteps.map((step, index) => <li key={index} style={{ paddingLeft: 4, marginBottom: 8 }}>{text([step.time, step.action].filter(Boolean).join(' · '))}</li>)}</ol></section>}
   </div>;
 }

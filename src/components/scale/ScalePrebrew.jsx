@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatMMSS } from '../../hooks/useBrewTimer';
+import { useTemperature } from '../../hooks/useTemperature.js';
 import { C, fonts, radius, shadows } from '../../styles/theme';
 import { BigGrams, PourChips, RingLabel, RingSub, ScaleHint, ScaleRing } from './ScaleParts';
 
@@ -38,6 +39,7 @@ function GhostButton({ onClick, children }) {
 
 // Selection lives only on the listening screen. Neither starting path reads it.
 function StagePreview({ timerSteps, targets }) {
+  const { text } = useTemperature();
   const [index, setIndex] = useState(0);
   const entry = timerSteps[index] || timerSteps[0];
   if (!entry) return null;
@@ -68,7 +70,7 @@ function StagePreview({ timerSteps, targets }) {
         {arrow('Next stage', ChevronRight, index + 1)}
       </div>
       <p style={{ color: C.textMuted, fontSize: 14, lineHeight: 1.45, minHeight: 82, margin: '10px auto', maxWidth: 320, fontWeight: 500 }}>
-        {step.action}
+        {text(step.action)}
         {step.coolingTarget && ` Allow ${durationSeconds}s.`}
       </p>
       <PourChips targets={targets} current={current} onSelect={setIndex} />

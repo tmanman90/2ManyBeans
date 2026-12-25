@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { loadRecipeChanges } from '../lib/ruphus/recipeChanges';
+import { useTemperature } from '../hooks/useTemperature.js';
 import { C, radius } from '../styles/theme';
 
 export function RecipeProvenanceStrip({ provenance = {}, coffeeId, onUndo }) {
@@ -11,6 +12,7 @@ export function RecipeProvenanceStrip({ provenance = {}, coffeeId, onUndo }) {
 const buttonStyle = { minHeight: 40, padding: '0 4px', border: 0, background: 'transparent', color: C.accent, fontWeight: 700, fontSize: 13 };
 
 function RecipeHistory({ provenance, coffeeId, onUndo }) {
+  const { text } = useTemperature();
   const [open, setOpen] = useState(false);
   const [changes, setChanges] = useState(null);
   const [error, setError] = useState('');
@@ -43,7 +45,7 @@ function RecipeHistory({ provenance, coffeeId, onUndo }) {
       {onUndo && <button type="button" disabled={busy} onClick={undo} style={buttonStyle}>{busy ? 'Undoing…' : 'Undo'}</button>}
     </div>
     {open && <div aria-live="polite" style={{ paddingBottom: 8, lineHeight: 1.6 }}>
-      {changes ? changes.map((change, i) => <div key={i}>{change}</div>) : !error && 'Loading changes…'}
+      {changes ? changes.map((change, i) => <div key={i}>{text(change)}</div>) : !error && 'Loading changes…'}
     </div>}
     {error && <div role="alert" style={{ paddingBottom: 8 }}>{error}</div>}
   </div>;

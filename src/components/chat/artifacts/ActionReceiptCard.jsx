@@ -1,4 +1,5 @@
 import { C, radius, shadows, type as typeScale } from '../../../styles/theme';
+import { useTemperature } from '../../../hooks/useTemperature.js';
 import { ArtifactAction } from './ArtifactAction';
 import { CurrentRecipeCard } from './CurrentRecipeCard';
 
@@ -9,6 +10,7 @@ const receiptTitle = (artifact, fallback) => {
 };
 
 export function ActionReceiptCard({ artifact = {}, onAction, onEspressoAction, onPreview, actionPending = false }) {
+  const temperature = useTemperature();
   const status = artifact.status || 'succeeded';
   const actionHandler = artifact.slotKey === 'espresso' ? (onEspressoAction || onAction) : onAction;
   const canUndo = status === 'succeeded' && artifact.undoAvailable === true && Boolean(actionHandler);
@@ -30,7 +32,7 @@ export function ActionReceiptCard({ artifact = {}, onAction, onEspressoAction, o
       {[artifact.recipe.doseGrams != null ? `Dose ${artifact.recipe.doseGrams} g` : null,
         artifact.recipe.yieldGrams != null ? `Output ${artifact.recipe.yieldGrams} g` : null,
         artifact.recipe.grinderSetting?.value != null ? `Grind ${artifact.recipe.grinderSetting.value}` : null,
-        artifact.recipe.temperature?.offsetF != null ? `Temperature ${artifact.recipe.temperature.offsetF >= 0 ? '+' : ''}${artifact.recipe.temperature.offsetF}°F from machine default` : null].filter(Boolean).join(' · ')}
+        artifact.recipe.temperature?.offsetF != null ? temperature.text(`Temperature ${artifact.recipe.temperature.offsetF >= 0 ? '+' : ''}${artifact.recipe.temperature.offsetF}°F from machine default`) : null].filter(Boolean).join(' · ')}
     </div>}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
       {canViewEspresso && <ArtifactAction action="view_recipe" label="View recipe" status={status} onClick={() => onPreview?.(artifact)} />}

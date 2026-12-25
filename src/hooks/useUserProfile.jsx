@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback, useRef, createContext, useContext, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef, useContext, useMemo } from 'react';
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import { auth, db } from '../firebase';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
 import { DEFAULT_ESPRESSO_SETUP } from '../lib/brewMethods';
+import { UserPreferencesContext } from '../contexts/UserPreferencesContext.js';
 
 // Default preferences for new users and existing user migration
 export const DEFAULT_PREFERENCES = {
@@ -16,10 +17,6 @@ export const DEFAULT_PREFERENCES = {
   grindSizeDisplay: 'default',
   canisterCount: 3,
 };
-
-// --- Context (co-located with hook) ---
-
-const UserPreferencesContext = createContext(null);
 
 function normalizeDisplayName(value) {
   if (typeof value !== 'string') return '';

@@ -63,6 +63,7 @@ src/
 - Bean statuses: `ACTIVE` | `SEALED` | `FINISHED`
 - Jar slots are 1, 2, or 3 (numbered storage jars for active beans)
 - Recipe slots (`aiden`, `v60_hot`, `v60_iced`, `kalita_hot`, `kalita_iced`, `espresso`, `sd1_hot`) live in one registry, `src/lib/brewSlots.js`, shared by src and api. Its helpers throw on an unknown slot or brewer; never fall back to V60 (`scripts/ruphus-v60-fallback-guard.test.mjs`)
+- Recipes store Celsius. Every screen shows temperatures and recipe text through `useTemperature()` (`src/lib/temperatureUnit.js`): the Settings choice `preferences.temperatureUnit`, or the phone's region until one is made. Never print `°C` directly
 - Paid features are gated with `await requirePlan({ feature, promote })` from `src/hooks/usePaywall.jsx`, never a bare `!hasPro`: `hasPro` is also false while the plan is loading. Plan rules live in `src/lib/planStatus.js`
 - Suprima SD1 (`sd1`, hot only) runs only from its source records (`src/data/manualSources/sd1.js`, default Koffee Mameya) via `src/lib/sd1Generation.js`: no adapter, no LLM, never mirrored into the flat `handBrewRecipe` field, timing not learned yet
 - Roaster profiles auto-detected by fuzzy name match, fallback to default specialty light profile

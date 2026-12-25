@@ -13,6 +13,9 @@ import { generateKalitaIcedRecipe } from '../src/lib/kalitaIcedAdapter.js';
 import { generateV60IcedRecipe } from '../src/lib/v60IcedAdapter.js';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 
+// Cards show temperatures in the phone's region until Settings has a choice.
+Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true });
+
 const renderProductionCard = async (props, entryPoint = 'src/components/chat/artifacts/CurrentRecipeCard.jsx', exportName = 'CurrentRecipeCard') => {
   const result = await build({
     entryPoints: [entryPoint],
@@ -20,6 +23,9 @@ const renderProductionCard = async (props, entryPoint = 'src/components/chat/art
     format: 'cjs',
     jsx: 'automatic',
     platform: 'node',
+    // The cards read a context, so they need the React that renders them.
+    external: ['react'],
+    banner: { js: `require = require('node:module').createRequire(${JSON.stringify(import.meta.url)});` },
     write: false,
   });
   const directory = await mkdtemp(join(tmpdir(), 'ruphus-trial-card-'));
@@ -150,5 +156,7 @@ test('iced action receipts identify the recovered brewer mode without changing A
   };
   const aidenMarkup = await renderProductionCard({ recipe: aiden, title: 'Aiden trial' });
   assert.match(aidenMarkup, /Single-serve grind \(Ode Gen 2\).*5\.6/);
+  assert.match(aidenMarkup, /205 → 203°F/);
+  assert.doesNotMatch(aidenMarkup, /°C/);
   assert.doesNotMatch(aidenMarkup, /Recipe ice|Brew water|Total beverage water/);
 });

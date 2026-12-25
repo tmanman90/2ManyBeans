@@ -5,6 +5,7 @@ import { Modal } from './Modal';
 import { Btn } from './Btn';
 import { EspressoEquipmentEditor } from './EspressoEquipmentEditor';
 import { usePreferences } from '../hooks/useUserProfile';
+import { useTemperature } from '../hooks/useTemperature.js';
 import { espressoSetupDescription } from '../lib/espressoRecipes';
 import { espressoHasUnsavedEdits } from '../lib/espressoUi';
 
@@ -19,6 +20,7 @@ export function EspressoModal({
   onOpenChat = null, onStartTasting = null,
   extraFooter = null,
 }) {
+  const temperature = useTemperature();
   const { preferences } = usePreferences();
   const [editingEquipment, setEditingEquipment] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -109,7 +111,7 @@ export function EspressoModal({
           <ol style={{ ...type.body, color: C.textMuted, paddingLeft: 22, lineHeight: 1.6 }}>{recipe.preparation?.map(step => <li key={step} style={{ paddingLeft: 3, marginBottom: 9 }}>{step}</li>)}</ol>
           {recipe.grindGuidance && <p style={{ ...type.body, color: C.textMuted, margin: '12px 0' }}>{recipe.grindGuidance}</p>}
           {recipe.grinderSetting?.value != null && <p style={{ ...type.caption, color: C.textMuted }}>Your grinder setting: {recipe.grinderSetting.value}{recipe.grinderSetting.model ? ` · ${recipe.grinderSetting.model}` : ''}</p>}
-          {recipe.temperature?.mode === 'machine_default' && Number(recipe.temperature.offsetF) !== 0 && <p style={{ ...type.caption, color: C.textMuted }}>Temperature: machine default {recipe.temperature.offsetF > 0 ? '+' : ''}{recipe.temperature.offsetF}°F</p>}
+          {recipe.temperature?.mode === 'machine_default' && Number(recipe.temperature.offsetF) !== 0 && <p style={{ ...type.caption, color: C.textMuted }}>Temperature: machine default {temperature.text(`${recipe.temperature.offsetF > 0 ? '+' : ''}${recipe.temperature.offsetF}°F`)}</p>}
           {!setupMismatch && complete && <Btn onClick={save} disabled={saving || loading} style={{ width: '100%', minHeight: 48 }}>{saving ? 'Saving…' : saved ? 'Save recipe changes' : 'Save recipe'}</Btn>}
           {notice?.undoAvailable && onUndo && !setupMismatch && <Btn variant="secondary" onClick={() => runAction(onUndo)} disabled={loading} style={{ width: '100%', minHeight: 44, marginTop: 9 }}><Undo2 size={16} /> Undo saved change</Btn>}
           {onOpenChat && unsavedTarget && !setupMismatch && <p role="status" style={{ ...type.caption, color: C.textMuted, margin: '10px 0 0' }}>Save these edited targets before discussing them with Ruphus.</p>}

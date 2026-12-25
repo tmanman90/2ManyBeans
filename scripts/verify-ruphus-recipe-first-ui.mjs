@@ -172,7 +172,7 @@ try {
     assert.match(await page.locator('[data-profile-change="Ratio"]').innerText(), /1:16 → 1:15.5/);
     assert.equal(await page.locator('[data-profile-action]').innerText(), '');
     await page.getByText('View full Aiden profile', { exact: true }).click();
-    assert.match(await page.locator('details').innerText(), /2 pulses · 20s interval · 96 → 95°C/);
+    assert.match(await page.locator('details').innerText(), /2 pulses · 20s interval · 205 → 203°F/);
     assert.match(await page.locator('details').innerText(), /Choose the serving size on Aiden/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: '/tmp/ruphus-aiden-profile-320.png', fullPage: true });
