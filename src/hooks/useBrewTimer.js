@@ -124,8 +124,9 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
   // guide total grows by the time held.
   const holdStepRef = options.holdStepRef || null;
   const pourReachedRef = options.pourReachedRef || null;
-  // How long the current step really lasts, when the scale knows better than
-  // the plan (liftStepEndMs): ms, Infinity while it cannot end yet, or null.
+  // How long the current step really lasts, when the scale (liftStepEndMs) or
+  // "Pour done" knows better than the plan: ms, Infinity while it cannot end
+  // yet, or null.
   const stepEndMsRef = options.stepEndMsRef || null;
   const holdingRef = useRef(false);
   const [holding, setHolding] = useState(false);
@@ -421,6 +422,15 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
     dispatch({ type: 'SET_STEP', stepIndex: state.stepIndex - 1 });
   }, [timerSteps, state.stepIndex, releaseHold, readStepMs]);
 
+  // Go back a step as if it had never ended: the pour outlasted its plan. The
+  // brew clock and the step's own start stay put, unlike rewind.
+  const reopenPreviousStep = useCallback(() => {
+    if (!timerSteps || state.stepIndex <= 0) return;
+    stepStartedAtRef.current -= timerSteps[state.stepIndex - 1].durationSeconds * 1000;
+    setStepElapsedMs(readStepMs());
+    dispatch({ type: 'SET_STEP', stepIndex: state.stepIndex - 1 });
+  }, [timerSteps, state.stepIndex, readStepMs]);
+
   const reset = useCallback(() => {
     clearCheckpoint(checkpointRef.current?.id);
     checkpointRef.current = null;
@@ -464,6 +474,7 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
     completionAtMs: completion?.atMs ?? null,
     skipForward,
     rewind,
+    reopenPreviousStep,
     reset,
     isReady: !!timerSteps,
     sourceMode: resolvedSourceMode,

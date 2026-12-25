@@ -5,7 +5,7 @@ import { V60_DOSE_BOUNDS } from '../src/data/v60Configuration.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../src/data/v60SwitchConfiguration.js';
 import { KALITA_SOURCES } from '../src/data/manualSources/kalita.js';
 import { SWITCH_SOURCES } from '../src/data/manualSources/switch.js';
-import { activePourCue, buildTimerSteps, liftsOnBed } from '../src/lib/brewTimerSteps.js';
+import { activePourCue, buildTimerSteps, liftGapSeconds, liftsOnBed, recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
 import { AIDEN_ICED_MIN_DOSE, transformAiden, transformToFlashBrew } from '../src/lib/flashBrewTransform.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
 import { generateKalitaIcedRecipe } from '../src/lib/kalitaIcedAdapter.js';
@@ -134,14 +134,16 @@ for (const technique of ['glitch-v60-guide', 'glitch-card']) {
     previous = recipe.steps.at(-1).timeSeconds;
   }
 }
-// The V60 guide at 10-12g: the same bed cue, and the wider 10-40 s that a V60
-// source supports.
-for (const dose of [10, 11, 12]) {
-  const recipe = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose });
+// Both Glitch V60 recipes at 10-12g: the same bed cue, and the wider 10-40 s
+// that a V60 source supports. For the card this is the app's inference, and the
+// recipe says so.
+for (const [technique, dose] of ['glitch-v60-guide', 'glitch-card'].flatMap((id) => [10, 11, 12].map((grams) => [id, grams]))) {
+  const recipe = generateV60RecipeForTechnique(technique, {}, { dose });
   const steps = buildTimerSteps(recipe);
   const pourEnd = recipe.steps[2].timeSeconds + recipe.steps[2].pourSeconds;
   assert.ok(liftsOnBed(steps));
-  assert.deepEqual(recipe.guideRangeSeconds, [pourEnd + 10, pourEnd + 40], `${dose}g`);
+  assert.deepEqual(recipe.guideRangeSeconds, [pourEnd + 10, pourEnd + 40], `${technique} ${dose}g`);
+  assert.equal(liftGapSeconds(recipe, steps), 10);
   assert.deepEqual([steps.at(-1).startSeconds, steps.at(-1).durationSeconds], [pourEnd + 10, 30]);
   assert.equal(recipe.steps[3].action, GLITCH_V60_LIFT.cue);
   assert.equal(activePourCue(recipe, steps[2], 60000).action, GLITCH_V60_LIFT.cue);
@@ -150,7 +152,7 @@ for (const dose of [10, 11, 12]) {
   assert.equal(v60RecipeCarriesOver(saved), false);
   assert.equal(v60RecipeCarriesOver(saved, null, { recipeProvenance: { v60_hot: { source: 'apply', revisionId: 'r1' } }, activeRevisionIds: { v60_hot: 'r1' } }), true);
 }
-for (const [technique, dose] of [['glitch-v60-guide', 13], ['glitch-v60-guide', 20], ['glitch-card', 12], ['mameya-three-pour', 12], ['leaves-v60-card', 12]]) {
+for (const [technique, dose] of [['glitch-v60-guide', 13], ['glitch-v60-guide', 20], ['glitch-card', 13], ['glitch-card', 15], ['mameya-three-pour', 12], ['leaves-v60-card', 12]]) {
   const recipe = generateV60RecipeForTechnique(technique, {}, { dose });
   assert.equal(liftsOnBed(buildTimerSteps(recipe)), false, `${technique} ${dose}g`);
   assert.equal(v60RecipeCarriesOver({ ...recipe, rulesVersion: 'v60-hot-rules-v15-light-roast' }), true, `${technique} ${dose}g`);
@@ -165,6 +167,22 @@ for (const [name, recipe] of switchRecipes) {
   assert.equal(liftsOnBed(buildTimerSteps(recipe)), false, name);
   assert.ok(!JSON.stringify(recipe).includes(GLITCH_BED_CUE) && !JSON.stringify(buildTimerSteps(recipe)).includes('liftAfterPourSeconds'), name);
 }
+
+// "Pour done" goes on every recipe with a lift, and on no other. The SD1 ends
+// with a lift too, but its source never says how long the last pour takes.
+for (const technique of ['glitch-v60-guide', 'glitch-card', 'mameya-three-pour', 'mameya-card-five', 'mameya-card-six', 'leaves-v60-card', 'hoffmann-small-pulses', 'gentle-main-pour']) {
+  for (const dose of [10, 12, 13, 15, 20, 30]) {
+    const recipe = generateV60RecipeForTechnique(technique, {}, { dose });
+    assert.equal(liftGapSeconds(recipe, buildTimerSteps(recipe)) > 0, recipeEndsWithPull(recipe), `${technique} ${dose}g`);
+  }
+}
+for (const [name, recipe] of switchRecipes) assert.equal(liftGapSeconds(recipe, buildTimerSteps(recipe)), null, name);
+for (const id of ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide', 'leaves-pinn-wave-155-guide', 'leaves-pinn-wave-185-guide']) {
+  for (const dose of [10, 12, 15, 20]) assert.ok(liftGapSeconds(source(id, dose), buildTimerSteps(source(id, dose))) >= 15, `${id} ${dose}g`);
+}
+const sd1 = generateManualSourceTechniqueOption('mameya-sd1-kakeru-10', {}, { device: 'sd1', mode: 'hot', dose: 10 }).recipe;
+assert.equal(recipeEndsWithPull(sd1), true);
+assert.equal(liftGapSeconds(sd1, buildTimerSteps(sd1)), null);
 
 // Mameya's three pours: one lift cue, at least 10 s after the last pour. 12g
 // used to open its cue at 1:25, five seconds early and before 11g.

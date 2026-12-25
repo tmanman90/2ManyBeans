@@ -63,6 +63,16 @@ const skipped = buildBrewActivity({
 assert.deepEqual(skipped.alerts.map((alert) => alert.at), [now + 35_000, now + 85_000]);
 assert.deepEqual(skipped.alerts.map((alert) => alert.title), ['Pour 1 of 2 · 0:40', 'Pour 2 of 2 · 1:30']);
 
+// The last pour ended late: the lift alert and the total move with it, even
+// while the step runs past its plan.
+const pourDone = buildBrewActivity({
+  phase: 'running', stepIndex: 1, timerSteps, holding: true,
+  globalElapsedMs: 95_000, stepElapsedMs: 55_000,
+  currentStepDurationMs: 50_000, stepEndMs: 60_000, totalMs, nowMs: now,
+});
+assert.deepEqual(pourDone.alerts.map(({ at, title }) => [at, title]), [[now + 5_000, 'Pour 2 of 2 · 1:40']]);
+assert.equal(pourDone.state.totalSeconds, recipe.totalBrewTimeSeconds + 10);
+
 // Paused: no live anchors, no alerts, frozen remaining time.
 const paused = buildBrewActivity({
   phase: 'paused', stepIndex: 1, timerSteps,

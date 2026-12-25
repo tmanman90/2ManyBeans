@@ -81,7 +81,8 @@ export function buildBrewActivity({
   globalElapsedMs,
   stepElapsedMs,
   currentStepDurationMs,
-  totalMs,
+  stepEndMs = null,
+  totalMs: plannedTotalMs,
   confirmedSource = false,
   holding = false,
   sourceReadiness = null,
@@ -104,6 +105,11 @@ export function buildBrewActivity({
   }
   // A step the app holds for the scale has no end yet, so nothing auto-advances.
   if (holding) steps[index] = { ...steps[index], seconds: null };
+  // Once the last pour's real end is known, the lift is timed from it.
+  const pourEnded = Number.isFinite(stepEndMs);
+  const stepLengthMs = pourEnded ? stepEndMs : currentStepDurationMs;
+  const totalMs = pourEnded ? plannedTotalMs + stepEndMs - currentStepDurationMs : plannedTotalMs;
+  if (pourEnded) steps[index] = { ...steps[index], seconds: stepEndMs / 1000 };
   const totalSeconds = totalMs > 0 ? totalMs / 1000 : null;
   const base = {
     steps,
@@ -128,7 +134,7 @@ export function buildBrewActivity({
   if (phase === 'paused') {
     const remainingMs = resolveStepTiming({
       isFinalStep: index + 1 >= steps.length,
-      nominalDurationMs: currentStepDurationMs,
+      nominalDurationMs: stepLengthMs,
       totalMs,
       globalElapsedMs,
       stepElapsedMs,

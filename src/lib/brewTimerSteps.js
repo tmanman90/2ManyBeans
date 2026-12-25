@@ -58,6 +58,18 @@ export function liftsOnBed(timerSteps) {
   return timerSteps?.at(-2)?.step?.liftAfterPourSeconds != null;
 }
 
+// Seconds the recipe leaves between the end of its last pour and the lift, so
+// "Pour done" can count from the real end. Null without a timed lift, and for a
+// source that never says how long its last pour takes (the SD1).
+export function liftGapSeconds(recipe, timerSteps) {
+  if (!recipeEndsWithPull(recipe)) return null;
+  const last = timerSteps?.at(-2);
+  const pourSeconds = last?.step?.pourSeconds ?? (last?.step?.kind === 'pour' ? last.step.durationSeconds : null);
+  if (!(pourSeconds > 0)) return null;
+  const gap = last.step.liftAfterPourSeconds ?? last.durationSeconds - pourSeconds;
+  return gap > 0 ? gap : null;
+}
+
 // Use the last timed step for the actual lift cue. A guide range can
 // start before the lift, and an instant cue has zero duration.
 export function pullWindowSeconds(recipe) {

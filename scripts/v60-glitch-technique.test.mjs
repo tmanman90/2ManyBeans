@@ -52,8 +52,14 @@ assert.match(twenty.tips, /about 247-253g/);
 assert.match(twenty.tips, /keep the recipe even outside that range/);
 const oldYieldTip = twenty.tips.split('253g.')[0] + '253g; well under means grind a little coarser next time, more means a little finer.';
 assert.equal(currentPourOverTips({ ...twenty, tips: oldYieldTip }), twenty.tips);
-assert.match(generateV60RecipeForTechnique('glitch-card', {}, { dose: 12 }).steps[3].action, /^Finish between 2:15 and 2:25/);
-for (const dose of [12, 15, 18, 20, 24, 30]) {
+assert.match(generateV60RecipeForTechnique('glitch-card', {}, { dose: 13 }).steps[3].action, /^Finish between 2:15 and 2:25/);
+// At 10-12g the bed decides, which the card does not say.
+const twelve = generateV60RecipeForTechnique('glitch-card', {}, { dose: 12 });
+assert.match(twelve.steps[3].action, /thin layer/);
+assert.match(twelve.sourceLineage.adaptation, /the app’s inference/);
+assert.doesNotMatch(exact.sourceLineage.adaptation, /inference/);
+assert.equal(validateV60Candidate(twelve).valid, true);
+for (const dose of [13, 15, 18, 20, 24, 30]) {
   const recipe = generateV60RecipeForTechnique('glitch-card', {}, { dose });
   assert.equal(validateV60Candidate(recipe).valid, true, `${dose}g`);
   const [, second, last, pull] = recipe.steps;
@@ -88,7 +94,7 @@ assert.equal(scannedRecipe.waterTemp.celsius, 90);
 
 const option = getV60TechniqueOption('glitch-card');
 assert.equal(option.name, 'Glitch Coffee Origami Card');
-assert.ok(option.differences.some((line) => /2:20-2:30 on the clock, even with coffee still on the bed\.$/.test(line)));
+assert.ok(option.differences.some((line) => /2:20-2:30 on the clock, even with coffee still on the bed\. At 10-12g on a V60 the app lifts at a thin layer of water instead; that is the app's inference, not on the card\.$/.test(line)));
 
 // Glitch's own V60 recipe, verbatim from its web brew guide (2026-12-10):
 // Hario 01, 86-90C, 15.5g, 0:00-0:10 60g stir 5 times, 0:30-0:40 to 170g,
