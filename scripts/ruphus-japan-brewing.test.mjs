@@ -58,6 +58,25 @@ test('Ruphus treats extra water as an observation, including follow-ups without 
   }
 });
 
+test('Switch taste advice is grind first, and the longer steep stays off recipes that open partway', () => {
+  const onSwitch = { status: 'locked', slot: 'v60_hot', displayName: 'hot Switch 03' };
+  const named = buildDynamicEvidenceBlock({ userText: 'My Kasuya Switch cup was sharp and watery.', methodBinding: onSwitch });
+  const followUp = buildDynamicEvidenceBlock({ userText: 'It was sharp and watery', methodBinding: onSwitch });
+  for (const source of [named, followUp, SHOP_RECIPE_KNOWLEDGE]) {
+    assert.match(source, /sour, sharp or thin, suggest one small step finer first/);
+    assert.match(source, /still thin, keep the valve closed about 30 seconds longer next time, only on a recipe whose valve stays closed from the first pour/);
+    assert.match(source, /opens partway, including Kasuya Hybrid and Kasuya Open Bloom, give only the grind and water advice/);
+    assert.match(source, /good but weak, keep the grind and use a little less water/);
+    assert.doesNotMatch(source, /10 seconds longer closed|before changing grind/);
+  }
+  // Never carried to another brewer when the user has not named the Switch.
+  for (const [slot, displayName] of [['v60_hot', 'hot V60'], ['kalita_hot', 'hot Kalita 155'], ['sd1_hot', 'SD1']]) {
+    const other = buildDynamicEvidenceBlock({ userText: 'It was sharp and watery', methodBinding: { status: 'locked', slot, displayName } });
+    assert.match(other, /<POUR_OVER_FEEDBACK>/);
+    assert.doesNotMatch(other, /30 seconds longer|small step finer first/);
+  }
+});
+
 async function scenario({ size, userText = request, conversation, ledger, dose = null, prior = [], roastLevel = 'Dark', capabilities = addRuphusAgentCapabilities().commandCapabilities,
   contextRef = { surface: 'direct' }, evidenceByteCap = 16000, explanation = null,
   v60 = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20, grinder }) } = {}) {
@@ -294,7 +313,12 @@ test('Kasuya dose changes preserve active cooling and the full post-pour steep',
     assert.deepEqual(timer.map(t => t.step.phase), ['immersion', 'percolation', 'percolation', 'percolation', 'immersion', 'immersion', 'drawdown']);
     assert.equal(pourTargets(timer).length, 4);
     assert.deepEqual(pourTargets(timer).map(t => t.targetG), [Math.round(dose*2), Math.round(recipe.waterGrams*.4), Math.round(recipe.waterGrams*2/3), recipe.waterGrams]);
-    assert.ok(timer.slice(0,2).every(t => t.step.gramsPerSecond <= 5 && t.step.gramsPerSecond >= 4));
+    // Kasuya's 20g video: about 5.5 g/s, then 9 g/s. The faster second pour
+    // leaves the start of the third where it was.
+    assert.ok(timer[0].step.gramsPerSecond <= 5 && timer[0].step.gramsPerSecond >= 4);
+    assert.equal(timer[1].step.gramsPerSecond, 9);
+    assert.ok(Math.abs(timer[1].step.pourSeconds - (timer[1].step.waterTotal - timer[0].step.waterTotal) / 9) <= 0.5);
+    assert.equal(timer[2].startSeconds, 74 + Math.ceil((timer[1].step.waterTotal - timer[0].step.waterTotal) / 5));
     assert.ok(Math.abs(timer[2].step.gramsPerSecond - 10) < 1);
     assert.ok(timer[4].step.gramsPerSecond >= 10 && timer[4].step.gramsPerSecond <= 12);
     assert.equal(timer[3].durationSeconds, 37);
