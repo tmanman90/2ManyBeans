@@ -566,6 +566,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
             onStartTasting={handleBrewTimerStartTasting}
             userCoffeeGrams={handBrew.userCoffeeGrams}
             onCoffeeGramsChange={handBrew.handleCoffeeGramsChange}
+            onSourceCoffeeGramsChange={handBrew.handleSourceCoffeeGramsChange}
             onPersistDose={handBrew.persistDose}
           />
         ) : (

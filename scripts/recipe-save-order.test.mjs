@@ -5,6 +5,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { generateSd1Recipe } from '../src/lib/sd1Generation.js';
 import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
 
 // 2026-12-25: Tal set a V60 to 10 g and the sheet stayed on "Waiting for this
@@ -22,6 +23,7 @@ const entry = `
   import { useAppData } from './src/hooks/useAppData.js';
   import { useHandBrew } from './src/hooks/useHandBrew.js';
   import { HandBrewModal } from './src/components/HandBrewModal.jsx';
+  import { InventoryTab } from './src/tabs/InventoryTab.jsx';
   function App() {
     const { beans, updateBean, refetch } = useAppData('user-1');
     const h = useHandBrew(updateBean, async () => {});
@@ -36,7 +38,12 @@ const entry = `
       loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
       userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange} onOpenRuphus={() => {}} />;
   }
-  createRoot(document.getElementById('root')).render(<App />);`;
+  function Inventory() {
+    const { beans, updateBean } = useAppData('user-1');
+    window.__state = { beans: beans.length };
+    return <InventoryTab uid="user-1" beans={beans} tastings={[]} updateBean={updateBean} saveHandBrewTiming={async () => {}} getBeanById={(id) => beans.find((bean) => bean.id === id)} />;
+  }
+  createRoot(document.getElementById('root')).render(location.hash.includes('inventory') ? <Inventory /> : <App />);`;
 const mocks = {
   'firebase/firestore': `const none = () => ({});
     const docs = (rows) => ({ docs: rows.map((row) => ({ id: row.id, data: () => row })) });
@@ -47,15 +54,16 @@ const mocks = {
     export { none as doc, none as addDoc, none as setDoc, none as updateDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
       none as query, none as where, none as getDoc, none as deleteField, none as runTransaction };`,
   'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "user-1", getIdToken: async () => "placeholder" } });',
-  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search === "?native", getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {}',
+  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search === "?native", getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {} export const buildRequestInit = () => ({}); export class CapacitorException extends Error {}',
   'firebase.js': 'export const db = {};',
-  'storage.js': 'export const deleteBeanPhoto = async () => {};',
+  'storage.js': 'export const deleteBeanPhoto = async () => {}; export const uploadOriginalPhoto = async () => null;',
   'offlineCache.js': 'export const cacheRead = async () => null; export const cacheWrite = async () => {};',
   'apiBase.js': 'export const API_BASE = ""; export const RUPHUS_API_BASE = ""; export const ruphusApiUrl = (path) => path;',
-  'useUserProfile.jsx': `const preferences = { brewMethod: 'v60', grinder: 'fellow-ode-gen2', v60Variant: new URLSearchParams(location.hash.slice(1)).get('variant') || 'classic' };
+  'useUserProfile.jsx': `const preferences = { brewMethod: new URLSearchParams(location.hash.slice(1)).get('brewer') || 'v60', grinder: 'fellow-ode-gen2', v60Variant: new URLSearchParams(location.hash.slice(1)).get('variant') || 'classic' };
     export const usePreferences = () => ({ preferences, updatePreferences: async () => {} });`,
   'AuthContext.jsx': 'export const useAuthContext = () => ({ user: { uid: "user-1" } });',
   'usePaywall.jsx': 'export const usePaywall = () => ({ requirePlan: async () => true });',
+  'SubscriptionContext.jsx': 'export const useSubscription = () => ({ hasPro: true, hasUltra: true, planKnown: true });',
   'beanResearch.js': 'export const researchBean = async () => null; export const buildBeanDescription = () => "";',
 };
 
@@ -223,6 +231,24 @@ test('recipe saves', async (t) => {
       await retry.waitFor({ state: 'detached' });
     });
 
+    await t.test('a saved SD1 recipe opened from Inventory can change its dose', async (sub) => {
+      const { control, server, url } = await startServer(script);
+      sub.after(() => { server.closeAllConnections(); server.close(); });
+      const sd1 = { ...generateSd1Recipe({ dose: 15, grinder: 'fellow-ode-gen2' }), userCoffeeGrams: 15, generatedAt: '2026-12-01T00:00:00.000Z', grinder: 'fellow-ode-gen2' };
+      control.store.seedBean(BEAN_ID, { ...control.store.getBean(BEAN_ID), status: 'SEALED', handBrewRecipes: { sd1 } });
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(8000);
+      await page.goto(`${url}/?web#view=inventory&brewer=sd1`);
+      const open = () => page.getByRole('button', { name: 'Brew', exact: true }).click();
+      await open();
+      await page.getByRole('button', { name: 'Increase coffee dose' }).click();
+      await until(() => control.store.getBean(BEAN_ID).handBrewRecipes.sd1.userCoffeeGrams === 16, 'dose saved');
+      await page.evaluate(() => Promise.all(window.__push.map((send) => send())));
+      await page.getByRole('button', { name: 'Close' }).click();
+      await open();
+      await page.getByText('16g', { exact: true }).first().waitFor();
+    });
+
     await t.test('trying again works when only the hot half was saved', async (sub) => {
       const { page, control, ask, minus } = await open(sub);
       control.hold = true;
@@ -244,6 +270,15 @@ test('recipe saves', async (t) => {
     });
   } finally {
     await browser.close();
+  }
+});
+
+test('every sheet lets a saved shop or SD1 recipe change its dose', () => {
+  for (const file of ['tabs/RotationTab', 'tabs/InventoryTab', 'tabs/ChatTab', 'components/QuickRecipeFlow']) {
+    const source = readFileSync(new URL(`../src/${file}.jsx`, import.meta.url), 'utf8');
+    for (const sheet of source.split('<HandBrewModal').slice(1)) {
+      assert.match(sheet.split('/>')[0], /onSourceCoffeeGramsChange=/, file);
+    }
   }
 });
 
