@@ -42,6 +42,7 @@ import {
   drainsUntilDone,
   liftGapSeconds,
   liftsOnBed,
+  shiftClockTimes,
   resolveGuideState,
   resolveStepTiming,
   restorableSourceTimerState,
@@ -610,6 +611,8 @@ const BrewTimerShell = ({
   // of the window equally, and a single lift cue has no window duration.
   const timedLift = finishIsPull && !isConfirmedSource && totalMs > 0 && timerSteps?.length > 0;
   const liftNow = finishIsPull && isFinalStep;
+  // The lift step's text names the planned time, so it moves with the clock.
+  const liftTextShiftMs = timedLift ? (timer.heldMs || 0) + (Number.isFinite(liftEndMs) ? liftEndMs - currentStepDurationMs : 0) : 0;
   // Once the last pour's end is known, the lift moves with it.
   const liftShiftMs = Number.isFinite(liftEndMs) ? liftEndMs - currentStepDurationMs : 0;
   const stepLengthMs = pourDoneMs != null && liftEndMs != null ? liftEndMs : currentStepDurationMs;
@@ -666,6 +669,7 @@ const BrewTimerShell = ({
     // "Rate this cup" only appears once the iced chill is confirmed.
     onRateCup: recipe?.isIced && !chilled ? null : startTastingFromTimer,
     stepEndMs: liftEndMs,
+    liftTextShiftMs,
     pourEndKey: pourDoneMs ?? (Number.isFinite(liftEndMs) ? scaleBrew.lastTargetMs ?? scaleBrew.lastFlowMs : null),
   });
 
@@ -1324,7 +1328,7 @@ const BrewTimerShell = ({
             margin: '0 auto',
             fontWeight: 500,
           }}>
-            {temperature.text(leavesAction || timedCue?.action || scalePourAction || pourStep?.action || '')}
+            {temperature.text(leavesAction || timedCue?.action || scalePourAction || (liftNow ? shiftClockTimes(pourStep?.action, liftTextShiftMs) : pourStep?.action) || '')}
           </div>
           {cooling && (
             <div style={{ ...scaleBannerStyle, background: C.frostSoft, color: '#25546B', marginTop: 8, gap: 6 }}>

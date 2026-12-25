@@ -58,6 +58,17 @@ export function liftsOnBed(timerSteps) {
   return timerSteps?.at(-2)?.step?.liftAfterPourSeconds != null;
 }
 
+// A lift step names its planned time ("Finish around 1:40"). Once the brew has
+// moved off that plan, move the times in the text with it.
+export function shiftClockTimes(text, shiftMs) {
+  const shift = Math.round((shiftMs || 0) / 1000);
+  if (!shift || typeof text !== 'string') return text;
+  return text.replace(/\b(\d{1,2}):([0-5]\d)\b/g, (_, minutes, seconds) => {
+    const total = Math.max(0, Number(minutes) * 60 + Number(seconds) + shift);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  });
+}
+
 // Seconds the recipe leaves between the end of its last pour and the lift, so
 // "Pour done" can count from the real end. Null without a timed lift, and for a
 // source that never says how long its last pour takes (the SD1).

@@ -433,9 +433,21 @@ try {
   await plain.getByText('Lift at a thin layer', { exact: true }).first().waitFor();
   assert.equal(await pourDone.count(), 0);
   if (shots) await plain.screenshot({ path: shots + '/card-lift.png', animations: 'disabled' });
-  // Going back to the pour asks again.
+  // Going back to the pour asks again, drops the tapped time, and runs the pour
+  // in full, so the time shown is when the lift cue really comes back.
+  const clockOf = (copy) => {
+    const [, minutes, seconds] = copy.match(/(\d+):(\d\d)/);
+    return Number(minutes) * 60 + Number(seconds);
+  };
   await plain.getByRole('button', { name: 'Previous step' }).click();
   await pourDone.waitFor();
+  const wentBackAt = clockOf(await plain.locator('[data-brew-ring-text]').innerText());
+  const liftAgain = clockOf(await plain.getByText(/^Lift ~\d:\d\d–\d:\d\d$/).innerText());
+  assert.ok(Math.abs(liftAgain - (wentBackAt + 25)) <= 1, `back at ${wentBackAt}s, lift again at ${liftAgain}s`);
+  await run(23);
+  assert.equal(await plain.getByText('Lift at a thin layer', { exact: true }).count(), 0);
+  await run(3);
+  await plain.getByText('Lift at a thin layer', { exact: true }).first().waitFor();
   // The pour outlasts the planned lift: the tap takes the lift cue back. Mameya
   // leaves 20 s after a 20g pour that should end at 1:20.
   await open('mameyaV60', [36, 35]);
@@ -443,13 +455,16 @@ try {
   await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
   if (shots) await plain.screenshot({ path: shots + '/mameya-overrun.png', animations: 'disabled' });
   await pourDone.click();
-  await plain.getByText(/^Lift at 2:0[1-5]$/).waitFor();
+  const tappedLift = clockOf(await plain.getByText(/^Lift at 2:0[1-5]$/).innerText());
   assert.equal(await plain.getByText('Lift the dripper now', { exact: true }).count(), 0);
   if (shots) await plain.screenshot({ path: shots + '/mameya-pour-done.png', animations: 'disabled' });
   await run(18);
   assert.equal(await plain.getByText('Lift the dripper now', { exact: true }).count(), 0);
   await run(3);
   await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
+  // The lift step's text names the same time as the clock did.
+  assert.equal(clockOf(await plain.getByText(/^Finish around \d:\d\d\./).innerText()), tappedLift);
+  if (shots) await plain.screenshot({ path: shots + '/mameya-lift-after-tap.png', animations: 'disabled' });
   // An early tap, and a pause between the tap and the lift.
   await open('leavesWave', [31, 20]);
   await run(6);

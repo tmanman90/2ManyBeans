@@ -414,13 +414,16 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
 
   const rewind = useCallback(() => {
     if (!timerSteps || state.stepIndex <= 0) return;
-    releaseHold(readStepMs());
-    // Global elapsed clock keeps ticking. Only the step clock resets.
+    holdingRef.current = false;
+    setHolding(false);
+    // Global elapsed clock keeps ticking. Only the step clock resets. The step
+    // runs again in full from now, so the guide total counts from here too.
+    setHeldMs(readGlobalMs() - timerSteps[state.stepIndex - 1].startSeconds * 1000);
     stepStartedAtRef.current = stepNavAnchor();
     stepPausedAccumMsRef.current = 0;
     setStepElapsedMs(0);
     dispatch({ type: 'SET_STEP', stepIndex: state.stepIndex - 1 });
-  }, [timerSteps, state.stepIndex, releaseHold, readStepMs]);
+  }, [timerSteps, state.stepIndex, readGlobalMs]);
 
   // Go back a step as if it had never ended: the pour outlasted its plan. The
   // brew clock and the step's own start stay put, unlike rewind.
@@ -458,6 +461,8 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
     globalElapsedMs,
     stepElapsedMs,
     totalMs,
+    // How far the brew has moved off the recipe clock. Already in totalMs.
+    heldMs,
     holding,
     // Live readers for rAF loops — read Date.now() against internal refs
     // every frame so animations stay 60fps without React state churn.
