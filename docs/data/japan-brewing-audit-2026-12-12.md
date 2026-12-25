@@ -52,7 +52,8 @@ At 12g use 32g, 112g and 192g cumulative. Skip the spoon stir.
 Start with low circles, use steady circles inside the paper, then move from small circles to a straight center pour.
 The [Origami Wave guide](https://origami-kai.com/en/blogs/special-feature/howtochoose_filter) supports a gentle center finish and allows a full drain.
 A home brew on December 13 drained fully by 1:50. For the next trial, finish pouring at 1:35.
-Lift at 1:40–1:43 with a shallow pool still covering the grounds. Use the clock and the visible water level.
+Lift at 1:45–1:50 with a shallow pool still covering the grounds. Use the clock and the visible water level.
+(Changed 2026-12-25. The first trial lifted at 1:40–1:43, five seconds after the last pour, and Tal found that too soon. Glitch cuts by server yield at about 2:20–2:30 on the 15g card, 45 seconds or more after the last pour. The 1:50 limit is when the 12g home bed ran dry.)
 The timing is an experiment informed by the [Mameya V60 clips](mameya-v60-observation-2026-11-27.md), where the barista lifted about eight seconds after pouring.
 [Glitch's Origami guide](https://shop.glitchcoffee.com/pages/brew-guide) specifies yield and pour times. It gives no lift time for a 12g Kalita.
 

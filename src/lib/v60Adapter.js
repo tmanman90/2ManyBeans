@@ -410,8 +410,9 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     const rest = interpolate(middle.restSeconds, 25, weight) * Math.min(1, dose / source.doseGrams);
     const lastStart = secondStart + secondSeconds + round(rest);
     const lastEnd = lastStart + lastSeconds;
-    // At 20g the tested lift is 20 seconds after the last pour.
-    const lift = roundToFive(lastEnd + dose);
+    // At 20g the tested lift is 20 seconds after the last pour. Below the
+    // guide's dose keep its 15 seconds, so no lift cue crowds the last pour.
+    const lift = dose < source.doseGrams ? ceilToFive(lastEnd + 15) : roundToFive(lastEnd + dose);
     return [
       [0, bloom, `Pour ${bloom}g by ${timeLabel(firstSeconds)} in small circles from the center to wet the whole bed. Then stir 5 times with a spoon.`, 'First pour & stir', { pourSeconds: firstSeconds }],
       [secondStart, second, `Pour ${second - bloom}g, to ${second}g total, by ${timeLabel(secondStart + secondSeconds)} in stronger, steady circles around the center. No more stirring.`, 'Second pour', { pourSeconds: secondSeconds }],

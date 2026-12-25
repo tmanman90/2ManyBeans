@@ -239,7 +239,7 @@ try {
 
   const glitch = await startScaleRecipe('glitch12');
   await glitch.getByText(/Wet the whole bed in low, small circles/).waitFor();
-  await glitch.getByText('Lift at 1:40–1:43').waitFor();
+  await glitch.getByText('Lift at 1:45–1:50').waitFor();
   const advance = async (seconds) => {
     await glitch.clock.fastForward(seconds * 1000 - 200);
     await glitch.clock.runFor(200);
@@ -256,12 +256,12 @@ try {
   if (shots) await glitch.screenshot({ path: shots + '/glitch-pour.png', animations: 'disabled' });
   await advance(15);
   await glitch.getByText('Drawdown', { exact: true }).waitFor();
-  await glitch.getByText('Lift at 1:40–1:43').waitFor();
-  await glitch.getByText('Lift by 1:43').waitFor();
+  await glitch.getByText('Lift at 1:45–1:50').waitFor();
+  await glitch.getByText('Lift by 1:50').waitFor();
   await glitch.getByText(/Lift while a shallow pool/).waitFor();
   for (const grams of [32, 112, 192]) await glitch.getByText(grams + ' g', { exact: true }).waitFor();
   if (shots) await glitch.screenshot({ path: shots + '/glitch-drawdown.png', animations: 'disabled' });
-  await advance(4);
+  await advance(9);
   await glitch.getByRole('status').filter({ hasText: 'Lift the dripper now' }).waitFor();
   await glitch.getByText(/0:0\d since target/).waitFor();
   await glitch.getByText(/Lift the dripper while a shallow pool/).waitFor();
@@ -278,13 +278,13 @@ try {
   await plain.clock.install();
   await plain.goto(url + '?glitch12');
   await plain.getByText('BREWING', { exact: true }).waitFor();
-  await plain.getByText('Lift at 1:40–1:43').waitFor();
+  await plain.getByText('Lift at 1:45–1:50').waitFor();
   for (const seconds of [36, 45, 16]) {
     await plain.clock.fastForward(seconds * 1000 - 200);
     await plain.clock.runFor(200);
   }
   await plain.getByText(/Drawdown · 0:0\d/).waitFor();
-  await plain.clock.fastForward(4000);
+  await plain.clock.fastForward(9000);
   await plain.clock.runFor(200);
   await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
   await plain.getByText(/Lift the dripper while a shallow pool/).waitFor();

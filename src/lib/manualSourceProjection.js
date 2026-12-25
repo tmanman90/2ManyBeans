@@ -417,14 +417,15 @@ const GLITCH_WAVE_PATH = {
 const GLITCH_WAVE_IDS = ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide'];
 
 // Blend the 12g home lift after a 1:35 final pour into the 15g printed
-// window, on either Wave at the card's 1:16 ratio. Below 12g keep the 12g
-// lift: any earlier would cut into the final pour.
+// window, on either Wave at the card's 1:16 ratio. Glitch cuts by yield, well
+// after the last pour, so leave 10 s before the lift. Tal's 12g bed ran dry by
+// 1:50, so end there. Below 12g the pour times are the same: keep the 12g lift.
 export function glitchLiftWindow(projection) {
   const dose = projection?.coffeeGrams;
   if (!GLITCH_WAVE_IDS.includes(projection?.sourceId) || !Number.isFinite(dose)
     || dose >= 15 || projection.water?.value !== dose * 16) return null;
   const fraction = Math.max(0, dose - 12) / 3;
-  return { minSeconds: Math.round(100 + 40 * fraction), maxSeconds: Math.round(103 + 47 * fraction) };
+  return { minSeconds: Math.round(105 + 35 * fraction), maxSeconds: Math.round(110 + 40 * fraction) };
 }
 
 function recordWater(record) {
