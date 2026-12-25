@@ -14,7 +14,7 @@ import { GRINDER_LABELS } from '../lib/brewMethods';
 import { timerRecipeForMode } from '../lib/brewTimerRecipe';
 import { transformToFlashBrew } from '../lib/flashBrewTransform';
 import { isDeterministicV60Hot } from '../lib/v60Generation';
-import { mameyaHomeVariation, usesShopDoseSchedule } from '../lib/v60Adapter';
+import { estimatedFinishFrom, mameyaHomeVariation, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { isDeterministicKalitaHot } from '../lib/kalitaIcedAdapter';
 import { kalitaDoseBounds } from '../data/kalitaConfiguration';
 import { KASUYA_HYBRID, KASUYA_OPEN_BLOOM } from '../lib/v60SwitchAdapter';
@@ -765,6 +765,7 @@ export const HandBrewModal = ({
   const hotTimerSteps = useMemo(() => buildTimerSteps(displayRecipe), [displayRecipe]);
   const timerReady = Boolean(hotTimerSteps);
   const bedLift = liftsOnBed(hotTimerSteps);
+  const estimatedFrom = estimatedFinishFrom(displayRecipe);
   const sourceTimerReady = Boolean(sourceProjection?.timerReady === true && sourceExecution);
   const effectiveTimerReady = sourceProjection ? sourceTimerReady : timerReady && !doseUpdating;
   const sourceDoseBounds = displayRecipe?.sourceDoseBounds || null;
@@ -1207,6 +1208,9 @@ export const HandBrewModal = ({
               {displayRecipe.sourceFinishLabel || (drainsUntilDone(displayRecipe.steps?.at(-1)) ? 'Finish when the coffee has drained.' : liftWindowLabel
                 ? <>{bedLift ? 'Lift at a thin layer of water, usually around ' : 'Lift the dripper: '}<strong style={{ color: C.text, fontFamily: fonts.heading }}>{liftWindowLabel}</strong></>
                 : <>Expected drawdown: <strong style={{ color: C.text, fontFamily: fonts.heading }}>{hotGuideRange}</strong></>)}
+              {estimatedFrom && <div style={{ ...type.caption, color: C.textMuted, marginTop: 4 }}>
+                This time is our estimate for {displayRecipe.coffeeGrams}g. The card is written for {estimatedFrom}g.
+              </div>}
             </div>
           )}
 

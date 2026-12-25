@@ -353,6 +353,8 @@ test('recipe saves', async (t) => {
         await dose(grams);
         assert.equal(saved().handBrewRecipes.v60.technique, technique, `${grams}g saved`);
         assert.deepEqual((await state()).steps, saved().handBrewRecipes.v60.steps, `${grams}g on screen`);
+        const estimate = technique !== 'hoffmann-small-pulses' && !(grams === 12 && technique !== 'mameya-card-five');
+        assert.equal(await page.getByText(`our estimate for ${grams}g`).count(), estimate ? 1 : 0, `${grams}g estimate`);
         const before = saved().handBrewRecipes.v60;
         await launch();
         assert.equal((await state()).technique, technique, `${grams}g reopened`);

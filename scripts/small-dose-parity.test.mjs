@@ -150,9 +150,11 @@ for (const [technique, dose] of ['glitch-v60-guide', 'glitch-card'].flatMap((id)
   assert.deepEqual([steps.at(-1).startSeconds, steps.at(-1).durationSeconds], [pourEnd + 10, 30]);
   assert.equal(recipe.steps[3].action, GLITCH_V60_LIFT.cue);
   assert.equal(activePourCue(recipe, steps[2], 60000).action, GLITCH_V60_LIFT.cue);
-  // A saved recipe with the old clock lift is rebuilt, unless Tal chose it.
+  // A saved recipe with the old clock lift is rebuilt, unless Tal chose it. A
+  // rebuild would swap a picked Glitch card for another recipe.
   const saved = { ...recipe, rulesVersion: 'v60-hot-rules-v15-light-roast' };
-  assert.equal(v60RecipeCarriesOver(saved), false);
+  assert.equal(v60RecipeCarriesOver(saved), technique === 'glitch-card');
+  assert.equal(v60RecipeCarriesOver({ ...saved, reasonCodes: ['ROASTER_OWN_CARD'] }), false);
   assert.equal(v60RecipeCarriesOver(saved, null, { recipeProvenance: { v60_hot: { source: 'apply', revisionId: 'r1' } }, activeRevisionIds: { v60_hot: 'r1' } }), true);
 }
 for (const [technique, dose] of [['glitch-v60-guide', 13], ['glitch-v60-guide', 20], ['glitch-card', 13], ['glitch-card', 15], ['mameya-three-pour', 12], ['leaves-v60-card', 12]]) {

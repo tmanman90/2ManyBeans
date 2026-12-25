@@ -6,7 +6,7 @@ import { V60_DOSE_BOUNDS } from '../data/v60Configuration.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v17-card-bed-cue';
+export const V60_RULES_VERSION = 'v60-hot-rules-v18-one-card-time';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -132,12 +132,15 @@ export function v60RecipeCarriesOver(recipe, evidence = null, bean = null) {
     && !recipe.reasonCodes?.includes('EXPLICIT_TECHNIQUE_SELECTION')
     && isLightRoast(bean?.roastLevel || bean?.beanResearch?.roastLevel)
     && !sourceRecipesFor(evidence).length && !roasterCardTechnique(evidence?.roaster)) return false;
-  // v16 and v17 changed only how a small Glitch V60 recipe ends.
-  if (!selected && endsOnBed(recipe?.technique, recipe?.coffeeGrams)) return false;
+  // v16 and v17 changed only how a small Glitch V60 recipe ends, and v18 only
+  // Mameya's six-pour finish at 12g. A shop card someone picked is not rebuilt:
+  // that would swap it for the app's own choice.
+  if (!selected && !(isTimedShopCard(recipe) && isPickedV60Recipe(recipe)) && (endsOnBed(recipe?.technique, recipe?.coffeeGrams)
+    || (recipe?.technique === 'mameya-card-six' && recipe.coffeeGrams === 12))) return false;
   if (recipe?.engineVersion === V60_ENGINE_VERSION
-      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow', 'v60-hot-rules-v13-shop-dose', 'v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast', 'v60-hot-rules-v16-bed-cue'].includes(recipe.rulesVersion)
+      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow', 'v60-hot-rules-v13-shop-dose', 'v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast', 'v60-hot-rules-v16-bed-cue', 'v60-hot-rules-v17-card-bed-cue'].includes(recipe.rulesVersion)
       && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION) {
-    return ['v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast', 'v60-hot-rules-v16-bed-cue'].includes(recipe.rulesVersion)
+    return ['v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast', 'v60-hot-rules-v16-bed-cue', 'v60-hot-rules-v17-card-bed-cue'].includes(recipe.rulesVersion)
       || (recipe.rulesVersion === 'v60-hot-rules-v13-shop-dose' && recipe.technique !== 'mameya-three-pour')
       || !isTunedV60Technique(recipe.technique)
       || selected;
@@ -454,7 +457,7 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     const startOf = (index) => index === 0 ? 0 : plan.bloomRestSeconds + (index - 1) * plan.intervalSeconds;
     const lastEnd = startOf(plan.count - 1) + pourLength;
     const cardPourLength = Math.max(5, round(round((source.doseGrams * source.ratio) / plan.count) / plan.gramsPerSecond));
-    const finishBy = shopLiftSeconds({
+    const finishBy = source.finishAtDose?.[dose]?.seconds ?? shopLiftSeconds({
       cardLift: plan.finishSeconds, cardDose: source.doseGrams, cardLastPourEnd: startOf(plan.count - 1) + cardPourLength,
       dose, lastPourEnd: lastEnd,
     });
@@ -931,30 +934,50 @@ const sameSchedule = (left, right) => left?.length === right?.length && left.eve
   step.timeSeconds === right[index].timeSeconds && step.name === right[index].name
   && Math.abs(step.waterTotal / left.at(-1).waterTotal - right[index].waterTotal / right.at(-1).waterTotal) <= 0.015));
 
-// The picked card back at the dose its author wrote it for, with the saved
+// Shop cards that end on the clock and give times for one or two doses only.
+// Tal chose on 2026-12-25: the grind stays, a bigger brew runs 2s per gram
+// longer (shopLiftSeconds), and a dose shows one time everywhere.
+const TIMED_SHOP_CARDS = new Set(['glitch-card', 'mameya-card-five', 'mameya-card-six']);
+export function isTimedShopCard(recipe) {
+  return recipe?.device === 'v60' && recipe.mode === 'hot' && !recipe.isIced
+    && (recipe.variant || 'classic') === 'classic' && !recipe.sourceProjection
+    && TIMED_SHOP_CARDS.has(recipe.technique)
+    && recipe.sourceLineage?.technique === recipe.technique && !!recipe.sourceLineage?.sourceIds?.[0];
+}
+
+// The dose the card was written for, when no source times the dose on screen.
+export function estimatedFinishFrom(recipe) {
+  if (!isTimedShopCard(recipe) || endsOnBed(recipe.technique, recipe.coffeeGrams)) return null;
+  const source = sourceById(recipe.sourceLineage.sourceIds[0]);
+  return !source || recipe.coffeeGrams === source.doseGrams || source.finishAtDose?.[recipe.coffeeGrams] ? null : source.doseGrams;
+}
+
+// The card back at the dose its author wrote it for, with the saved
 // ratio, grind and temperature. Every resize starts here, so a dose shows the
 // same times whichever doses came before it. Null when someone changed the
 // pours: those are theirs, not the card's.
-export function pickedCardAtSourceDose(recipe, configuration = {}) {
-  if (!isPickedV60Recipe(recipe)) return null;
-  const intent = Number.isFinite(recipe.waterTemp?.celsius) ? { targetTemperatureC: recipe.waterTemp.celsius } : {};
+export function cardAtSourceDose(recipe, configuration = {}) {
+  if (!isPickedV60Recipe(recipe) && !isTimedShopCard(recipe)) return null;
   const source = sourceById(recipe.sourceLineage.sourceIds[0]);
   // A rounded display ratio (1:16.67) is still the card's own ratio.
   if (recipe.sourceLineage.adaptationRuleId !== V60_EXPLICIT_RATIO_RULE_ID && Math.abs(ratioNumber(recipe.ratio) - source?.ratio) <= 0.051) {
     recipe = { ...recipe, sourceLineage: { ...recipe.sourceLineage, parameterSources: { ...recipe.sourceLineage.parameterSources, ratio: source.id } } };
   }
-  const resize = (dose) => {
-    // Only a grind that differs from the card's own counts as a change to it.
-    const own = resizeShopV60({ ...recipe, grindSize: null }, dose, configuration, intent);
-    const tuned = recipe.grindSize && String(recipe.grindSize.setting) !== String(own.grindSize?.setting);
-    return tuned ? resizeShopV60(recipe, dose, configuration, intent) : own;
-  };
   try {
-    const card = resize(source.doseGrams);
-    return sameSchedule(recipe.steps, card.steps) || sameSchedule(recipe.steps, resize(recipe.coffeeGrams).steps) ? card : null;
+    const card = resizeV60Card(recipe, source.doseGrams, configuration);
+    return sameSchedule(recipe.steps, card.steps) || sameSchedule(recipe.steps, resizeV60Card(recipe, recipe.coffeeGrams, configuration).steps) ? card : null;
   } catch {
     return null;
   }
+}
+
+// resizeShopV60 for a card, keeping its temperature. Only a grind that
+// differs from the card's own counts as a change to it.
+export function resizeV60Card(recipe, dose, configuration = {}, intent = {}) {
+  const kept = { ...(Number.isFinite(recipe.waterTemp?.celsius) ? { targetTemperatureC: recipe.waterTemp.celsius } : {}), ...intent };
+  const own = resizeShopV60({ ...recipe, grindSize: null }, dose, configuration, kept);
+  const tuned = recipe.grindSize && String(recipe.grindSize.setting) !== String(own.grindSize?.setting);
+  return tuned ? resizeShopV60(recipe, dose, configuration, kept) : own;
 }
 
 export function generateV60Fallback(configuration = {}, reason = 'candidate-failed') {

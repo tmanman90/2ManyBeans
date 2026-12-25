@@ -1,8 +1,10 @@
 # Shop cards at another dose: what the times rest on (2026-12-25)
 
-Tal asked for a picked recipe card to stay put when its dose changes. This note lists, per card, which doses the source gives times for and where the app's times come from. Pages were read on 2026-12-25. "DERIVED" marks a number the app worked out. No number here was changed by the pull request that added it, except the Glitch card at 10-12 g (see the end).
+Tal asked for a picked recipe card to stay put when its dose changes. This note lists, per card, which doses the source gives times for and where the app's times come from. Pages were read on 2026-12-25. "DERIVED" marks a number the app worked out.
 
-**Not decided yet:** the finish times marked DERIVED below. They have no source for these cards and no approval on record. The 2026-12-12 decision in `v60-lift-drain-2026-12-12.md` covers the Mameya three-pour only.
+## Decision
+
+Tal, 2026-12-25, for the Glitch card and Mameya's five and six-pour cards: keep the grind and let a bigger brew run longer, 2 s per gram, with one time per dose everywhere in the app. Mameya's six-pour at 12 g stays at about 3:00, because a source gives it. The recipe says when its time is an estimate. The other option was a coarser grind at about the same time.
 
 ## What each source gives
 
@@ -19,28 +21,23 @@ A cafe visit report has Glitch at 16.5 g / 260 ml in about 2:30 (https://cafict.
 
 ## What the app shows (finish time)
 
-"Rule" is DERIVED: 2 s per gram, with the last drain never shorter than the card's at a bigger dose. "Held" is the card's own clock with only the water scaled, also DERIVED at any dose but the card's. A card picked with Ruphus and then resized is held from 10 to 18 g and follows the rule from 19 g. A recipe the app makes at that dose follows the rule at every dose.
+"Before" is what a picked and resized card showed up to 18 g: the card's own clock. All times are DERIVED except those marked.
 
-| Card | Dose | Made at that dose (rule) | Picked, then resized |
+| Dose | Glitch card | Mameya five-pour | Mameya six-pour |
 |---|---|---|---|
-| Glitch card | 10-12 g | On the water level, from 1:45 (approved) | The same |
-| Glitch card | 13 g | 2:15-2:25 | 2:20-2:30 (held) |
-| Glitch card | 14-15 g | 2:20-2:30 | 2:20-2:30 |
-| Glitch card | 16-18 g | 2:25-2:35 | 2:20-2:30 (held) |
-| Glitch card | 20 g | 2:30-2:40 | 2:30-2:40 (rule) |
-| Glitch card | 25 g | 2:40-2:50 | 2:40-2:50 (rule) |
-| Glitch card | 30 g | 2:50-3:00 | 2:50-3:00 (rule) |
-| Mameya five-pour | 10 g | 2:15 | 2:20 (held) |
-| Mameya five-pour | 12-14 g | 2:20 | 2:20 |
-| Mameya five-pour | 15-17 g | 2:25 | 2:20 (held) |
-| Mameya five-pour | 18 g | 2:30 | 2:20 (held) |
-| Mameya five-pour | 20 / 25 / 30 g | 2:30 / 2:40 / 2:50 | The same (rule) |
-| Mameya six-pour | 10 g | 2:50 | 3:00 (held) |
-| Mameya six-pour | 12 g | 2:55 | 3:00 (held, and what the 12 g source says) |
-| Mameya six-pour | 13-14 g | 3:00 | 3:00 |
-| Mameya six-pour | 15-17 g | 3:05 | 3:00 (held) |
-| Mameya six-pour | 18 g | 3:10 | 3:00 (held) |
-| Mameya six-pour | 20 / 25 / 30 g | 3:10 / 3:20 / 3:30 | The same (rule) |
+| 10 g | Water level, from 1:45 (approved earlier) | 2:15 (before: 2:20) | 2:50 (before: 3:00) |
+| 11 g | Water level | 2:15 (before: 2:20) | 2:55 (before: 3:00) |
+| 12 g | Water level | 2:20 | 3:00, from a source. A recipe made at 12 g used to say 2:55 |
+| 13 g | 2:15-2:25 (before: 2:20-2:30) | 2:20 | 3:00 |
+| 14 g | 2:20-2:30 | 2:20, the card | 3:00, the card |
+| 15 g | 2:20-2:30, the card | 2:25 (before: 2:20) | 3:05 (before: 3:00) |
+| 16-17 g | 2:25-2:35 (before: 2:20-2:30) | 2:25 (before: 2:20) | 3:05 (before: 3:00) |
+| 18 g | 2:25-2:35 (before: 2:20-2:30) | 2:30 (before: 2:20) | 3:10 (before: 3:00) |
+| 20 g | 2:30-2:40 | 2:30 | 3:10 |
+| 25 g | 2:40-2:50 | 2:40 | 3:20 |
+| 30 g | 2:50-3:00 | 2:50 | 3:30 |
+
+The time of each pour follows the same rule: pours keep the card's pace, so a smaller dose pours for a little less time and a bigger one for a little longer.
 
 ## What professionals do at another dose
 
@@ -57,8 +54,3 @@ None of these is about the three shop cards.
 | REC COFFEE (Japan), V60, https://rec-coffee.com/pages/hario-recipe | 10 g / 150 ml drained by 1:30-1:40 |
 
 They split two ways. On the same grind, a bigger brew runs longer. Or grind coarser and keep about the one-cup time. The app keeps the grind when the dose changes, so its rule follows the first group.
-
-## What changed with this note
-
-- The Glitch card at 10, 11 and 12 g now ends on the water level in the Ruphus preview too, not only when the recipe is made at that dose.
-- Changing the dose in the brew sheet used to replace a picked card with the app's own recipe. It now shows the "Picked, then resized" column.
