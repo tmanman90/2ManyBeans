@@ -31,7 +31,8 @@ import { acquireWakeLock, releaseWakeLock } from '../lib/wakeLock';
 import { timingContextFromRecipe } from '../lib/brewTimingMemory';
 import { glitchLiftWindow } from '../lib/manualSourceProjection';
 import { useScaleBrew } from '../hooks/useScaleBrew';
-import { holdForPour, lastScaleCurve, pourProgress, stepAfterLastPour, targetState } from '../lib/scale/scaleSession';
+import { useTemperature } from '../hooks/useTemperature.js';
+import { holdForPour, lastScaleCurve, nextPourStartedAt, pourProgress, stepAfterLastPour, targetState } from '../lib/scale/scaleSession';
 import { ScalePairSheet } from './scale/ScalePairSheet';
 import { ScalePrebrew } from './scale/ScalePrebrew';
 import { ScaleSummary } from './scale/ScaleSummary';
@@ -533,6 +534,7 @@ const BrewTimerShell = ({
     start, beginRunning, pause, resume, finish, skipForward, rewind, reset, completionKind, completionElapsedMs, completionAtMs,
     isReady,
   } = timer;
+  const temperature = useTemperature();
   const sourceProjection = recipe?.sourceProjection || null;
   const isConfirmedSource = timer.sourceMode === 'confirmed';
   const suppressStepAlert = useBrewTimerAlerts(open, phase, stepIndex, timer.sourceReadiness?.status);
@@ -545,8 +547,11 @@ const BrewTimerShell = ({
   const scale = scaleBrew.scale;
   const scaleLive = scaleBrew.stage === 'live' && (phase === 'running' || phase === 'paused');
   useLayoutEffect(() => {
-    pourReachedRef.current = scaleLive && scale.status === 'connected' && timerSteps?.[stepIndex + 1]?.step?.startOnTarget
-      ? scaleBrew.reached[stepIndex] : null;
+    pourReachedRef.current = !scaleLive || scale.status !== 'connected' ? null
+      : timerSteps?.[stepIndex + 1]?.step?.startOnTarget ? scaleBrew.reached[stepIndex]
+        // Pouring before the kettle countdown ends starts that pour's step.
+        : currentStep?.step?.coolingTarget ? nextPourStartedAt(scale.samplesRef.current, Date.now() - readStepMs())
+          : null;
     holdStepRef.current = scaleLive
       ? (index) => holdForPour({
         timerSteps, stepIndex: index, target: scaleBrew.target, reachedAtMs: scaleBrew.reached,
@@ -1256,12 +1261,12 @@ const BrewTimerShell = ({
             margin: '0 auto',
             fontWeight: 500,
           }}>
-            {leavesAction || timedCue?.action || scalePourAction || pourStep?.action || ''}
+            {temperature.text(leavesAction || timedCue?.action || scalePourAction || pourStep?.action || '')}
           </div>
           {cooling && (
             <div style={{ ...scaleBannerStyle, background: C.frostSoft, color: '#25546B', marginTop: 8, gap: 6 }}>
               <Thermometer size={20} aria-hidden="true" />
-              <span role="status">Cool kettle to {coolingTarget}°C</span>
+              <span role="status">Cool kettle to {temperature.format(coolingTarget)}</span>
               <span style={{ marginLeft: 'auto', fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>
                 {Math.ceil(currentStepRemainingMs / 1000)}s left
               </span>
@@ -1282,7 +1287,7 @@ const BrewTimerShell = ({
               color: C.accent,
               letterSpacing: '0.01em',
             }}>
-              {currentStep.step.waterTotal}{currentStep.step.waterUnit || 'g'} total
+              {currentStep.step.waterTotal}{currentStep.step.waterUnit || 'g'} total{pourStep.gramsPerSecond > 0 && !timedCue?.name && ` · pour at ${pourStep.gramsPerSecond} g/s`}
             </div>
           )}
           {isConfirmedSource && timer.sourceReadiness?.status === 'countdown' && (
@@ -1292,7 +1297,7 @@ const BrewTimerShell = ({
           )}
           {isConfirmedSource && timer.sourceReadiness?.status === 'awaiting-observation' && (
             <div style={{ ...typeScale.caption, color: C.accent, marginTop: 8 }}>
-              Confirm only when you observe: {timer.sourceReadiness.condition}
+              Confirm only when you observe: {temperature.text(timer.sourceReadiness.condition)}
             </div>
           )}
         </div>
@@ -1317,7 +1322,7 @@ const BrewTimerShell = ({
             ) : (
               <FlowCard gps={scaleBrew.flow} target={pourStep?.gramsPerSecond} />
             )}
-            <PourChips targets={scaleBrew.targets} current={scaleTarget} reached={scaleBrew.reached} />
+            <PourChips targets={scaleBrew.targets} current={stepAfterPours && scalePourDone ? null : scaleTarget} reached={scaleBrew.reached} />
           </div>
         )}
 
@@ -1410,7 +1415,7 @@ const BrewTimerShell = ({
 
         {/* Completion screen overlay */}
         {phase === 'done' && recipe?.isIced && !chilled && (
-          <ChillServeScreen postBrewInstruction={recipe?.postBrewSteps?.[0]?.action} onCoffeeChilled={() => setChilled(true)} onDismiss={() => { clearBrewTimerSession(timerOwner); onClose?.(); }} saveState={saveState} onRetrySave={persistCompletion} />
+          <ChillServeScreen postBrewInstruction={temperature.text(recipe?.postBrewSteps?.[0]?.action)} onCoffeeChilled={() => setChilled(true)} onDismiss={() => { clearBrewTimerSession(timerOwner); onClose?.(); }} saveState={saveState} onRetrySave={persistCompletion} />
         )}
         {phase === 'done' && (!recipe?.isIced || chilled) && scaleSummary && (
           <ScaleSummary

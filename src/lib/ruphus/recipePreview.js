@@ -546,7 +546,7 @@ export function createRecipePreview({ recipe, dose, requestedDose, ratio, target
   const canRegenerate = route === 'kalita-hot' || route === 'v60-switch-hot' || route.endsWith('iced')
     || (route === 'v60-hot' && (recipe.reasonCodes?.includes('EXPLICIT_TECHNIQUE_SELECTION') || recognizedSource));
   if (profileChanged && !canRegenerate) {
-    throw new RecipePreviewError('unsupported-dose-profile', 'I cannot safely prepare that larger dose from this saved recipe yet. Choose the same source-backed V60 technique in recipe options, or keep the dose between 12 and 24g; nothing was saved.', { sourceProfile, targetProfile });
+    throw new RecipePreviewError('unsupported-dose-profile', 'I cannot safely prepare that larger dose from this saved recipe yet. Choose the same source-backed V60 technique in recipe options, or keep the dose between 10 and 24g; nothing was saved.', { sourceProfile, targetProfile });
   }
   const ratiolessIcedDoseChange = route === 'kalita-iced' && targetRatioValue == null && targetDose !== recipe.coffeeGrams;
   const hybridEdit = route === 'v60-switch-hot' && recipe.reasonCodes?.includes('SWITCH_HYBRID_DEFAULT')

@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrewTimer } from '../../src/components/BrewTimer.jsx';
+import { UserPreferencesContext } from '../../src/contexts/UserPreferencesContext.js';
 import { AuthContext } from '../../src/contexts/AuthContext.jsx';
 import { generateV60HotWithFallback } from '../../src/lib/v60Generation.js';
 import { generateV60RecipeForTechnique } from '../../src/lib/v60Adapter.js';
@@ -28,6 +29,9 @@ const recipe = params.has('kasuya')
   : generateKalitaRecipe({}, { size: '185', dose: 20, grinder: 'fellow-ode-gen2' });
 // Simulate a 28s or 5s final pour while keeping the planned 9s step.
 if (params.has('finalRate')) recipe.steps.find(step => step.name === 'Close and pour').gramsPerSecond = Number(params.get('finalRate'));
+// A slow third pour runs into the kettle countdown, so the fake scale's last
+// pour, which keeps the recipe's clock, starts before that countdown ends.
+if (params.has('thirdRate')) recipe.steps.find(step => step.name === 'Pour 3').gramsPerSecond = Number(params.get('thirdRate'));
 const earlierCurve = Array.from({ length: 200 }, (_, second) => Math.min(318, second < 12 ? second * 5 : second < 40 ? 60 : second < 58 ? 60 + (second - 40) * 4.6 : second < 90 ? 144 : 144 + (second - 90) * 5));
 const bean = {
   id: 'fixture-kenya',
@@ -58,6 +62,8 @@ function Harness() {
 
 createRoot(document.getElementById('root')).render(
   <AuthContext.Provider value={{ user: null }}>
-    <Harness />
+    <UserPreferencesContext.Provider value={{ preferences: { temperatureUnit: params.get('unit') } }}>
+      <Harness />
+    </UserPreferencesContext.Provider>
   </AuthContext.Provider>,
 );

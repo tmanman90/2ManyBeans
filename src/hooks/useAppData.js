@@ -34,15 +34,18 @@ export const useAppData = (uid) => {
   // (or vice versa) when they overlap on slow networks.
   const fetchIdRef = useRef(0);
   const latestAppliedFetchIdRef = useRef(0);
-  // Single-flight coalescing: if a fetch is already in flight, subsequent
-  // refetch() calls return the same promise instead of kicking off parallel
-  // getDocs. Reduces bandwidth and eliminates setBeans race across siblings.
+  // Single-flight coalescing: at most one fetch runs at a time, and loads and
+  // polls that arrive meanwhile share it instead of starting parallel getDocs.
   const inflightFetchRef = useRef(null);
-  // Mirror of `beans` state accessible synchronously from stable callbacks like
-  // openBean. Intentionally named distinctly from the local `beansColl` Firestore
-  // collection reference used inside the fetch effect to avoid shadowing bugs.
+  // The newest known beans, readable from stable callbacks. Written together
+  // with the state, not on render: a queued recipe save can start before React
+  // renders the previous one. Named distinctly from the local `beansColl`
+  // Firestore collection reference to avoid shadowing bugs.
   const beansStateRef = useRef(beans);
-  beansStateRef.current = beans;
+  const applyBeans = useCallback((next) => {
+    beansStateRef.current = next;
+    setBeans(next);
+  }, []);
   // Serializes openBean calls so rapid taps can't overlap two slot moves.
   const openBeanInflightRef = useRef(false);
 
@@ -56,15 +59,14 @@ export const useAppData = (uid) => {
     latestAppliedFetchIdRef.current = myId;
     const freshBeans = beansSnap.docs.map(normalizeBean);
     const freshTastings = tastingsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    setBeans(freshBeans);
+    applyBeans(freshBeans);
     setTastings(freshTastings);
     cacheWrite(bKey, freshBeans);
     cacheWrite(tKey, freshTastings);
-  }, []);
+  }, [applyBeans]);
 
-  // Refetch data on native after mutations (replaces real-time listener updates).
-  // Coalesces parallel callers onto one in-flight promise.
-  const refetch = useCallback(async () => {
+  // Load beans and tastings on native, joining a fetch already under way.
+  const fetchShared = useCallback(async () => {
     if (!uid || !Capacitor.isNativePlatform()) return;
     if (inflightFetchRef.current) return inflightFetchRef.current;
     const p = (async () => {
@@ -81,12 +83,20 @@ export const useAppData = (uid) => {
     return p;
   }, [uid, fetchAndCache]);
 
+  // Refetch on native after a mutation (replaces real-time listener updates).
+  // A fetch already under way may have read the data before the mutation, so
+  // let it finish and use one that started afterwards.
+  const refetch = useCallback(async () => {
+    await inflightFetchRef.current;
+    return fetchShared();
+  }, [fetchShared]);
+
   // Fetch data from Firestore
   useEffect(() => {
     if (!uid) return;
 
     // Clear previous user's data immediately
-    setBeans([]);
+    applyBeans([]);
     setTastings([]);
     setLoaded(false);
 
@@ -108,7 +118,7 @@ export const useAppData = (uid) => {
         ]);
         if (hydrateCancelled) return;
         if (cachedBeans || cachedTastings) {
-          setBeans(cachedBeans || []);
+          applyBeans(cachedBeans || []);
           setTastings(cachedTastings || []);
           setLoaded(true);
         }
@@ -117,7 +127,7 @@ export const useAppData = (uid) => {
       // Network fetch (updates cache on success)
       const fetchData = async () => {
         try {
-          await refetch();
+          await fetchShared();
         } catch (err) {
           console.error('Firestore fetch error:', err);
         }
@@ -134,7 +144,7 @@ export const useAppData = (uid) => {
       // native requests to pile up and refresh expired credentials on wake.
       const startPoll = () => {
         pollRef.current = setInterval(() => {
-          if (!document.hidden) void refetch();
+          if (!document.hidden) void fetchShared();
         }, 60000);
       };
       if (!document.hidden) startPoll();
@@ -175,7 +185,7 @@ export const useAppData = (uid) => {
     const unsubBeans = onSnapshot(beansColl, (snapshot) => {
       if (cancelled || activeUid !== uid) return;
       const data = snapshot.docs.map(normalizeBean);
-      setBeans(data);
+      applyBeans(data);
       beansLoaded = true;
       checkLoaded();
     });
@@ -193,7 +203,7 @@ export const useAppData = (uid) => {
       unsubBeans();
       unsubTastings();
     };
-  }, [refetch, uid]);
+  }, [applyBeans, fetchShared, uid]);
 
   const addBean = useCallback(async (beanData, existingId = null) => {
     if (!uid) return;
@@ -217,10 +227,24 @@ export const useAppData = (uid) => {
       const bean = beansStateRef.current.find((item) => item.id === beanId);
       if (!bean) throw new Error('This bean is no longer available.');
       const protectedUpdates = protectedRecipeUpdates(updates);
-      for (const [index, updateGroup] of splitProtectedRecipeUpdates(protectedUpdates).entries()) {
-        const command = commandForBeanUpdate(bean, updateGroup, { actionId: `${beanId}:${canonicalHash(updateGroup)}:${index}` });
-        if (!command.recipe && command.mode === 'replace_active_recipe') throw new Error('A complete recipe is required for this change.');
-        await executeRecipeCommand({ ...command, patch: (command.mode === 'replace_active_recipe' || command.mode === 'set_aiden_link' || command.mode === 'set_aiden_grind') ? updateGroup : undefined });
+      try {
+        for (const [index, updateGroup] of splitProtectedRecipeUpdates(protectedUpdates).entries()) {
+          // The base revisions are part of the id: trying again on top of a
+          // newer revision is a new action, not a replay of this one.
+          const actionId = `${beanId}:${canonicalHash({ updateGroup, base: bean.activeRevisionIds || null })}:${index}`;
+          const command = commandForBeanUpdate(bean, updateGroup, { actionId });
+          if (!command.recipe && command.mode === 'replace_active_recipe') throw new Error('A complete recipe is required for this change.');
+          const { receipt } = await executeRecipeCommand({ ...command, patch: (command.mode === 'replace_active_recipe' || command.mode === 'set_aiden_link' || command.mode === 'set_aiden_grind') ? updateGroup : undefined });
+          // The next save has to name the revision this one just made, and it
+          // can start before the saved bean is read back.
+          beansStateRef.current = beansStateRef.current.map((item) => (item.id === beanId
+            ? { ...item, activeRevisionIds: { ...item.activeRevisionIds, [command.slotKey]: receipt.revisionId } }
+            : item));
+        }
+      } catch (error) {
+        // Often the saved recipe is newer than ours. Read it, so trying again can work.
+        void refetch();
+        throw error;
       }
       const ordinaryUpdates = Object.fromEntries(Object.entries(updates).filter(([key]) => !Object.hasOwn(protectedUpdates, key)));
       if (Object.keys(ordinaryUpdates).length) {

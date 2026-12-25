@@ -95,9 +95,9 @@ test('native initial load and 360 suspended polling ticks share one pending fetc
   await refetch;
   pending = Promise.resolve({ docs: [] });
   await data.refetch();
-  assert.equal(reads, 4, 'later refresh still works');
+  assert.equal(reads, 6, 'one read for the refresh that waited, one for the later refresh');
   context.document.hidden = true;
   intervals[0]();
-  assert.equal(reads, 4, 'background tick cannot start another fetch');
+  assert.equal(reads, 6, 'background tick cannot start another fetch');
   cleanups.forEach(fn => fn?.());
 });

@@ -72,7 +72,7 @@ try {
   await waitForRenderedRecipeModal(kasuya);
   await kasuya.getByText('Pours 1–3', { exact: true }).waitFor();
   await kasuya.getByText('Final pour · 2:15', { exact: true }).waitFor();
-  await kasuya.getByText('80°C / 176°F', { exact: true }).waitFor();
+  await kasuya.getByText('176°F', { exact: true }).waitFor();
   await kasuya.getByRole('button', { name: 'Increase coffee dose' }).click();
   await kasuya.getByText('315g', { exact: true }).waitFor();
   await kasuya.getByText('Final pour · 2:16', { exact: true }).waitFor();
@@ -84,17 +84,17 @@ try {
     await kasuya.clock.fastForward(seconds * 1000 - 300);
     await kasuya.clock.runFor(300);
   }
-  await kasuya.getByText('Cool kettle to 80°C').waitFor();
+  await kasuya.getByText('Cool kettle to 176°F').waitFor();
   await kasuya.clock.fastForward(27000);
-  await kasuya.getByText(/Close the valve. Pour to 315g at 80°C/).last().waitFor();
-  assert.equal(await kasuya.getByText('Cool kettle to 80°C').count(), 0);
+  await kasuya.getByText(/Close the valve. Pour to 315g at 176°F/).last().waitFor();
+  assert.equal(await kasuya.getByText('Cool kettle to 176°F').count(), 0);
   await kasuyaContext.close();
   const context = await createHarnessContext();
   const glitch = await context.newPage();
   await glitch.goto(`${baseUrl}/scripts/ruphus-source-timer-ui-fixture.html?glitch12`, { waitUntil: 'domcontentloaded' });
   await waitForRenderedRecipeModal(glitch);
-  const kettle = glitch.getByText('90°C', { exact: true });
-  const published = glitch.getByText('Published range 86–92°C', { exact: true });
+  const kettle = glitch.getByText('194°F', { exact: true });
+  const published = glitch.getByText('Published range 187–198°F', { exact: true });
   await kettle.waitFor();
   await published.waitFor();
   assert.ok((await kettle.boundingBox()).y < (await published.boundingBox()).y);

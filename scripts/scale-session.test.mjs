@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   activePour, buildScaleSummary, detectFirstPour, flowLabel, flowRate, lastScaleCurve,
-  normalizeScaleSummary, pourProgress, pourTargets, stepAfterLastPour, targetState, thinCurve,
+  nextPourStartedAt, normalizeScaleSummary, pourProgress, pourTargets, stepAfterLastPour, targetState, thinCurve,
 } from '../src/lib/scale/scaleSession.js';
 import { fakePourWeight, createFakeTransport } from '../src/lib/scale/fakeScale.js';
 import { buildTimingEvent, mergeTimingEvent, timingContextFromRecipe } from '../src/lib/brewTimingMemory.js';
@@ -148,4 +148,29 @@ test('fake scale reads gross weight until tare, then pours the plan', async () =
   assert.ok(Math.abs(messages.at(-1).grams - 20) < 0.2, '4 s at 5 g/s');
   await link.disconnect();
   assert.equal(fakePourWeight([{ atSec: 0, toG: 60 }, { atSec: 45, toG: 160 }], 50), 85);
+});
+
+test('a pour that starts during the kettle countdown is found, and nothing else is', () => {
+  // [seconds, g/s or a jump in grams] from a weight of 150 g, 10 readings a second.
+  const weights = (...parts) => {
+    const samples = [];
+    let grams = 150;
+    for (const [seconds, gps, jump = 0] of parts) {
+      grams += jump;
+      for (let i = 0; i < seconds * 10; i += 1) {
+        grams += gps / 10;
+        samples.push({ atMs: samples.length * 100, grams: Math.round(grams * 10) / 10 });
+      }
+    }
+    return samples;
+  };
+  assert.equal(nextPourStartedAt([], 0), null);
+  const early = nextPourStartedAt(weights([1, 10], [5, 0], [1.5, 10]), 0);
+  assert.ok(Math.abs(early - 6000) <= 200, `started at ${early}`);
+  assert.ok(nextPourStartedAt(weights([5, 0], [4, 3]), 0) != null, 'a slow pour counts too');
+  assert.equal(nextPourStartedAt(weights([3, 10]), 0), null, 'the tail of the pour before');
+  assert.equal(nextPourStartedAt(weights([1, 10], [20, 0]), 0), null, 'still cooling');
+  assert.equal(nextPourStartedAt(weights([5, 0], [0.4, 10]), 0), null, 'too little water to be sure');
+  assert.equal(nextPourStartedAt(weights([5, 0], [0.8, 0, 40]), 0), null, 'a hand on the scale');
+  assert.equal(nextPourStartedAt(weights([5, 0], [3, 0, -120], [3, 0, 120]), 0), null, 'lifting the brewer and putting it back');
 });
