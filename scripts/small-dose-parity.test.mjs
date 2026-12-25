@@ -5,15 +5,17 @@ import { V60_DOSE_BOUNDS } from '../src/data/v60Configuration.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../src/data/v60SwitchConfiguration.js';
 import { KALITA_SOURCES } from '../src/data/manualSources/kalita.js';
 import { SWITCH_SOURCES } from '../src/data/manualSources/switch.js';
-import { buildTimerSteps, normalizeRecipePhases } from '../src/lib/brewTimerSteps.js';
+import { activePourCue, buildTimerSteps, liftsOnBed, normalizeRecipePhases } from '../src/lib/brewTimerSteps.js';
 import { AIDEN_ICED_MIN_DOSE, transformAiden, transformToFlashBrew } from '../src/lib/flashBrewTransform.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
 import { generateKalitaIcedRecipe } from '../src/lib/kalitaIcedAdapter.js';
-import { smallDoseTip } from '../src/lib/pourOverCoaching.js';
+import { GLITCH_BED_CUE, GLITCH_V60_LIFT, GLITCH_WAVE_LIFT, smallDoseTip } from '../src/lib/pourOverCoaching.js';
 import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
 import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { adaptedDoseBounds, generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 import { generateKasuyaSwitch, generateV60SwitchRecipe } from '../src/lib/v60SwitchAdapter.js';
+import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
+import { generateV60RecipeForTechnique, v60RecipeCarriesOver } from '../src/lib/v60Adapter.js';
 import { v60SwitchDoseForRequest } from '../src/lib/v60Generation.js';
 import { resolveV60Configuration } from '../src/lib/v60InventoryEvaluation.js';
 
@@ -80,10 +82,23 @@ for (const record of [...KALITA_SOURCES, ...SWITCH_SOURCES]) {
   if (bounds) assert.equal(bounds[0], MIN, record.id);
 }
 const lift = (recipe) => [recipe.finish.minSeconds, recipe.finish.maxSeconds];
-// The Glitch lift falls with the dose and never jumps back up below 12g, and
-// it never lands inside the final pour, which ends at 1:35.
+// Glitch at 10-12g ends on the bed, with 15-20 s after the 1:35 final pour as
+// the guide on the Wave. The app used to say lift about two seconds after the
+// pour (2026-12-25).
 for (const id of ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide']) {
-  for (const dose of [10, 11, 12]) assert.deepEqual(lift(source(id, dose)), [100, 103], `${id} ${dose}g`);
+  for (const dose of [10, 11, 12]) {
+    const recipe = source(id, dose);
+    assert.deepEqual(lift(recipe), [110, 115], `${id} ${dose}g`);
+    const steps = buildTimerSteps(recipe);
+    assert.ok(liftsOnBed(steps));
+    assert.equal(steps.at(-2).step.liftAfterPourSeconds, 15);
+    assert.equal(steps.at(-1).step.action, GLITCH_WAVE_LIFT.cue);
+    assert.equal(activePourCue(recipe, steps.at(-2), 15000).action, GLITCH_WAVE_LIFT.cue);
+    const view = manualSourceRecipeView(recipe);
+    assert.equal(view.sourceFinishLabel, `${GLITCH_BED_CUE} Usually around 1:50–1:55.`);
+    assert.doesNotMatch(JSON.stringify([view.steps, view.sourceFinishLabel, view.reasoning]), /shallow pool/);
+  }
+  assert.equal(liftsOnBed(buildTimerSteps(source(id, 13))), false);
 }
 for (const id of ['leaves-pinn-wave-155-guide', 'leaves-pinn-wave-185-guide']) {
   const recipe = source(id, 10);
@@ -96,6 +111,72 @@ assert.equal(tokyo.waterGrams, 160);
 assert.equal(tokyo.stages.at(-1).trigger.seconds, 120);
 assert.deepEqual(lift(tokyo), [180, 180]);
 assert.match(smallDoseTip(tokyo), /valve closed/);
+for (const id of ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide']) {
+  let previous = 0;
+  for (let dose = 10; dose <= 20; dose += 0.5) {
+    const recipe = source(id, dose);
+    const last = recipe.stages.filter((stage) => stage.kind === 'pour').at(-1);
+    const [from, to] = lift(recipe);
+    assert.ok(from - last.trigger.seconds - last.durationSeconds >= 10, `${id} ${dose}g lifts too soon after the last pour`);
+    // 12.5g is the first dose back on the clock blend, a little under the
+    // 12g guide. Every whole gram still rises.
+    if (dose !== 12.5) assert.ok(from >= previous, `${id} ${dose}g lift falls with the dose`);
+    assert.ok(to > from, `${id} ${dose}g`);
+    previous = Math.max(previous, from);
+  }
+}
+// Both Glitch V60 recipes: even the early end of the lift window waits.
+for (const technique of ['glitch-v60-guide', 'glitch-card']) {
+  let previous = 0;
+  for (let dose = 10; dose <= 30; dose += 0.5) {
+    const recipe = generateV60RecipeForTechnique(technique, {}, { dose });
+    const last = recipe.steps.at(-2);
+    assert.ok(recipe.guideRangeSeconds[0] - last.timeSeconds - last.pourSeconds >= 10, `${technique} ${dose}g lifts too soon after the last pour`);
+    assert.ok(recipe.steps.at(-1).timeSeconds >= previous, `${technique} ${dose}g lift falls with the dose`);
+    previous = recipe.steps.at(-1).timeSeconds;
+  }
+}
+// The V60 guide at 10-12g: the same bed cue, and the wider 10-40 s that a V60
+// source supports.
+for (const dose of [10, 11, 12]) {
+  const recipe = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose });
+  const steps = buildTimerSteps(recipe);
+  const pourEnd = recipe.steps[2].timeSeconds + recipe.steps[2].pourSeconds;
+  assert.ok(liftsOnBed(steps));
+  assert.deepEqual(recipe.guideRangeSeconds, [pourEnd + 10, pourEnd + 40], `${dose}g`);
+  assert.deepEqual([steps.at(-1).startSeconds, steps.at(-1).durationSeconds], [pourEnd + 10, 30]);
+  assert.equal(recipe.steps[3].action, GLITCH_V60_LIFT.cue);
+  assert.equal(activePourCue(recipe, steps[2], 60000).action, GLITCH_V60_LIFT.cue);
+  // A saved recipe with the old clock lift is rebuilt, unless Tal chose it.
+  const saved = { ...recipe, rulesVersion: 'v60-hot-rules-v15-light-roast' };
+  assert.equal(v60RecipeCarriesOver(saved), false);
+  assert.equal(v60RecipeCarriesOver(saved, null, { recipeProvenance: { v60_hot: { source: 'apply', revisionId: 'r1' } }, activeRevisionIds: { v60_hot: 'r1' } }), true);
+}
+for (const [technique, dose] of [['glitch-v60-guide', 13], ['glitch-v60-guide', 20], ['glitch-card', 12], ['mameya-three-pour', 12], ['leaves-v60-card', 12]]) {
+  const recipe = generateV60RecipeForTechnique(technique, {}, { dose });
+  assert.equal(liftsOnBed(buildTimerSteps(recipe)), false, `${technique} ${dose}g`);
+  assert.equal(v60RecipeCarriesOver({ ...recipe, rulesVersion: 'v60-hot-rules-v15-light-roast' }), true, `${technique} ${dose}g`);
+}
+// The V60 Switch is a different brewer: no Switch recipe takes the bed cue.
+const switchRecipes = [10, 11, 12].flatMap((dose) => [
+  ...Object.entries(generators).filter(([name]) => name.includes('Switch')).map(([name, generate]) => [`${name} ${dose}g`, generate(dose)]),
+  ...SWITCH_SOURCES.filter((record) => adaptedDoseBounds(record)).map((record) => [`${record.id} ${dose}g`, source(record.id, dose)]),
+]);
+assert.ok(switchRecipes.length > 12);
+for (const [name, recipe] of switchRecipes) {
+  assert.equal(liftsOnBed(buildTimerSteps(recipe)), false, name);
+  assert.ok(!JSON.stringify(recipe).includes(GLITCH_BED_CUE) && !JSON.stringify(buildTimerSteps(recipe)).includes('liftAfterPourSeconds'), name);
+}
+
+// Mameya's three pours: one lift cue, at least 10 s after the last pour. 12g
+// used to open its cue at 1:25, five seconds early and before 11g.
+for (let dose = 10, previous = 0; dose <= 30; dose += 0.5) {
+  const { steps } = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose });
+  const [last, lift] = steps.slice(-2);
+  assert.ok(lift.timeSeconds - last.timeSeconds - last.pourSeconds >= 10, `Mameya ${dose}g lifts too soon after the last pour`);
+  assert.ok(lift.timeSeconds >= previous, `Mameya ${dose}g lift falls with the dose`);
+  previous = lift.timeSeconds;
+}
 
 // Kasuya's open bloom keeps his clock at 15g only. Any other dose scales the
 // water and names no time as its own.

@@ -48,11 +48,12 @@ export function ScaleStatusPill({ scale, onPress, disabled }) {
   );
 }
 
-// The ring: a hairline track, a soft halo, and an arc filled to `progress`.
+// The ring: a hairline track, a soft halo, and an arc filled to `progress`. It
+// shrinks when the screen runs out of height, so the controls never do.
 export function ScaleRing({ progress = 0, color = C.accent, dashed = false, children }) {
   const center = RING_SIZE / 2;
   return (
-    <div style={{ position: 'relative', width: 'min(268px, calc(100vw - 48px), 32vh)', aspectRatio: '1 / 1', flexShrink: 0 }}>
+    <div data-brew-ring style={{ position: 'relative', height: 'min(268px, calc(100vw - 48px), 32vh)', minHeight: 150, aspectRatio: '1 / 1' }}>
       <svg width="100%" height="100%" viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} aria-hidden="true">
         {dashed ? (
           <circle cx={center} cy={center} r={RING_RADIUS} fill="none" stroke={C.accentLight} strokeWidth={3} strokeDasharray="2 9" strokeLinecap="round" />
@@ -70,7 +71,7 @@ export function ScaleRing({ progress = 0, color = C.accent, dashed = false, chil
           </>
         )}
       </svg>
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+      <div data-brew-ring-text style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
         {children}
       </div>
     </div>
@@ -83,7 +84,7 @@ export function RingLabel({ children, color = C.accent }) {
 
 export function BigGrams({ grams }) {
   return (
-    <div style={{ fontFamily: fonts.heading, fontWeight: 600, fontSize: 'clamp(52px, 17vw, 72px)', letterSpacing: '-0.035em', lineHeight: 1, marginTop: 4, color: C.text, fontVariantNumeric: 'tabular-nums' }}>
+    <div style={{ fontFamily: fonts.heading, fontWeight: 600, fontSize: 'clamp(52px, min(17vw, 8.5vh), 72px)', letterSpacing: '-0.035em', lineHeight: 1, marginTop: 4, color: C.text, fontVariantNumeric: 'tabular-nums' }}>
       {formatGrams(grams)}<small style={{ fontSize: '0.39em', letterSpacing: '-0.01em', marginLeft: 3, color: C.textMuted }}>g</small>
     </div>
   );
@@ -101,7 +102,7 @@ export function FlowCard({ gps, target }) {
   const at = (value) => `${(Math.min(max, Math.max(0, value)) / max) * 100}%`;
   const label = band ? flowLabel(gps, band) : 'Live flow';
   return (
-    <div style={{ width: '100%', boxSizing: 'border-box', background: C.card, border: `1px solid ${C.hairline}`, borderRadius: 18, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
+    <div data-flow-card style={{ width: '100%', boxSizing: 'border-box', background: C.card, border: `1px solid ${C.hairline}`, borderRadius: 18, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
       <div style={{ minWidth: 72 }}>
         <div style={{ ...typeScale.caption, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.textLight }}>Flow</div>
         <div style={{ fontFamily: fonts.heading, fontSize: 24, fontWeight: 600, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em', color: C.text }}>
@@ -131,7 +132,7 @@ export function PourChips({ targets, current, reached = {}, onSelect }) {
   if (!targets.length) return null;
   const Chip = onSelect ? 'button' : 'div';
   return (
-    <div style={{ display: 'flex', gap: 6, width: '100%' }}>
+    <div data-pour-chips style={{ display: 'flex', gap: 6, width: '100%' }}>
       {targets.map((target) => {
         const isCurrent = target === current;
         const done = !isCurrent && Number.isFinite(reached[target.stepIndex]);

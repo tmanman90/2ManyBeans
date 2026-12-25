@@ -26,7 +26,7 @@ Legend: **VERIFIED** = I read the text or saw the frames myself. **INFERRED** = 
 |---|---|---|
 | Suzuki, demonstrating the shop recipe: "出来高が200から210g、落ちてくるのがだいたい2分30秒ぐらいなんですけど、になったらこう取る" ("when the yield is 200-210 g, which drips through at about 2:30, you take it off like this"). | YouTube Javu9Gl-_Cg (京橋彩区 lecture, 15 Mar 2023), transcript 00:53:00-00:53:45 | VERIFIED (auto-transcript) |
 | Suzuki: "最後まで落としない方がいいですね。高い豆だったら落とし切ってもいいと思います…コロンビアの芸者とかだったら…ずっと抽出してても美味しい…安いコーヒー豆とかエチオピアのこのナチュラルとかだと…3分以上は取らない方が…3分以上長く抽出しちゃうと…ピーナッツみたいな変な安っぽい味わい" ("Better not to drain it fully. With expensive beans you can drain fully; a Colombian Geisha tastes good however long you extract. With cheaper beans or this Ethiopian natural, don't go past 3 minutes, or you get a cheap peanut-like taste.") | Javu9Gl-_Cg, 01:10:00-01:11:00 | VERIFIED (auto-transcript) |
-| Footage of the same demo: at lecture time 59:31-59:41, Suzuki slides the glass server out from under the Origami. The dripper is still dripping and stays on its stand arm. He puts a paper cup under it on the scale to catch the drips. The brew started at about 56:57, so the pull came at **about 2:34-2:39** elapsed. | Javu9Gl-_Cg frames, `glitch/vid/lec3/sheet.jpg`, `lec3/zoom.jpg` | VERIFIED (frames). Elapsed time INFERRED from transcript timestamps (±5 s) |
+| Footage of the same demo: at lecture time about 59:25-59:26, Suzuki slides the glass server out from under the Origami. The dripper is still dripping and stays on its stand arm. He puts a paper cup under it on the scale to catch the drips. First water was at about 56:58, so the pull came at **about 2:27** elapsed, roughly 40 s after the last pour. (Corrected 2026-12-25 from a denser frame read. The first version said 59:31-59:41 and 2:34-2:39.) | Javu9Gl-_Cg frames | VERIFIED (frames). Elapsed time and the 40 s gap DERIVED (±5 s) |
 | At 59:18 Suzuki says "だいたい1分半で200になるんですね 素晴らしい". The elapsed time then is about 2:21, so this is probably an ASR error for "2分半で200" ("200 g at about 2:30"). | Javu9Gl-_Cg 00:59:18 | INFERRED |
 | Lecture slide "HAND DRIP RECIPE": 中荒挽き / コーヒー豆14.5g / 湯温90℃ / オリガミドリッパー / カリタペーパーフィルター（事前にリンスする）/ タイマースケール / ケトル / 温度計; 0:00-0:05 30g, 0:20-0:25 30g, 0:50-1:05 100g, 1:20-1:35 100g; 200g-210g; TDS1.2-1.3. | Javu9Gl-_Cg frame at ~58:40, `glitch/vid/lec/slide.jpg` | VERIFIED |
 | Jimbocho, Nov 2026. Brian Quan: "you pull it off right before… minimize some astringency" / "So right before your bed drains through you pulled it off there… Pulled it off right before the bed drain through." Barista: "Yes. Actually we using two scale." Frames at 9:30-9:36 show the server already replaced by a small stainless cup under the Paragon arm, with liquid still on the bed. | YouTube bElHkl7SpVs (uploaded 2026-11-21), en-orig transcript 09:24-09:40; frames `glitch/vid/sh_bq2/sheet_1.jpg` | VERIFIED |
@@ -234,3 +234,35 @@ A separate agent re-checked the key claims from primary sources without reading 
 | G2 V60 01, 86-90°C, 15.5g, 200-210g, 60 stir 5 / 170 / 260 | CONFIRMED | Same page: "①0:00-0:10 60g stir 5 times ②0:30-0:40 110g (Total 170g) ③1:20-1:30 90g (Total 260g)" | No finish time anywhere. "Paper : Hario 01". Unchanged since Sep 2023. |
 | G3 Pull by server weight at 200-210g, about 2:30, not past 3:00 | CONFIRMED WITH CORRECTIONS | Javu9Gl-_Cg at 53:39-53:51, slide frame at 53:40, scale at 49:43-49:51, 3-min remark at 1:10:37-1:10:57 | Timestamp is 53:39. Recipe is the 2023 ORIGAMI 14.5g/90°C/中荒挽き 4-pour (260g), not V60. One dual-sensor scale, not two. The 3:00 cap is for cheaper beans and Ethiopian naturals; pricey beans can drain fully. |
 | G4 Printed card 86-92°C, 185-190g, 2:20-2:30 | UNVERIFIABLE | No other photo or transcription found | A different card version (BeanBook, photo Andrew Scerbo): V60 15g, 86°C, medium-coarse, 70g stir 3x / +140g at 0:30 / +50g at 1:20, finish 2:30, yield 210g. |
+
+---
+
+## Lifting at 10-12 g (added 2026-12-25)
+
+Question: when should a 10-12 g Glitch brew be lifted on the Kalita Wave and on the classic V60?
+
+**Result:** no Glitch brew at 10-12 g was found, in Japanese, Korean, Chinese, English or the Nordic sources searched. Glitch cuts by the weight in the server, which a scale under server and dripper together cannot show. So the app cues the lift by the water level, which is what the Glitch footage shows at the cut: liquid still on the bed. The seconds are only a guide.
+
+App copy: "Lift when the water is down to a thin layer, just before the grounds show."
+
+| Brewer | Guide after the last pour | Basis |
+|---|---|---|
+| Kalita Wave, 10-12 g | 15-20 s | One Wave 155 recipe at 10 g gives 20 s. One Glitch clip gives 18 s after the top-up (dose not stated). DERIVED range, worded as a guide. |
+| Classic V60, 10-12 g | 10-40 s | One V60 01 recipe at 12 g. DERIVED: remove at 2:00-2:30, last pour from 1:40 for about 10 s. Wide because no second classic V60 source gives a gap. |
+| V60 Switch | none | Not covered. The Switch is a different brewer (a valve ends the steep), so none of this applies to it. |
+
+Sources, each with its brewer:
+
+| Source | Brewer | Dose / water | What it gives | Status |
+|---|---|---|---|---|
+| Glitch, Suzuki brewing, 2020, https://www.youtube.com/watch?v=hmtKNFRidis | Origami, Glitch stand | not stated | Main pour ends about 1:34, a top-up about 1:43, server out 2:01-2:02. That is 27 s and 18 s. Liquid still on the bed. | Frames read; gaps DERIVED |
+| Glitch, Suzuki lecture, 2023, https://www.youtube.com/watch?v=Javu9Gl-_Cg | Origami, Kalita paper | 14.5 g / 260 g | Server out about 2:27, about 40 s after the last pour | Frames read; elapsed time and gap DERIVED |
+| Glitch clips bElHkl7SpVs and qi8XRxjI8cg | Origami | 14 g in the second | Liquid still on the bed at the cut. Edited, so no usable time | Frames read |
+| Ttalkkak-bari, https://tkbr.co.kr/m/product.html?branduid=298549 | Wave 155 | 10 g | Pour until 1:10, remove at 1:30 | Page read; 20 s gap DERIVED |
+| Kurasu FLO, https://jp.kurasu.kyoto/blogs/kurasu-journal/flo-recipe | FLO, Wave-style paper | 12 g / 200 g | Ends at 2:20, about 48 s after the last pour. Slow by design, so not used for the range | Page read; gap DERIVED |
+| Qianjie, https://www.qianjiecoffee.com/a373 | Classic V60 01 | 10 g / 150 g | Remove when the water is about to uncover the bed. Total 1:35 | Page read. Same cue as the app's |
+| Kurasu, https://jp.kurasu.kyoto/blogs/kurasu-journal/hario-v60-recipe | Classic V60 01 | 12 g / 200 g | Remove when it drops to drips, 2:00-2:30 | Page read; gap DERIVED |
+
+None of the non-Glitch pages describes a Glitch recipe. They only show what a 10-12 g bed does in that brewer.
+
+Not changed here: the Glitch Origami card on the classic V60, and every dose above 12 g on both brewers, keep their clock times.

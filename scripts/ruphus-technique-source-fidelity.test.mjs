@@ -465,12 +465,12 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
     assert.match(manualSourceRecipeView(recipe).sourceFinishLabel, /shallow pool/);
   }
   const twelve = app(12);
-  assert.deepEqual(twelve.sourceExecution.stages.map((stage) => [stage.trigger.seconds, stage.durationSeconds]), [[0, 10], [35, 15], [80, 15], [100, null]]);
+  assert.deepEqual(twelve.sourceExecution.stages.map((stage) => [stage.trigger.seconds, stage.durationSeconds]), [[0, 10], [35, 15], [80, 15], [110, null]]);
   const smallRecipe = recipeFromManualSourceProjection(twelve);
   const smallSheet = manualSourceRecipeView(smallRecipe);
-  assert.match(smallSheet.sourceFinishLabel, /Lift at 1:40–1:43.*shallow pool/);
-  assert.deepEqual(smallRecipe.guideRangeSeconds, [100, 103]);
-  assert.match(twelve.sourceExecution.stages.at(-1).label, /1:40–1:43/);
+  assert.match(smallSheet.sourceFinishLabel, /thin layer, just before the grounds show\. Usually around 1:50–1:55/);
+  assert.deepEqual(smallRecipe.guideRangeSeconds, [110, 115]);
+  assert.match(twelve.sourceExecution.stages.at(-1).label, /1:50–1:55/);
   assert.match(twelve.sourceSnapshot.stages.at(-1).label, /2:20–2:30/);
   const steps = buildTimerSteps(smallRecipe);
   assert.deepEqual(steps.slice(0, 3).map(({ step }) => step.waterTotal), [32, 112, 192]);
@@ -480,16 +480,16 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   assert.equal(activePourCue(smallRecipe, steps[2], 15000).name, 'Drawdown');
   assert.equal(activePourCue(smallRecipe, steps[2], 12000, true).name, 'Drawdown');
   assert.equal(activePourCue(smallRecipe, steps[2], 17000, false).name, undefined);
-  assert.match(activePourCue(smallRecipe, steps[2], 18000, true).action, /shallow pool/);
-  assert.deepEqual([steps.at(-1).startSeconds, steps.at(-1).durationSeconds], [100, 3]);
+  assert.match(activePourCue(smallRecipe, steps[2], 18000, true).action, /thin layer.*15 to 20 seconds after you stop pouring/);
+  assert.deepEqual([steps.at(-1).startSeconds, steps.at(-1).durationSeconds], [110, 5]);
   const saved = structuredClone(smallRecipe);
   saved.guideRangeSeconds = [135, 145];
   const old = saved.sourceProjection;
   old.finish = old.sourceExecution.finish = { ...old.finish, minSeconds: 135, maxSeconds: 145 };
   for (const stages of [old.sourceExecution.stages, old.stages]) stages.at(-1).trigger.seconds = 135;
-  assert.deepEqual(manualSourceRecipeView(saved).guideRangeSeconds, [100, 103]);
+  assert.deepEqual(manualSourceRecipeView(saved).guideRangeSeconds, [110, 115]);
   assert.deepEqual(buildTimerSteps(saved).at(-1), steps.at(-1));
-  assert.equal(timingContextFromRecipe({ recipe: saved }).targetMs, 103000);
+  assert.equal(timingContextFromRecipe({ recipe: saved }).targetMs, 115000);
   assert.equal(old.sourceExecution.stages.at(-1).trigger.seconds, 135);
   // The card's own dose is untouched.
   assert.deepEqual(app(15).finish, record.finish);
