@@ -18,6 +18,11 @@ export const BREW_SLOTS = Object.freeze({
   sd1_hot: Object.freeze({ path: Object.freeze(['handBrewRecipes', 'sd1']), method: 'sd1', device: 'sd1', mode: 'hot', display: 'Suprima SD1', title: 'Suprima SD1', clientCapability: 'sd1_hot' }),
 });
 
+// Brewers whose recipe a model writes. They have no slot, so no revisions,
+// Undo or Ruphus actions: the app saves their recipe as plain bean data in
+// handBrewRecipes[device], with the flat mirror.
+export const SLOTLESS_DEVICES = Object.freeze(['chemex', 'aeropress', 'french-press']);
+
 export const SLOT_KEYS = Object.freeze(Object.keys(BREW_SLOTS));
 
 /**
