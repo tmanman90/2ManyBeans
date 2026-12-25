@@ -110,6 +110,7 @@ function finishLabel(projection, range) {
 }
 
 function scaledReasoning(projection) {
+  if (projection.sourceSnapshot?.timedAtSourceDoseOnly) return null; // guideNote says it
   const longerPours = (projection.adaptation?.changes || []).some((change) => /\.durationSeconds$/.test(change?.path || '') && change.value > change.original);
   if (glitchBedCue(projection)) return `This ${projection.coffeeGrams}g adaptation can drain quickly. Let the water level decide when to lift. The time is a guide.`;
   if (glitchLiftWindow(projection)) return `This ${projection.coffeeGrams}g adaptation can drain quickly. Lift while a shallow pool still covers the grounds.`;

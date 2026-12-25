@@ -1,3 +1,5 @@
+import { drainsUntilDone } from '../brewTimerSteps.js';
+
 const clock = (seconds) => Number.isFinite(seconds)
   ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : null;
 
@@ -31,7 +33,7 @@ export function recipeChanges(before, after) {
     });
   }
   compare(after.steps?.at(-1)?.name === 'Lift the dripper' ? 'Lift' : 'Finish',
-    r => clock(r.guideTargetSeconds ?? r.totalBrewTimeSeconds));
+    r => clock(r.guideTargetSeconds ?? r.totalBrewTimeSeconds) ?? (drainsUntilDone(r.steps?.at(-1)) ? 'until it drains' : null));
   if (changes.length) return changes;
   const instructions = after.steps?.filter((step, i) => step.action && step.action !== before.steps?.[i]?.action) || [];
   return instructions.length ? instructions.map(step => step.action) : ['No changes to the settings shown here.'];

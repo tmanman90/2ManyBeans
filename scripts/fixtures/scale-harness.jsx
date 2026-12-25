@@ -26,6 +26,10 @@ const recipe = params.has('kasuya')
   ? generateV60RecipeForTechnique('glitch-card', {}, { dose: Number(params.get('glitchCard')) || 12 })
   : params.has('sd1')
   ? generateManualSourceTechniqueOption('mameya-sd1-kakeru-10', {}, { device: 'sd1', mode: 'hot', dose: 10 }).recipe
+  : params.has('openBloom')
+  ? generateManualSourceTechniqueOption('kasuya-switch-open-bloom-15', {}, {
+    device: 'v60', variant: 'switch', dose: Number(params.get('openBloom')), grinder: 'fellow-ode-gen2',
+  }).recipe
   : params.has('glitch12')
   ? generateManualSourceTechniqueOption('glitch-origami-wave-155-2026', {}, {
     device: 'kalita', size: '155', mode: 'hot', dose: 12, grinder: 'fellow-ode-gen2',

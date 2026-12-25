@@ -46,7 +46,7 @@ test('Ruphus treats extra water as an observation, including follow-ups without 
   assert.match(shop, /Lift around 1:40 as a starting point/);
   assert.match(shop, /SD1 drains slowly by design/);
   assert.match(shop, /standard Kalita Wave lift when the stream slows to drips.*early-pull Wave recipe follow its lift cue/);
-  assert.match(shop, /Kasuya Hybrid.*24 seconds after the final pour.*drain fully/);
+  assert.match(shop, /Kasuya Hybrid.*24 seconds after the final pour.*30 seconds after opening at 15g and 45 seconds at 20g.*no time at other doses/);
   assert.match(SHOP_RECIPE_KNOWLEDGE, /CAFEC Abaca for V60 02/);
   assert.match(BREW_TROUBLESHOOTING_RULES, /Water at an early lift is expected/);
   assert.match(HANDBREW_POUROVER_KNOWLEDGE, /Keep the recipe if it tastes good/);
@@ -278,7 +278,9 @@ test('Kasuya dose changes preserve active cooling and the full post-pour steep',
   const generate = dose => generateV60HotWithFallback({ configuration: { variant: 'switch', dose, grinder } }).recipe;
   const base = generate(20);
   const original = structuredClone(base);
-  for (let tenths = 150; tenths <= 300; tenths++) {
+  // Drain times Kasuya publishes. Every other dose ends when it has drained.
+  const drains = { 15: 30, 20: 45 };
+  for (let tenths = 100; tenths <= 300; tenths++) {
     const dose = tenths / 10;
     const recipe = generate(dose);
     assert.equal(recipe.ratio, '1:15');
@@ -310,8 +312,17 @@ test('Kasuya dose changes preserve active cooling and the full post-pour steep',
     assert.equal(activePourCue(recipe, timer[2], end + 1, false).coolingTarget, undefined);
     assert.equal(activePourCue(recipe, timer[2], end - 1, true).coolingTarget, 80);
     assert.match(activePourCue(recipe, timer[4], 5000, true).action, /24s after pouring/);
-    assert.equal(timer[6].durationSeconds, 45);
+    assert.equal(timer[6].durationSeconds, drains[dose] ?? null);
+    assert.equal(timer[6].openEnded === true, !drains[dose]);
+    assert.equal(recipe.totalBrewTimeSeconds, drains[dose] ? timer[6].startSeconds + drains[dose] : null);
+    if (!drains[dose]) {
+      assert.equal(recipe.totalBrewTime, 'Until it drains');
+      assert.doesNotMatch(recipe.tips, /\d:\d\d/);
+    }
   }
+  assert.deepEqual([generate(15).totalBrewTime, generate(20).totalBrewTime], ['3:10', '3:33']);
+  // Another ratio puts different water behind the valve, so no time carries over.
+  assert.equal(createRecipePreview({ recipe: generate(15), dose: 15, targetRatio: 16 }).totalBrewTimeSeconds, null);
   assert.deepEqual(base, original);
   assert.deepEqual(generate(23.3).steps.map(s => s.waterTotal), [47,140,233,233,350,350,350]);
 });

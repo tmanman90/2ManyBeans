@@ -52,7 +52,7 @@ test('source runtime keeps exact Switch identity, native units, valves, and summ
   assert.equal(options.ok, true);
   assert.equal(options.sourceOptions, true);
   assert.equal(options.current.currentSourceId, 'hario-switch-03-matt-winton-hybrid-24-2022');
-  assert.deepEqual(options.options.map((option) => option.sourceId), ['hario-switch-03-instruction-manual-36-2023', 'japan-switch-03-hybrid']);
+  assert.deepEqual(options.options.map((option) => option.sourceId), ['hario-switch-03-instruction-manual-36-2023', 'japan-switch-03-hybrid', 'kasuya-switch-open-bloom-15']);
   assert.equal(options.options[0].sourceConfiguration.size, '03');
   assert.equal(options.options[0].executable, true);
 

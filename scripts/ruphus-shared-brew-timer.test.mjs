@@ -169,7 +169,7 @@ test('every currently timer-ready admitted registry source has a shared-timer ro
     const mode = sourceTimerMode(recipe);
     assert.ok(mode === 'confirmed' || (mode === 'automatic' && buildTimerSteps(recipe)), record.id);
   }
-  assert.equal(timerReady.length, 23);
+  assert.equal(timerReady.length, 24);
   for (const size of ['155', '185']) assert.ok(timerReady.includes(`mameya-wave-${size}-six-pour-guide`));
 });
 

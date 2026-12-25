@@ -9,7 +9,7 @@ import { today } from '../lib/peakStatus';
 import { deleteBeanPhoto } from '../lib/storage';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
 import { attemptCompletionCommand, buildTimingEvent, mergeTimingEvent, timingMemoryLearns } from '../lib/brewTimingMemory';
-import { commandForBeanUpdate, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
+import { commandForBeanUpdate, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
 import { canonicalHash } from '../lib/ruphus/contracts';
 import { ruphusClientVersion } from '../lib/ruphus/census';
 
@@ -223,7 +223,8 @@ export const useAppData = (uid) => {
 
   const updateBean = useCallback(async (beanId, updates) => {
     if (!uid) return;
-    if (isProtectedRecipeUpdate(updates)) {
+    const slotlessUpdate = slotlessRecipeUpdate(beansStateRef.current.find((item) => item.id === beanId), updates);
+    if (!slotlessUpdate && isProtectedRecipeUpdate(updates)) {
       const bean = beansStateRef.current.find((item) => item.id === beanId);
       if (!bean) throw new Error('This bean is no longer available.');
       const protectedUpdates = protectedRecipeUpdates(updates);
@@ -255,7 +256,7 @@ export const useAppData = (uid) => {
     }
     const beanRef = doc(db, 'users', uid, 'beans', beanId);
     await updateDoc(beanRef, {
-      ...updates,
+      ...(slotlessUpdate || updates),
       clientVersion: ruphusClientVersion(),
       clientVersionUpdatedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
