@@ -248,8 +248,11 @@ test('recipe saves', async (t) => {
       control.release(control.waiting);
       await page.getByRole('alert').waitFor();
       control.refuse = false;
+      const refused = control.saves.length;
       await page.getByRole('button', { name: 'Try saving again' }).click();
       await ask.waitFor();
+      // The button is back once the hot half is saved; the iced half follows.
+      await until(() => control.saves.length === refused + 2, 'both halves saved');
       assert.deepEqual(control.saves.slice(-2).map((line) => line.endsWith(' ok')), [true, true]);
     });
   } finally {
