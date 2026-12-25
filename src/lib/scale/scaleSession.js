@@ -114,6 +114,21 @@ export function holdForPour({ timerSteps, stepIndex, target, reachedAtMs = {}, g
   return !stoppedShort;
 }
 
+// Glitch at 10-12g counts its lift from the end of the last pour. While the
+// scale follows that pour, its step ends `liftAfterPourSeconds` after the
+// target weight, or after the water stopped just short of it. Times are brew
+// time, so a pause counts for nothing. Returns the step's length in ms,
+// Infinity while the pour is still going, or null when the scale cannot tell
+// (no scale, or the step was opened again) and the recipe clock decides.
+export function liftStepEndMs({ step, stepStartMs, nowMs, target, targetAtMs, lastFlowMs, grams, connected }) {
+  if (!(step?.liftAfterPourSeconds > 0) || !target) return null;
+  const endsAfter = (pourEndMs) => pourEndMs - stepStartMs + step.liftAfterPourSeconds * 1000;
+  if (targetAtMs != null) return targetAtMs >= stepStartMs ? endsAfter(targetAtMs) : null;
+  if (!connected) return null;
+  const stoppedShort = grams >= target.targetG - POUR_STALL.gapG && lastFlowMs != null && nowMs - lastFlowMs >= POUR_STALL.idleMs;
+  return stoppedShort ? endsAfter(lastFlowMs) : Infinity;
+}
+
 // The next pour can begin before a wait on the clock ends (the Switch's kettle
 // cooling). Returns the time its water began, or null. The weight must have
 // been still since `sinceMs`, so the end of the previous pour does not count,

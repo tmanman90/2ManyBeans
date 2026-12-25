@@ -259,7 +259,7 @@ try {
 
   const glitch = await startScaleRecipe('glitch12');
   await glitch.getByText(/Wet the whole bed in low, small circles/).waitFor();
-  await glitch.getByText('Lift at 1:45–1:50').waitFor();
+  await glitch.getByText('Lift at a thin layer of water · ~1:50–1:55').waitFor();
   const advance = async (seconds) => {
     await glitch.clock.fastForward(seconds * 1000 - 200);
     await glitch.clock.runFor(200);
@@ -276,15 +276,19 @@ try {
   if (shots) await glitch.screenshot({ path: shots + '/glitch-pour.png', animations: 'disabled' });
   await advance(15);
   await glitch.getByText('Drawdown', { exact: true }).waitFor();
-  await glitch.getByText('Lift at 1:45–1:50').waitFor();
-  await glitch.getByText('Lift by 1:50').waitFor();
-  await glitch.getByText(/Lift while a shallow pool/).waitFor();
+  // Counted from the weighed end of the pour, so a second or two off the plan.
+  await glitch.getByText(/^Lift at a thin layer of water · ~1:(49|5\d)–1:5\d$/).waitFor();
+  await glitch.getByText(/^Lift ~1:(49|5\d)–1:5\d$/).waitFor();
+  await glitch.getByText(/just before the grounds show\. Usually 15 to 20 seconds after you stop pouring/).waitFor();
   for (const grams of [32, 112, 192]) await glitch.getByText(grams + ' g', { exact: true }).waitFor();
   if (shots) await glitch.screenshot({ path: shots + '/glitch-drawdown.png', animations: 'disabled' });
+  await glitch.getByRole('button', { name: 'Dripper Lifted' }).waitFor();
   await advance(9);
-  await glitch.getByRole('status').filter({ hasText: 'Lift the dripper now' }).waitFor();
-  await glitch.getByText(/0:0\d since target/).waitFor();
-  await glitch.getByText(/Lift the dripper while a shallow pool/).waitFor();
+  assert.equal(await glitch.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).count(), 0, 'not 9 s after the pour');
+  await advance(6);
+  await glitch.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).waitFor();
+  await glitch.getByText(/0:1\d since target/).waitFor();
+  assert.equal(await glitch.getByText(/Lift the dripper now/).count(), 0, 'the bed decides, not the clock');
   if (shots) await glitch.screenshot({ path: shots + '/glitch-lift.png', animations: 'disabled' });
   await glitch.setViewportSize({ width: 375, height: 667 });
   if (shots) await glitch.screenshot({ path: shots + '/glitch-compact.png', animations: 'disabled' });
@@ -292,22 +296,47 @@ try {
   const pauseBounds = await pause.boundingBox();
   assert.ok(pauseBounds.y + pauseBounds.height <= 667, 'pause stays on screen at compact height');
   await advance(5);
-  await glitch.getByRole('status').filter({ hasText: 'Lift the dripper now' }).waitFor();
+  await glitch.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).waitFor();
+  // A 12g V60 poured slowly: the last 72g take about 18 s instead of 8, so
+  // the pour is held past 1:27 and the look at the bed moves with it.
+  const slow = await startScaleRecipe('glitchV60=12&lastRate=4');
+  const slowBy = async (seconds) => {
+    await slow.clock.fastForward(seconds * 1000 - 200);
+    await slow.clock.runFor(400);
+  };
+  for (const seconds of [35, 36]) await slowBy(seconds);
+  await slow.getByText('Lift at a thin layer of water · ~1:27–1:57').waitFor();
+  for (let second = 0; second < 15; second += 1) await slowBy(1);
+  await slow.getByText('Drawdown', { exact: true }).waitFor();
+  const moved = await slow.getByText(/thin layer of water · ~/).innerText();
+  const [, minute, second] = moved.match(/~(\d):(\d\d)/);
+  const liftFrom = Number(minute) * 60 + Number(second);
+  assert.ok(liftFrom >= 95 && liftFrom <= 101, `lift moved to ${moved}`);
+  if (shots) await slow.screenshot({ path: shots + '/glitch-v60-slow.png', animations: 'disabled' });
+  for (let second = 0; second < 8; second += 1) await slowBy(1);
+  await slow.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).waitFor();
+  if (shots) await slow.screenshot({ path: shots + '/glitch-v60-slow-lift.png', animations: 'disabled' });
+  await slow.setViewportSize({ width: 375, height: 667 });
+  if (shots) await slow.screenshot({ path: shots + '/glitch-v60-compact.png', animations: 'disabled' });
+  const slowPause = await slow.getByRole('button', { name: 'Pause', exact: true }).boundingBox();
+  assert.ok(slowPause.y + slowPause.height <= 667, 'pause stays on screen for the V60 cue too');
+  await slow.close();
   const plain = await browser.newPage({ viewport: { width: 375, height: 667 } });
   plain.setDefaultTimeout(6000);
   await plain.clock.install();
   await plain.goto(url + '?glitch12');
   await plain.getByText('BREWING', { exact: true }).waitFor();
-  await plain.getByText('Lift at 1:45–1:50').waitFor();
+  await plain.getByText('Lift at a thin layer of water · ~1:50–1:55').waitFor();
   for (const seconds of [36, 45, 16]) {
     await plain.clock.fastForward(seconds * 1000 - 200);
     await plain.clock.runFor(200);
   }
   await plain.getByText(/Drawdown · 0:0\d/).waitFor();
-  await plain.clock.fastForward(9000);
+  if (shots) await plain.screenshot({ path: shots + '/glitch-plain-drawdown.png', animations: 'disabled' });
+  await plain.clock.fastForward(15000);
   await plain.clock.runFor(200);
-  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
-  await plain.getByText(/Lift the dripper while a shallow pool/).waitFor();
+  await plain.getByText('Lift at a thin layer', { exact: true }).first().waitFor();
+  await plain.getByText(/Usually 15 to 20 seconds after you stop pouring/).waitFor();
   if (shots) await plain.screenshot({ path: shots + '/glitch-plain.png', animations: 'disabled' });
   // Without a scale, every timed pour names its speed, the last one included.
   for (const [query, pours] of [

@@ -446,7 +446,7 @@ test('Glitch gives the same kettle setting in chat and the sheet without changin
     assert.equal(read.brewGuidance.pours.length, 3);
     assert.match(read.brewGuidance.pours[2], /small circles.*straight down the center/);
     assert.equal(read.brewGuidance.finish, manualSourceRecipeView(recipe).sourceFinishLabel);
-    assert.equal(read.brewGuidance.finish.includes('1:45–1:50'), size === '155');
+    assert.equal(read.brewGuidance.finish.includes('1:50–1:55'), size === '155');
     const edited = structuredClone(recipe);
     edited.sourceProjection.temperature = { value: 91, unit: 'C' };
     const pinned = manualSourceRecipeView(edited, { roastLevel: 'Dark' });

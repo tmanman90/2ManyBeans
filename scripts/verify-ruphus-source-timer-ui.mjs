@@ -100,12 +100,12 @@ try {
   assert.ok((await kettle.boundingBox()).y < (await published.boundingBox()).y);
   await glitch.getByText('12g', { exact: true }).waitFor();
   await glitch.getByText('192g', { exact: true }).waitFor();
-  await glitch.getByText(/Lift at 1:45–1:50/).waitFor({ timeout: 2500 });
+  await glitch.getByText(/thin layer, just before the grounds show\. Usually around 1:50–1:55/).waitFor({ timeout: 2500 });
   await glitch.getByText(/straight down the center/).waitFor({ timeout: 2500 });
   await glitch.getByRole('button', { name: 'Increase coffee dose' }).click();
   await glitch.getByText('13g', { exact: true }).waitFor();
-  await glitch.getByText(/Lift at 1:57–2:03/).waitFor({ timeout: 2500 });
-  assert.equal(await glitch.getByText(/Lift at 1:45–1:50/).count(), 0);
+  await glitch.getByText(/Lift at 2:00–2:07/).waitFor({ timeout: 2500 });
+  assert.equal(await glitch.getByText(/thin layer/).count(), 0);
   assert.ok(await kettle.isVisible() && await published.isVisible());
   await glitch.close();
   const page = await context.newPage();

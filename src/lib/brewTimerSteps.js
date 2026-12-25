@@ -1,6 +1,6 @@
-import { glitchLiftWindow, manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
+import { glitchBedCue, glitchLiftWindow, manualSourceDisplay, validateManualSourceProjection } from './manualSourceProjection.js';
 import { KASUYA_HYBRID } from './v60SwitchAdapter.js';
-import { currentPourOverSteps } from './pourOverCoaching.js';
+import { currentPourOverSteps, GLITCH_BED_CUE, GLITCH_WAVE_LIFT } from './pourOverCoaching.js';
 import { sourceById } from '../data/v60SourceRegistry.js';
 import { validateManualBrewState } from './ruphus/sourceTimerState.js';
 
@@ -51,6 +51,13 @@ export function pullTarget(recipe) {
   return recipe?.device === 'sd1' ? 'paper filter' : 'dripper';
 }
 
+// Glitch at 10-12g ends when the bed says so. Its last pour carries the
+// seconds from the end of the pour to the first look at the bed; the clock
+// times around it are only a guide.
+export function liftsOnBed(timerSteps) {
+  return timerSteps?.at(-2)?.step?.liftAfterPourSeconds != null;
+}
+
 // Use the last timed step for the actual lift cue. A guide range can
 // start before the lift, and an instant cue has zero duration.
 export function pullWindowSeconds(recipe) {
@@ -98,7 +105,8 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
     const lift = glitchLiftWindow(recipe.sourceProjection);
     return {
       name: 'Drawdown',
-      action: lift
+      action: glitchBedCue(recipe.sourceProjection) ? GLITCH_WAVE_LIFT.cue
+        : lift
         ? 'Watch the water level. Lift while a shallow pool still covers the grounds.'
         : 'Let it drain without swirling. Lift at the cue or sooner if the bed is dry.',
     };
@@ -190,6 +198,7 @@ function withPourFlow(step, previousWater) {
 function buildSourceTimerSteps(recipe) {
   if (sourceTimerMode(recipe) !== 'automatic') return null;
   const stages = sourceTimerDisplayStages(recipe);
+  const bedCue = glitchBedCue(recipe.sourceProjection);
   const total = sourceTimerTotalSeconds(recipe);
   const out = [];
   let previousWater = 0;
@@ -220,6 +229,8 @@ function buildSourceTimerSteps(recipe) {
         action: stage.label,
         ...(water ? { water, waterTotal: water.value, waterUnit: water.unit } : {}),
         ...(stage.id === 'center' && recipe.sourceProjection.sourceId?.startsWith('leaves-pinn-wave-') ? { waitForPour: true } : {}),
+        ...(bedCue && stage.kind === 'finish' ? { liftCue: GLITCH_BED_CUE } : {}),
+        ...(bedCue && stage.id === 'third' ? { liftAfterPourSeconds: GLITCH_WAVE_LIFT.afterPour[0] } : {}),
       }, previousWater),
     });
     if (water) previousWater = water.value;

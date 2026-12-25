@@ -1,12 +1,12 @@
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
 import { brewRoastBand } from './recipeEvidence.js';
-import { MAMEYA_TIP, YIELD_TIP } from './pourOverCoaching.js';
+import { GLITCH_BED_CUE, GLITCH_BED_CUE_MAX_DOSE, GLITCH_V60_LIFT, MAMEYA_TIP, YIELD_TIP } from './pourOverCoaching.js';
 import { buildTimerSteps, isInstantLift, validTimerEnd } from './brewTimerSteps.js';
 import { V60_DOSE_BOUNDS } from '../data/v60Configuration.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
 
 export const V60_ENGINE_VERSION = 'v60-hot-engine-v3';
-export const V60_RULES_VERSION = 'v60-hot-rules-v15-light-roast';
+export const V60_RULES_VERSION = 'v60-hot-rules-v16-bed-cue';
 export const V60_CONFIGURATION_KEY = 'v60:02:standard-paper';
 export const V60_PHASE_CONTRACT_VERSION = 1;
 export const V60_ADAPTATION_RULE_ID = 'v60-adaptation-bounded-v1';
@@ -132,10 +132,12 @@ export function v60RecipeCarriesOver(recipe, evidence = null, bean = null) {
     && !recipe.reasonCodes?.includes('EXPLICIT_TECHNIQUE_SELECTION')
     && isLightRoast(bean?.roastLevel || bean?.beanResearch?.roastLevel)
     && !sourceRecipesFor(evidence).length && !roasterCardTechnique(evidence?.roaster)) return false;
+  // v16 changed only how a small Glitch V60 guide ends.
+  if (!selected && endsOnBed(recipe?.technique, recipe?.coffeeGrams)) return false;
   if (recipe?.engineVersion === V60_ENGINE_VERSION
-      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow', 'v60-hot-rules-v13-shop-dose', 'v60-hot-rules-v14-mameya'].includes(recipe.rulesVersion)
+      && ['v60-hot-rules-v11-lift-drain', 'v60-hot-rules-v12-leaves-flow', 'v60-hot-rules-v13-shop-dose', 'v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast'].includes(recipe.rulesVersion)
       && recipe.sourceRegistryVersion === V60_SOURCE_REGISTRY_VERSION) {
-    return recipe.rulesVersion === 'v60-hot-rules-v14-mameya'
+    return ['v60-hot-rules-v14-mameya', 'v60-hot-rules-v15-light-roast'].includes(recipe.rulesVersion)
       || (recipe.rulesVersion === 'v60-hot-rules-v13-shop-dose' && recipe.technique !== 'mameya-three-pour')
       || !isTunedV60Technique(recipe.technique)
       || selected;
@@ -249,6 +251,9 @@ function timedCardSchedule(source, dose, water) {
 function isTunedV60Technique(id) {
   return ['glitch-v60-guide', 'leaves-v60-card', 'mameya-three-pour'].includes(id);
 }
+
+// Glitch's V60 guide at 10-12g ends when the bed says so, not on the clock.
+const endsOnBed = (technique, dose) => technique === 'glitch-v60-guide' && dose <= GLITCH_BED_CUE_MAX_DOSE;
 
 // Interpolate between the roaster's reference dose and the 20g home brew.
 // Beyond 20g keep the calibrated flow and let the pour durations grow.
@@ -410,12 +415,18 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     const lastEnd = lastStart + lastSeconds;
     // At 20g the tested lift is 20 seconds after the last pour. Below the
     // guide's dose keep its 15 seconds, so no lift cue crowds the last pour.
+    const onBed = endsOnBed(technique.id, dose);
     const lift = dose < source.doseGrams ? ceilToFive(lastEnd + 15) : roundToFive(lastEnd + dose);
     return [
       [0, bloom, `Pour ${bloom}g by ${timeLabel(firstSeconds)} in small circles from the center to wet the whole bed. Then stir 5 times with a spoon.`, 'First pour & stir', { pourSeconds: firstSeconds }],
       [secondStart, second, `Pour ${second - bloom}g, to ${second}g total, by ${timeLabel(secondStart + secondSeconds)} in stronger, steady circles around the center. No more stirring.`, 'Second pour', { pourSeconds: secondSeconds }],
-      [lastStart, water, `Pour the last ${water - second}g, to ${water}g total, by ${timeLabel(lastEnd)}. Lower the spout and use slower, smaller circles around the center. Do not swirl.`, 'Third pour', { pourSeconds: lastSeconds, drawdownAction: 'Lift while a shallow pool still covers the grounds. Lift sooner if the bed is about to drain.' }],
-      homeLift(water, lift, 'while a shallow pool still covers the grounds.'),
+      [lastStart, water, `Pour the last ${water - second}g, to ${water}g total, by ${timeLabel(lastEnd)}. Lower the spout and use slower, smaller circles around the center. Do not swirl.`, 'Third pour', { pourSeconds: lastSeconds,
+        ...(onBed ? { liftAfterPourSeconds: GLITCH_V60_LIFT.afterPour[0], drawdownAction: GLITCH_V60_LIFT.cue }
+          : { drawdownAction: 'Lift while a shallow pool still covers the grounds. Lift sooner if the bed is about to drain.' }) }],
+      onBed
+        ? [lastEnd + GLITCH_V60_LIFT.afterPour[0], water, GLITCH_V60_LIFT.cue, 'Lift the dripper', {
+          pullWindowSeconds: GLITCH_V60_LIFT.afterPour[1] - GLITCH_V60_LIFT.afterPour[0], liftCue: GLITCH_BED_CUE }]
+        : homeLift(water, lift, 'while a shallow pool still covers the grounds.'),
     ];
   }
   if (technique.id === 'glitch-card') {
@@ -573,7 +584,8 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     { action: `Add ${config.dose}g coffee, settle, and level the bed.`, phase: 'prep' },
   ];
   const steps = shape.map(brewStep);
-  const tunedLift = isTunedV60Technique(technique.id) && isInstantLift(steps.at(-1));
+  const onBed = endsOnBed(technique.id, config.dose);
+  const tunedLift = isTunedV60Technique(technique.id) && (onBed || isInstantLift(steps.at(-1)));
   const glitchGuide = technique.id === 'glitch-v60-guide';
   const sourceIds = technique.sourceRecipe ? [technique.sourceRecipe.id] : technique.structuredSource ? [technique.structuredSource.id, ...technique.sourceIds] : technique.sourceIds;
   const sourceSupportsV60 = source.supportedV60_02 !== false && !technique.structuredSource;
@@ -653,7 +665,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
       : grindFor(config.grinder, technique, intent, grindOverride),
     technique: technique.id, techniqueLabel: mameya ? 'Koffee Mameya Three-Pour' : technique.label, techniqueInstruction: technique.id === 'direct-roaster-v60' ? `${source.geometry || 'Source cadence'}; ${source.agitation || 'source agitation'}.` : `${technique.label}: center start, low stream, keep water off the paper walls.`,
     prepSteps, steps, postBrewSteps: [], totalBrewTimeSeconds: guide, totalBrewTime: timeLabel(guide), guideTargetSeconds: guide,
-    guideRangeSeconds: tunedLift ? [guide - 5, guide + 5] : guideRange, timerReady: true, phaseContractVersion: V60_PHASE_CONTRACT_VERSION,
+    guideRangeSeconds: onBed ? [finalAt, guide] : tunedLift ? [guide - 5, guide + 5] : guideRange, timerReady: true, phaseContractVersion: V60_PHASE_CONTRACT_VERSION,
     candidate: true, doseTimingPolicy: 'generated-dose-v60-v3', engineVersion: V60_ENGINE_VERSION, rulesVersion: V60_RULES_VERSION,
     sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, sourceLineage: lineage, timingProfile: `v60:hot:${technique.id}`,
     reasonCodes: [...(intent.reasonCodes || []), technique.reasonCode, technique.explicitSelection && 'EXPLICIT_TECHNIQUE_SELECTION', fallback && 'V60_CONSERVATIVE_BASELINE'].filter(Boolean),
@@ -661,12 +673,14 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     reasoning: mameya && tunedLift
       ? `Start the three equal pours 35 seconds apart. Take about ${steps[0].pourSeconds} seconds per pour. Finish in the center and lift around ${timeLabel(guide)}.`
       : glitchGuide
-      ? `Glitch’s V60 guide calls for five spoon strokes after the first pour. Start the last pour at ${steps[2].time} and aim to lift at ${timeLabel(guide)}.`
+      ? `Glitch’s V60 guide calls for five spoon strokes after the first pour. Start the last pour at ${steps[2].time}${onBed ? '. A small bed drains at its own speed, so let the water level decide when to lift' : ` and aim to lift at ${timeLabel(guide)}`}.`
       : tunedLift && technique.id === 'leaves-v60-card'
         ? `This ${config.dose} g adaptation of Leaves’ V60 card gives the bed ${steps[2].timeSeconds - steps[1].timeSeconds - steps[1].pourSeconds} seconds to settle after the second spiral. Start the center pour at ${steps[2].time}. Aim to lift at ${timeLabel(guide)}.`
         : reasonForTechnique(technique, config, guide),
     tips: mameya && tunedLift
       ? MAMEYA_TIP
+      : onBed
+      ? 'If you like the cup, keep the recipe even if your time differs. Swirl the server gently before serving.'
       : tunedLift
       ? `${steps[2].drawdownAction} Swirl the server gently before serving.`
       : cadenceGuide

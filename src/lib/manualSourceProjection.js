@@ -14,6 +14,7 @@ import {
 import { manualGuidanceReadiness } from './manualGuidance.js';
 import { SD1_CONFIGURATION } from '../data/sd1Configuration.js';
 import { SWITCH_MAX_HYBRID_WATER } from '../data/v60SwitchConfiguration.js';
+import { GLITCH_BED_CUE_MAX_DOSE, GLITCH_WAVE_LIFT } from './pourOverCoaching.js';
 import {
   GRINDER_LABELS,
   GRINDER_MICRON_SCALES,
@@ -416,16 +417,19 @@ const GLITCH_WAVE_PATH = {
 
 const GLITCH_WAVE_IDS = ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide'];
 
-// Blend the 12g home lift after a 1:35 final pour into the 15g printed
-// window, on either Wave at the card's 1:16 ratio. Glitch cuts by yield, well
-// after the last pour, so leave 10 s before the lift. Tal's 12g bed ran dry by
-// 1:50, so end there. Below 12g the pour times are the same: keep the 12g lift.
+// The Glitch lift below the card's 15g, on either Wave at its 1:16 ratio. Up
+// to 12g the bed decides (glitchBedCue) and these times are the usual 15-20 s
+// after the 1:35 final pour. From there blend into the 15g printed window.
 export function glitchLiftWindow(projection) {
   const dose = projection?.coffeeGrams;
   if (!GLITCH_WAVE_IDS.includes(projection?.sourceId) || !Number.isFinite(dose)
     || dose >= 15 || projection.water?.value !== dose * 16) return null;
   const fraction = Math.max(0, dose - 12) / 3;
-  return { minSeconds: Math.round(105 + 35 * fraction), maxSeconds: Math.round(110 + 40 * fraction) };
+  return { minSeconds: Math.round(110 + 30 * fraction), maxSeconds: Math.round(115 + 35 * fraction) };
+}
+
+export function glitchBedCue(projection) {
+  return Boolean(glitchLiftWindow(projection)) && projection.coffeeGrams <= GLITCH_BED_CUE_MAX_DOSE;
 }
 
 function recordWater(record) {
@@ -456,7 +460,7 @@ export function manualSourceDisplay(projection) {
         return {
           ...stage,
           trigger: { ...stage.trigger, seconds: lift.minSeconds },
-          label: 'Lift the dripper while a shallow pool still covers the grounds.',
+          label: glitchBedCue(projection) ? GLITCH_WAVE_LIFT.cue : 'Lift the dripper while a shallow pool still covers the grounds.',
         };
       }
       if (projection?.sourceId?.startsWith('glitch-origami-wave-') && stage.kind === 'pour') {

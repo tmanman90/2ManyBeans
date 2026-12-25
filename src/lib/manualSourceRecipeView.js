@@ -4,7 +4,8 @@
 // recipe renderer already understands.
 
 import { adaptedDoseBounds } from './ruphus/techniqueOptions.js';
-import { glitchLiftWindow, manualSourceDisplay } from './manualSourceProjection.js';
+import { glitchBedCue, glitchLiftWindow, manualSourceDisplay } from './manualSourceProjection.js';
+import { GLITCH_BED_CUE } from './pourOverCoaching.js';
 import { brewRoastBand } from './recipeEvidence.js';
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -93,6 +94,7 @@ function finishLabel(projection, range) {
   const [min, max] = range;
   const clockOrigin = projection?.clock?.origin;
   const format = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  if (glitchBedCue(projection)) return `${GLITCH_BED_CUE} Usually around ${format(min)}–${format(max)}.`;
   if (glitchLiftWindow(projection)) return `Lift at ${format(min)}–${format(max)} while a shallow pool still covers the grounds.`;
   const target = min === max ? format(min) : `${format(min)}–${format(max)}`;
   const origin = clockOrigin === 'first-water' ? 'from first water' : clockOrigin ? `from ${String(clockOrigin).replaceAll('-', ' ')}` : 'on the source clock';
@@ -109,6 +111,7 @@ function finishLabel(projection, range) {
 
 function scaledReasoning(projection) {
   const longerPours = (projection.adaptation?.changes || []).some((change) => /\.durationSeconds$/.test(change?.path || '') && change.value > change.original);
+  if (glitchBedCue(projection)) return `This ${projection.coffeeGrams}g adaptation can drain quickly. Let the water level decide when to lift. The time is a guide.`;
   if (glitchLiftWindow(projection)) return `This ${projection.coffeeGrams}g adaptation can drain quickly. Lift while a shallow pool still covers the grounds.`;
   if (projection.sourceId?.startsWith('leaves-pinn-wave-')) return 'Keep the middle pour quick and finish in the center. Lift at the time shown, even if water remains.';
   if (projection.sourceId === 'japan-switch-03-hybrid') return 'Let the water fall to the grounds before closing. If the bed is still flooded, wait and shift the release by the same delay.';
