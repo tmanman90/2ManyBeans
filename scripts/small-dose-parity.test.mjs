@@ -116,4 +116,13 @@ for (const technique of ['glitch-v60-guide', 'glitch-card']) {
     previous = recipe.steps.at(-1).timeSeconds;
   }
 }
+// Mameya's three pours: one lift cue, at least 10 s after the last pour. 12g
+// used to open its cue at 1:25, five seconds early and before 11g.
+for (let dose = 10, previous = 0; dose <= 30; dose += 0.5) {
+  const { steps } = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose });
+  const [last, lift] = steps.slice(-2);
+  assert.ok(lift.timeSeconds - last.timeSeconds - last.pourSeconds >= 10, `Mameya ${dose}g lifts too soon after the last pour`);
+  assert.ok(lift.timeSeconds >= previous, `Mameya ${dose}g lift falls with the dose`);
+  previous = lift.timeSeconds;
+}
 console.log('small dose parity passed');

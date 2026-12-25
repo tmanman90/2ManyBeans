@@ -281,9 +281,7 @@ function mameyaShape(source, dose, water, home = false) {
     [0, first, `Pour ${first}g over about ${pourSeconds} seconds (about ${rate}g per second). Keep the spout low. Hold the stream in the center for the first 2 to 3 seconds, then pour small circles, about one per second and about 3 cm across. Stay off the paper. Do not stir or swirl.`, 'First pour', { pourSeconds }],
     [interval, second, `Pour to ${second}g total over about ${pourSeconds} seconds. Keep the spout low and pour small circles the whole way, about one per second.`, 'Second pour', { pourSeconds }],
     [interval * 2, water, `Pour to ${water}g total over about ${pourSeconds} seconds. Use small circles for the first half (one spiral out and back), then hold the spout still in the center.`, 'Third pour', { pourSeconds, drawdownAction }],
-    dose === card.doseGrams
-      ? [lift - 5, water, `Finish on time. Lift the dripper off the server by ${timeLabel(lift)}, even if water remains above the grounds.`, 'Lift the dripper']
-      : [lift, water, `Finish around ${timeLabel(lift)}. Lift the dripper even if water remains above the grounds.`, 'Lift the dripper', { pullWindowSeconds: 0 }],
+    [lift, water, `Finish around ${timeLabel(lift)}. Lift the dripper even if water remains above the grounds.`, 'Lift the dripper', { pullWindowSeconds: 0 }],
   ];
 }
 
@@ -640,7 +638,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     adaptation: glitchGuide
       ? 'Adapted from Glitch’s 15.5 g V60 01 guide, including five stirs. The pour paths and timed lift are home adjustments for the V60 02.'
       : mameya && tunedLift
-        ? reference
+        ? config.dose === source.doseGrams && reference ? adaptation : reference
           ? 'Koffee Mameya confirmed the 20 g V60 02 timing. The temperature and pour path come from the cards and counter videos.'
           : 'The app adapts Mameya’s 12 g and 20 g V60 02 recipes to this brew.'
       : tunedLift ? `Adapted from Leaves’ V60 01 card at ${source.doseGrams} g. The ${config.dose} g V60 02 pour timing and lift window are home adjustments.` : adaptation,
