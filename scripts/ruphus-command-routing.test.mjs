@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { commandForBeanUpdate, createSaveIds, PROTECTED_KEYS, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../src/lib/recipeCommands.js';
+import { commandForBeanUpdate, createSaveIds, PROTECTED_KEYS, recipelessGrindUpdate, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../src/lib/recipeCommands.js';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 import { generateV60IcedRecipe } from '../src/lib/v60IcedAdapter.js';
 
@@ -22,7 +22,7 @@ test('every protected writer shape resolves to a canonical command mode', () => 
 
 test('the app update seam intercepts protected fields before direct Firestore update', async () => {
   const source = await readFile(new URL('../src/hooks/useAppData.js', import.meta.url), 'utf8');
-  assert.match(source, /if \(!slotlessUpdate && isProtectedRecipeUpdate\(updates\)\)/);
+  assert.match(source, /if \(!directUpdate && isProtectedRecipeUpdate\(updates\)\)/);
   assert.match(source, /executeRecipeCommand\(/);
   assert.match(source, /await updateDoc\(beanRef/);
   assert.ok(source.indexOf('isProtectedRecipeUpdate(updates)') < source.indexOf('await updateDoc(beanRef'));
@@ -97,4 +97,18 @@ test('only an unanswered save sent again keeps its id', () => {
   assert.notEqual(again, first, 'answered: the same dose later is a new save');
   ids.idFor('bean-1:sd1_hot', { dose: 15 });
   assert.notEqual(ids.idFor('bean-1:sd1_hot', { dose: 16 }), again, 'another dose came in between');
+});
+
+test('only a grind for a bean without an Aiden recipe skips the command', () => {
+  const grind = { aidenGrind: { singleServe: 5, batch: null }, name: 'Placeholder' };
+  const plain = { id: 'bean-1' };
+  assert.equal(recipelessGrindUpdate(plain, grind), grind);
+  assert.deepEqual(recipelessGrindUpdate(plain, { aidenGrind: null }), { aidenGrind: null });
+  for (const [saved, update] of [
+    [bean, grind],
+    [undefined, grind],
+    [plain, { name: 'Placeholder' }],
+    [plain, { ...grind, aidenLink: 'https://example.com' }],
+    [plain, { ...grind, aidenRecipe: bean.aidenRecipe }],
+  ]) assert.equal(recipelessGrindUpdate(saved, update), null);
 });
