@@ -294,7 +294,12 @@ test('Kasuya dose changes preserve active cooling and the full post-pour steep',
     assert.deepEqual(timer.map(t => t.step.phase), ['immersion', 'percolation', 'percolation', 'percolation', 'immersion', 'immersion', 'drawdown']);
     assert.equal(pourTargets(timer).length, 4);
     assert.deepEqual(pourTargets(timer).map(t => t.targetG), [Math.round(dose*2), Math.round(recipe.waterGrams*.4), Math.round(recipe.waterGrams*2/3), recipe.waterGrams]);
-    assert.ok(timer.slice(0,2).every(t => t.step.gramsPerSecond <= 5 && t.step.gramsPerSecond >= 4));
+    // Kasuya's 20g video: about 5.5 g/s, then 9 g/s. The faster second pour
+    // leaves the start of the third where it was.
+    assert.ok(timer[0].step.gramsPerSecond <= 5 && timer[0].step.gramsPerSecond >= 4);
+    assert.equal(timer[1].step.gramsPerSecond, 9);
+    assert.ok(Math.abs(timer[1].step.pourSeconds - (timer[1].step.waterTotal - timer[0].step.waterTotal) / 9) <= 0.5);
+    assert.equal(timer[2].startSeconds, 74 + Math.ceil((timer[1].step.waterTotal - timer[0].step.waterTotal) / 5));
     assert.ok(Math.abs(timer[2].step.gramsPerSecond - 10) < 1);
     assert.ok(timer[4].step.gramsPerSecond >= 10 && timer[4].step.gramsPerSecond <= 12);
     assert.equal(timer[3].durationSeconds, 37);

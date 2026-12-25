@@ -7,14 +7,10 @@ const oldYield = '; well under means grind a little coarser next time, more mean
 export const YIELD_TIP = 'If you like the cup, keep the recipe even outside that range.';
 
 // The app keeps the same grind setting at every dose. Under 12g the thin
-// coffee bed can drain fast, so say how to correct it. The Switch's valve
-// sets its contact time, so its lever is the steep, as in its recipe tips.
+// coffee bed can drain fast, so say how to correct it. No source gives such
+// advice for the Switch, so it gets none.
 export function smallDoseTip(recipe) {
-  if (!['v60', 'kalita'].includes(recipe.device) || !(recipe.coffeeGrams < 12)) return null;
-  if (recipe.sourceProjection?.sourceSnapshot?.timedAtSourceDoseOnly) return null; // it only repeats its author
-  if (recipe.variant === 'switch') {
-    return `With only ${recipe.coffeeGrams}g of coffee, the open pours can drain fast and the cup can taste thin. If it does, keep this grind and leave the valve closed about 10 seconds longer.`;
-  }
+  if (!['v60', 'kalita'].includes(recipe.device) || recipe.variant === 'switch' || !(recipe.coffeeGrams < 12)) return null;
   return `With only ${recipe.coffeeGrams}g of coffee, water can drain fast and the cup can taste thin. Try grinding slightly finer than shown.`;
 }
 
