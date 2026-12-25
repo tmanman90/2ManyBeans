@@ -186,6 +186,12 @@ test('slotless recipes survive a relaunch with their dose', async (t) => {
       await less.click();
       await until(() => saved().userCoffeeGrams === 27, 'dose saved with the sheet open');
       await first.getByRole('alert').waitFor({ state: 'detached' });
+      // Going back to an earlier dose is saved too.
+      const more = first.getByRole('button', { name: 'Increase coffee dose' });
+      for (const [tap, dose] of [[more, 28], [less, 27], [more, 28], [less, 27]]) {
+        await tap.click();
+        await until(() => saved().userCoffeeGrams === dose, `${dose}g saved`);
+      }
       // Closing right after a tap still saves the last dose.
       for (let dose = 26; dose >= 10; dose -= 1) await less.click();
       await first.getByRole('button', { name: 'Close' }).click();
