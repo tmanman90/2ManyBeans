@@ -565,7 +565,7 @@ try {
   await plain.getByText(/Lift when the flow slows to drips/).waitFor();
   // Pause stays whole on an iPhone SE for every step of every kind of recipe.
   const cramped = [];
-  const recipes = ['', 'glitch12', 'glitchV60=12', 'glitchV60=20', 'mameyaV60', 'leaves20', 'leavesWave', 'kasuya', 'openBloom=15', 'openBloom=20'];
+  const recipes = ['', 'glitch12', 'glitchV60=12', 'glitchV60=20', 'mameyaV60', 'leaves20', 'leavesWave', 'kasuya', 'openBloom=15', 'openBloom=20', 'glitchCard=12', 'sd1'];
   for (const withScale of [true, false]) {
     const walks = await Promise.all(recipes.map((query) => walkBrew(query, withScale)));
     for (const [index, worst] of walks.entries()) {
