@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
-import { generateV60SwitchRecipe } from '../src/lib/v60SwitchAdapter.js';
+import { generateKasuyaSwitch, generateV60SwitchRecipe, resizeSwitchHybrid, V60_SWITCH_RULES_VERSION } from '../src/lib/v60SwitchAdapter.js';
 import { generateV60HotWithFallback } from '../src/lib/v60Generation.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
@@ -81,5 +81,27 @@ assert.equal(selectTimingMemory([switchEvent], classicContext), null, 'a switch 
 
 const historyWithBadVariant = normalizeTimingHistory([{ ...switchContext, sessionId: 'bad-1', actualElapsedMs: 1000, completionKind: 'userFinished', v60Variant: 'espresso' }]);
 assert.equal(historyWithBadVariant.length, 0, 'an out-of-allowlist v60Variant must be rejected, mirroring kalitaSize allowlist handling');
+
+// --- A saved Kasuya recipe from older rules (45 s drain at 15 g) takes the
+// published drain and keeps the grind and ratio it was tuned to.
+assert.match(hook, /recipeMatchesSource\(bean, cachedCandidate\) \? cachedCandidate : null/);
+const saved = { ...generateKasuyaSwitch({}, { dose: 15, grinder: 'fellow-ode-gen2' }),
+  rulesVersion: 'v60-switch-rules-v7-kasuya-flow', totalBrewTime: '3:25', totalBrewTimeSeconds: 205, guideTargetSeconds: 205 };
+saved.grindSize = { ...saved.grindSize, setting: '5.1' };
+const refreshed = resizeSwitchHybrid(saved, 15, 15);
+assert.equal(refreshed.rulesVersion, V60_SWITCH_RULES_VERSION);
+assert.equal(refreshed.grindSize.setting, '5.1');
+assert.equal(refreshed.totalBrewTime, '3:10');
+
+// --- A brew with no published drain still logs its real time, and the next
+// brew at that dose sees it.
+const openEnded = generateKasuyaSwitch({}, { dose: 12 });
+const openContext = timingContextFromRecipe({ beanId: 'bean-1', recipe: openEnded });
+assert.equal(openContext.targetMs, null);
+const openEvent = { ...openContext, sessionId: 'drain-1', actualElapsedMs: 178000, completionKind: 'userFinished' };
+const [openLogged] = normalizeTimingHistory(normalizeTimingHistory([openEvent]));
+assert.equal(openLogged.targetMs, null);
+assert.equal(selectTimingMemory([openLogged], openContext).event.actualElapsedMs, 178000);
+assert.equal(normalizeTimingHistory([{ ...openEvent, untilDrained: undefined }]).length, 0, 'other recipes still need a target');
 
 console.log('handbrew V60 Switch integration passed (variant routing, cache identity, legacy compatibility, timing memory)');

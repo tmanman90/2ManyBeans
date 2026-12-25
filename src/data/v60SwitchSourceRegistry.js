@@ -7,12 +7,20 @@
 
 export const V60_SWITCH_SOURCE_REGISTRY_VERSION = 'v60-switch-hot-sources-v1';
 
+export const KASUYA_HYBRID = 'kasuya-new-hybrid-2025';
+// His older 15g recipe, a source record in manualSources/switch.js.
+export const KASUYA_OPEN_BLOOM = 'kasuya-switch-open-bloom-15';
+
 export const V60_SWITCH_SOURCES = Object.freeze([
   {
-    id: 'kasuya-new-hybrid-2025', author: 'Tetsu Kasuya',
+    id: KASUYA_HYBRID, author: 'Tetsu Kasuya',
     canonicalUrl: 'https://www.youtube.com/watch?v=4FeUp_zNiiY&t=317s', publication: 'New Hybrid Method (2025)',
     evidenceType: 'adapted-secondary', evidenceTier: 'adapted-secondary-corroborated', status: 'adapted', brewer: 'Switch',
     doseGrams: 20, ratio: 15, temperaturePhase1C: 90, temperaturePhase2C: 80,
+    // Valve open to finish, not to a dry bed. 20g: this recipe. 15g: borrowed
+    // from his older open-bloom 15g video (youtube.com/watch?v=t5QNy3biFvY).
+    // Notes and links: docs/data/kasuya-switch-timing-2026-12-25.md
+    drainSecondsByDose: Object.freeze({ 15: 30, 20: 45 }),
     notes: 'Video brew clock at 20g: third pour about 1:31–1:38, water added to kettle around 1:58, final pour 2:15–2:23, release around 2:47. App targets 80°C, rounds pour durations and preserves 24s after pouring. Other doses are adaptations.',
   },
   {
