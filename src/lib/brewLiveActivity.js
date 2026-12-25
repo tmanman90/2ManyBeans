@@ -25,7 +25,11 @@ const clip = (text) => {
   return value.length > MAX_DETAIL_CHARS ? `${value.slice(0, MAX_DETAIL_CHARS - 1).trimEnd()}…` : value;
 };
 
-const formatClock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+// Nearest second, like the lift time in the app and in the step's own text.
+const formatClock = (value) => {
+  const seconds = Math.round(value);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+};
 
 // Timer steps -> the compact labels the widget shows. Water targets are
 // cumulative scale weight, so a step that adds water is a pour.

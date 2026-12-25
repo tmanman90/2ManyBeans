@@ -519,6 +519,22 @@ try {
       assert.equal(await plain.getByText(/past expected|over$|drawdown \d/).count(), 0);
     }
   }
+  // Skipping ahead and then going back: the steps left run in full from now, so
+  // the brew ends sooner than planned and the finish time says when.
+  await plain.goto(url + '?kasuya=15');
+  await plain.getByText('BREWING', { exact: true }).waitFor();
+  await run(5);
+  await plain.getByRole('button', { name: 'Next step' }).click();
+  await plain.getByRole('button', { name: 'Next step' }).click();
+  await plain.getByRole('button', { name: 'Previous step' }).click();
+  // Back on the second step at 0:05, planned for 0:40.
+  await plain.getByText('expected drawdown 2:35', { exact: true }).waitFor();
+  for (const seconds of [46, 6, 37, 7, 24]) await run(seconds);
+  await plain.getByText('Open the valve and let the coffee drain for about 30s, then finish.').waitFor();
+  assert.equal(clockOf(await plain.locator('[data-brew-ring-text]').innerText()), 125);
+  assert.equal(await plain.getByText(/past expected window/).count(), 0);
+  await run(32);
+  await plain.getByText(/past expected window/).waitFor();
   // Kasuya's open bloom: his clock at 15g, confirmed steps at any other dose.
   await plain.goto(url + '?openBloom=15');
   await plain.getByText('BREWING', { exact: true }).waitFor();
