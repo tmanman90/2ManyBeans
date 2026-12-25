@@ -1,6 +1,8 @@
+import { V60_DOSE_BOUNDS } from './v60Configuration.js';
+
 export const V60_ICED_SOURCE_REGISTRY_VERSION = 'v60-iced-sources-v1';
 export const V60_ICED_RULES = Object.freeze({
-  'v60-iced-dose-scaling-v1': { allowedFields: ['dose', 'hotWater', 'brewIce', 'cadence', 'guide'], bounds: { dose: [12, 30] }, sourceIds: ['hoffmann-flash-6040-v1', 'partners-flash-6733-v1', 'kurasu-iced-staged-v1', 'counterculture-flash-v1'] },
+  'v60-iced-dose-scaling-v1': { allowedFields: ['dose', 'hotWater', 'brewIce', 'cadence', 'guide'], bounds: { dose: [V60_DOSE_BOUNDS.minDose, V60_DOSE_BOUNDS.maxDose] }, sourceIds: ['hoffmann-flash-6040-v1', 'partners-flash-6733-v1', 'kurasu-iced-staged-v1', 'counterculture-flash-v1'] },
   'v60-iced-adaptation-bounded-v1': { allowedFields: ['configuration', 'agitation', 'guide'], sourceIds: ['kurasu-iced-staged-v1', 'counterculture-flash-v1'] },
   'v60-iced-grind-baseline-v1': { allowedFields: ['grind'], bounds: { microns: [655, 725] }, sourceIds: ['hoffmann-flash-6040-v1', 'partners-flash-6733-v1', 'kurasu-iced-staged-v1', 'counterculture-flash-v1'] },
   'v60-iced-temperature-bounds-v1': { allowedFields: ['temperature'], bounds: { temperatureC: [91, 100] }, sourceIds: ['hoffmann-flash-6040-v1', 'partners-flash-6733-v1', 'kurasu-iced-staged-v1', 'counterculture-flash-v1'] },

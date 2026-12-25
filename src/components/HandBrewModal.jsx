@@ -17,6 +17,7 @@ import { mameyaHomeVariation, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { isDeterministicKalitaHot } from '../lib/kalitaIcedAdapter';
 import { kalitaDoseBounds } from '../data/kalitaConfiguration';
 import { KASUYA_HYBRID } from '../lib/v60SwitchAdapter';
+import { V60_DOSE_BOUNDS } from '../data/v60Configuration';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration';
 import { formatTimingMs, selectTimingMemory, timingContextFromRecipe } from '../lib/brewTimingMemory';
 import { buildTimerSteps, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
@@ -25,7 +26,7 @@ import { buildRecipeLaunchContext, handBrewQuestion, handBrewRevisionReady } fro
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
 import { manualSourceDisplay, manualSourceGrindGuidance } from '../lib/manualSourceProjection.js';
 import { manualSourceRecipeView, sourceBrewerLabel } from '../lib/manualSourceRecipeView.js';
-import { currentPourOverTips } from '../lib/pourOverCoaching.js';
+import { currentPourOverTips, smallDoseGrindTip } from '../lib/pourOverCoaching.js';
 import { slotForRecipe } from '../lib/brewSlots.js';
 
 const ICE_RULE       = C.frostBorder;
@@ -51,6 +52,11 @@ const sourcePrimaryButtonStyle = {
 const SectionLabel = ({ children, style }) => (
   <div style={{ ...type.label, color: C.textMuted, ...style }}>{children}</div>
 );
+
+const SmallDoseGrindTip = ({ recipe }) => {
+  const tip = smallDoseGrindTip(recipe);
+  return tip && <div role="note" style={{ ...type.body, color: C.text, marginTop: 8, lineHeight: 1.45 }}>{tip}</div>;
+};
 
 const TimingMemoryHint = ({ memory, context }) => {
   if (!memory?.event) return null;
@@ -736,8 +742,9 @@ export const HandBrewModal = ({
     // Iced dose previews preserve the source cadence and lineage while their
     // quantities are scaled. Keep the recipe immutable, but do not leave the
     // source's single-cup profile label attached to a displayed larger dose.
-    if (displayRecipe.coffeeGrams > 20 && /single cup\s+12\s+20 dose/i.test(reasoning)) {
-      return reasoning.replace(/single cup\s+12\s+20 dose/i, 'larger dose (21–30g)');
+    // Recipes saved before the 10g minimum say 12.
+    if (displayRecipe.coffeeGrams > 20) {
+      return reasoning.replace(/single cup\s+1[02]\s+20 dose/i, 'larger dose (21–30g)');
     }
     return reasoning;
   }, [directIcedRecipe, displayRecipe, recipe?.device]);
@@ -1019,7 +1026,7 @@ export const HandBrewModal = ({
             {attemptId || (sourceProjection && !previewMode && !onSourceCoffeeGramsChange) ? <ParamCard label="Coffee" value={`${displayRecipe.coffeeGrams}g`} icon={Coffee} iconColor={C.accent} /> : <DoseStepperCard
               dose={displayRecipe.coffeeGrams}
               onChange={previewPending ? () => {} : handleDisplayDoseChange}
-              {...(sourceProjection && sourceDoseBounds ? { min: sourceDoseBounds[0], max: sourceDoseBounds[1] } : device === 'v60' ? { min: 12, max: 30 } : device === 'kalita' ? {
+              {...(sourceProjection && sourceDoseBounds ? { min: sourceDoseBounds[0], max: sourceDoseBounds[1] } : device === 'v60' ? { min: V60_DOSE_BOUNDS.minDose, max: V60_DOSE_BOUNDS.maxDose } : device === 'kalita' ? {
                 min: kalitaDoseBounds(displayRecipe.kalitaSize).minDose,
                 max: kalitaDoseBounds(displayRecipe.kalitaSize).maxDose,
               } : {})}
@@ -1106,6 +1113,7 @@ export const HandBrewModal = ({
                   The old setting {recipe.recipePreview.grindNormalization.from} falls between clicks. This preview uses the nearest Ode Gen 2 click, {recipe.recipePreview.grindNormalization.to}.
                 </div>
               )}
+              <SmallDoseGrindTip recipe={displayRecipe} />
             </div>
           )}
 
@@ -1407,8 +1415,8 @@ export const HandBrewModal = ({
             <DoseStepperCard
               dose={icedRecipe.coffeeGrams}
               onChange={onCoffeeGramsChange}
-              min={icedRecipe.device === 'kalita' ? kalitaDoseBounds(icedRecipe.kalitaSize).minDose : 12}
-              max={icedRecipe.device === 'kalita' ? kalitaDoseBounds(icedRecipe.kalitaSize).maxDose : 30}
+              min={icedRecipe.device === 'kalita' ? kalitaDoseBounds(icedRecipe.kalitaSize).minDose : V60_DOSE_BOUNDS.minDose}
+              max={icedRecipe.device === 'kalita' ? kalitaDoseBounds(icedRecipe.kalitaSize).maxDose : V60_DOSE_BOUNDS.maxDose}
             />
             <div style={{
               background: ICE_TILE_BG,
@@ -1456,6 +1464,7 @@ export const HandBrewModal = ({
             }}>
               <SectionLabel style={{ marginBottom: 8 }}>{icedRecipe.grindSize.grinderSpecific === false ? 'Grind' : `${grinderName} Grind`}</SectionLabel>
               <GrindDisplay grindSize={icedRecipe.grindSize} grinderName={grinderName} preferences={preferences} accentColor={C.frost} />
+              <SmallDoseGrindTip recipe={icedRecipe} />
             </div>
           )}
 

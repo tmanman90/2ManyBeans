@@ -55,6 +55,15 @@ try {
         for (let dose = 22; dose <= 25; dose += 1) await dialog.getByRole('button', { name: 'Increase coffee dose' }).click();
         await dialog.getByText('25g', { exact: true }).waitFor();
         assert.match((await dialog.getByRole('note').allInnerTexts()).join(' '), /larger dose \(21–30g\)/i);
+        const decrease = dialog.getByRole('button', { name: 'Decrease coffee dose' });
+        for (let dose = 24; dose >= 10; dose -= 1) await decrease.click();
+        await dialog.getByText('10g', { exact: true }).waitFor();
+        await dialog.getByText(/With only 10g of coffee.*slightly finer/).waitFor();
+        await page.screenshot({ path: join(screenshots, `v60-10g-${width}.png`), fullPage: true });
+        await decrease.click();
+        assert.equal(await dialog.getByText('9g', { exact: true }).count(), 0, '10g is the smallest V60 dose');
+        for (let dose = 11; dose <= 25; dose += 1) await dialog.getByRole('button', { name: 'Increase coffee dose' }).click();
+        await dialog.getByText('25g', { exact: true }).waitFor();
       }
       await page.screenshot({ path: join(screenshots, `${family}-${width}.png`) });
       await dialog.getByRole('button', { name: 'Save recipe', exact: true }).click();

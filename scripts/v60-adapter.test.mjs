@@ -18,7 +18,7 @@ for (const [intent, config, technique] of cases) {
   assert.equal(recipe.steps.at(-1).waterTotal, recipe.waterGrams);
   assert.equal(recipe.steps[0].timeSeconds, 0);
 }
-assert.throws(() => generateV60Recipe({}, { dose: 11 }));
+assert.throws(() => generateV60Recipe({}, { dose: 9 }));
 const fallback = generateV60Fallback({ dose: 15, grinder: 'other' }, 'malformed-evidence');
 assert.equal(fallback.fallback, true);
 assert.equal(fallback.grindSize.setting, null);

@@ -32,7 +32,7 @@ assert.deepEqual(all.map((option) => option.sourceId), [
 ]);
 assert.ok(all.every((option) => option.timerReady && option.executable));
 assert.ok(all.every((option) => option.sourceId && option.familyId && option.attribution?.canonicalUrl));
-assert.ok(all.every((option) => option.bounds.dose[0] === 12 && option.bounds.dose[1] === 30));
+assert.ok(all.every((option) => option.bounds.dose[0] === 10 && option.bounds.dose[1] === 30));
 assert.ok(all.every((option) => option.comparisonStatus === 'unknown-current-technique'));
 assert.ok(!all.some((option) => option.sourceId === 'rao-two-stage-v1' || option.sourceId === 'kurasu-controlled-pulses-v1'));
 
@@ -170,7 +170,7 @@ assert.doesNotThrow(() => firestoreSerializer.encodeFields(legacyProposalWrites[
 assert.throws(() => generateV60RecipeForTechnique('rao-two-stage-v1', {}, { dose: 20 }), /not an executable registry option/);
 assert.throws(() => generateV60TechniqueOption('kurasu-controlled-pulses-v1', {}, { dose: 14 }), /reference-only/);
 assert.throws(() => generateV60TechniqueOption('made-up-source-v1', {}, { dose: 20 }), /unknown or unsupported/i);
-assert.throws(() => generateV60TechniqueOption('kasuya-46-v1', {}, { dose: 31 }), /between 12g and 30g/);
+assert.throws(() => generateV60TechniqueOption('kasuya-46-v1', {}, { dose: 31 }), /between 10g and 30g/);
 assert.throws(() => generateV60TechniqueOption('kasuya-46-v1', {}, { brewer: 'Aiden', dose: 20 }), /hot V60 brewer/);
 assert.throws(() => generateV60RecipeForTechnique('kasuya-46-v1', { targetRatio: 19 }, { dose: 20 }), /reviewed ratio must be between 15 and 18.5/);
 assert.throws(() => generateV60RecipeForTechnique('kasuya-46-v1', { targetTemperatureC: 101 }, { dose: 20 }), /reviewed temperature must be between 90C and 100C/);

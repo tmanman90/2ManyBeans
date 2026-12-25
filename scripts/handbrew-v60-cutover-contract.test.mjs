@@ -20,7 +20,7 @@ const closeLifecycle = hook.slice(hook.indexOf('const closeHandBrewModal'), hook
 assert.match(closeLifecycle, /clearTimeout\(doseDebounceRef\.current\)/);
 assert.match(modal, /isDeterministicV60Hot/);
 assert.match(modal, /Retry iced recipe/);
-assert.match(modal, /device === 'v60' \? \{ min: 12, max: 30 \}/);
+assert.match(modal, /device === 'v60' \? \{ min: V60_DOSE_BOUNDS\.minDose, max: V60_DOSE_BOUNDS\.maxDose \}/);
 assert.match(modal, /normalizeRecipePhases\(scaledRecipe\)/);
 assert.match(modal, /Expected drawdown:/);
 assert.doesNotMatch(modal, /Target drawdown:/);

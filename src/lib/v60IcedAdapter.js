@@ -1,4 +1,5 @@
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
+import { V60_DOSE_BOUNDS } from '../data/v60Configuration.js';
 import { V60_ICED_SOURCE_REGISTRY_VERSION, V60_ICED_RULES, V60_ICED_SOURCES, V60_ICED_TECHNIQUES, icedSourceById, isKnownV60IcedParameterSource } from '../data/v60IcedSourceRegistry.js';
 
 export const V60_ICED_ENGINE_VERSION = 'v60-iced-engine-v2';
@@ -9,14 +10,15 @@ export const V60_ICED_SCALING_RULE_ID = 'v60-iced-dose-scaling-v1';
 export const V60_ICED_ADAPTATION_RULE_ID = 'v60-iced-adaptation-bounded-v1';
 export const V60_ICED_GRIND_RULE_ID = 'v60-iced-grind-baseline-v1';
 export const V60_ICED_TEMPERATURE_RULE_ID = 'v60-iced-temperature-bounds-v1';
+const { minDose: MIN_DOSE, maxDose: MAX_DOSE } = V60_DOSE_BOUNDS;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const round = (value) => Math.round(value);
 const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 export function normalizeV60IcedConfiguration(config = {}) {
   const dose = Number(config.dose);
-  if (!Number.isFinite(dose) || dose < 12 || dose > 30) throw new Error('Iced V60 02 dose must be between 12g and 30g');
-  return { dose, grinder: config.grinder || 'fellow-ode-gen2', configurationKey: V60_ICED_CONFIGURATION_KEY, doseProfile: dose <= 20 ? 'single-cup-12-20' : 'larger-dose-21-30' };
+  if (!Number.isFinite(dose) || dose < MIN_DOSE || dose > MAX_DOSE) throw new Error(`Iced V60 02 dose must be between ${MIN_DOSE}g and ${MAX_DOSE}g`);
+  return { dose, grinder: config.grinder || 'fellow-ode-gen2', configurationKey: V60_ICED_CONFIGURATION_KEY, doseProfile: dose <= 20 ? 'single-cup-10-20' : 'larger-dose-21-30' };
 }
 
 function executableIcedSource(recipe, dose) {
@@ -178,7 +180,7 @@ export function validateV60IcedCandidate(recipe) {
   const errors = [];
   if (!recipe || recipe.device !== 'v60' || recipe.mode !== 'iced' || !recipe.isIced) errors.push('wrong-mode-or-device');
   if (recipe?.configurationKey !== V60_ICED_CONFIGURATION_KEY || recipe?.v60Size !== '02') errors.push('invalid-configuration');
-  if (!Number.isFinite(recipe?.coffeeGrams) || recipe.coffeeGrams < 12 || recipe.coffeeGrams > 30) errors.push('invalid-dose');
+  if (!Number.isFinite(recipe?.coffeeGrams) || recipe.coffeeGrams < MIN_DOSE || recipe.coffeeGrams > MAX_DOSE) errors.push('invalid-dose');
   if (!Number.isFinite(recipe?.waterTemp?.celsius) || recipe.waterTemp.celsius < 91 || recipe.waterTemp.celsius > 100) errors.push('invalid-temperature');
   for (const key of ['hotWaterGrams', 'initialBrewIceGrams', 'finalBeverageWaterTargetGrams']) if (!Number.isFinite(recipe?.[key]) || recipe[key] <= 0) errors.push(`invalid-${key}`);
   if (recipe.hotWaterGrams + recipe.initialBrewIceGrams !== recipe.finalBeverageWaterTargetGrams) errors.push('beverage-math-mismatch');
