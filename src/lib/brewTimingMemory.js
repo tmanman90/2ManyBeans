@@ -5,6 +5,7 @@
 import { MANUAL_SOURCE_CLOCK_EVENTS, MANUAL_SOURCE_RECORD_VERSION } from './manualRecipeContract.js';
 import { MANUAL_SOURCE_PROJECTION_VERSION, glitchLiftWindow, manualSourceConfigurationKey } from './manualSourceProjection.js';
 import { normalizeScaleSummary } from './scale/scaleSession.js';
+import { drainsUntilDone } from './brewTimerSteps.js';
 import { HAND_BREW_SLOT_KEYS, slotDevice, slotForDevice } from './brewSlots.js';
 
 export const TIMING_MEMORY_LIMIT = 24;
@@ -250,6 +251,8 @@ export function buildTimingEvent(snapshot) {
   const attemptId = stringOrNull(snapshot?.attemptId);
   const revisionId = stringOrNull(snapshot?.revisionId);
   const isLegacySourceTiming = lineage?.phaseContractVersion === 2;
+  // A recipe that ends "when it drains" has no target to compare against.
+  const untilDrained = snapshot?.untilDrained === true && targetMs === null;
   const isCurrentSourceTiming = snapshot?.timingRecordVersion === 2 && !isLegacySourceTiming;
   const sourceTiming = lineage && (isLegacySourceTiming
     ? normalizeLegacySourceTiming(snapshot, lineage)
@@ -262,7 +265,7 @@ export function buildTimingEvent(snapshot) {
 
   if (!sessionId || !beanId || !device || !mode || !COMPLETION_KINDS.has(completionKind)
     || !finitePositive(doseGrams) || !finiteNonNegative(actualElapsedMs)
-    || (isCurrentSourceTiming ? !sourceTiming : isLegacySourceTiming ? !sourceTiming : !finitePositive(targetMs)) || !lineage
+    || (isCurrentSourceTiming ? !sourceTiming : isLegacySourceTiming ? !sourceTiming : !untilDrained && !finitePositive(targetMs)) || !lineage
     || (configurationKey && configurationKey.length > 120)
     || (eventKalitaSize != null && !['155', '185'].includes(eventKalitaSize))
     || (eventV60Variant != null && !['classic', 'switch'].includes(eventV60Variant))) {
@@ -283,7 +286,8 @@ export function buildTimingEvent(snapshot) {
     configurationKey,
     doseGrams,
     actualElapsedMs: Math.round(actualElapsedMs),
-    targetMs: sourceTiming ? sourceTiming.targetMs : Math.round(targetMs),
+    targetMs: sourceTiming ? sourceTiming.targetMs : untilDrained ? null : Math.round(targetMs),
+    ...(!sourceTiming && untilDrained ? { untilDrained: true } : {}),
     completionKind,
     createdAt: Math.round(createdAt),
     lineage,
@@ -390,6 +394,7 @@ export function timingContextFromRecipe({ beanId, recipe, mode = 'hot' } = {}) {
     configurationKey: stringOrNull(recipe?.configurationKey || recipe?.sourceLineage?.configurationKey),
     doseGrams: finitePositive(doseGrams) ? doseGrams : null,
     targetMs: legacySourceContext ? null : finitePositive(targetMs) ? targetMs : null,
+    ...(drainsUntilDone(recipe?.steps?.at?.(-1)) ? { untilDrained: true } : {}),
     ...(legacySourceContext || {}),
     lineage: profile ? {
       profile,

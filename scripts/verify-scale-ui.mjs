@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
+import { generateKasuyaSwitch } from '../src/lib/v60SwitchAdapter.js';
 
 const port = 4177;
 const shots = process.env.SCALE_SHOTS || null;
@@ -167,7 +168,7 @@ try {
     await advanceKasuya(18);
     await kasuya.getByText(/until open/).waitFor();
     await advanceKasuya(6);
-    await kasuya.getByText(/Open the valve and let the coffee drain fully/).waitFor();
+    await kasuya.getByText(/Open the valve and let the coffee drain for about 45s/).waitFor();
     await kasuya.close();
   }
 
@@ -322,6 +323,45 @@ try {
       if (shots) await plain.screenshot({ path: `${shots}/${query}-plain-${seconds}.png`, animations: 'disabled' });
     }
   }
+  // Kasuya publishes a drain time at 15g. At 12g there is none, so the timer
+  // names no finish time and never counts past one.
+  for (const [dose, durations, finish] of [[15, [40, 46, 6, 37, 7, 24], 'expected drawdown 3:10'], [12, [40, 44, 5, 37, 5, 24], null]]) {
+    const { steps } = generateKasuyaSwitch({}, { dose });
+    assert.deepEqual(steps.slice(1).map((step, i) => step.timeSeconds - steps[i].timeSeconds), durations);
+    await plain.goto(url + '?kasuya=' + dose);
+    await plain.getByText('BREWING', { exact: true }).waitFor();
+    await plain.getByText(finish || 'finish when it has drained', { exact: true }).waitFor();
+    for (const seconds of durations) {
+      await plain.clock.fastForward(seconds * 1000);
+      await plain.clock.runFor(200);
+    }
+    await plain.getByText(finish ? 'Open the valve and let the coffee drain for about 30s, then finish.' : 'Open the valve and let the coffee drain fully.').waitFor();
+    await plain.clock.fastForward(40000);
+    await plain.clock.runFor(200);
+    await plain.getByRole('button', { name: 'Finish brew' }).waitFor();
+    if (shots) await plain.screenshot({ path: `${shots}/kasuya-drain-${dose}.png`, animations: 'disabled' });
+    if (finish) await plain.getByText(/past expected window/).waitFor();
+    else {
+      await plain.getByText('until it drains', { exact: true }).waitFor();
+      await plain.getByText('Finish When Drawdown Ends', { exact: true }).waitFor();
+      assert.equal(await plain.getByText(/past expected|over$|drawdown \d/).count(), 0);
+    }
+  }
+  // Kasuya's open bloom: his clock at 15g, confirmed steps at any other dose.
+  await plain.goto(url + '?openBloom=15');
+  await plain.getByText('BREWING', { exact: true }).waitFor();
+  await plain.getByText('Lift at 2:30', { exact: true }).waitFor();
+  await plain.getByText('40g total · pour at 5.7 g/s', { exact: true }).waitFor();
+  for (const [seconds, copy] of [[41, /Keep the valve open. Pour in circles to 120g/], [39, /Close the valve, then pour in circles to 220g/], [40, /Open the valve and let the coffee drain/], [30, /Stop the brew and take the dripper off/]]) {
+    await plain.clock.fastForward(seconds * 1000);
+    await plain.clock.runFor(200);
+    await plain.getByText(copy).waitFor();
+  }
+  if (shots) await plain.screenshot({ path: shots + '/open-bloom-15.png', animations: 'disabled' });
+  await plain.goto(url + '?openBloom=20');
+  await plain.getByText('BREWING', { exact: true }).waitFor();
+  await plain.getByText('finish when it has drained', { exact: true }).waitFor();
+  assert.equal(await plain.getByText(/@[1-9]:|@0:[1-9]|Lift at|expected/).count(), 0, 'no clock time at 20g');
   await plain.goto(url + '?leaves20');
   await plain.getByText('BREWING', { exact: true }).waitFor();
   await plain.getByText(/Pour 46g over about 9 seconds/).waitFor();

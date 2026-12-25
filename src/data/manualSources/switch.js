@@ -1,4 +1,6 @@
 // Ribbed V60 Switch originals; MUGEN and classic V60 are different configurations.
+import { KASUYA_OPEN_BLOOM } from '../v60SwitchSourceRegistry.js';
+
 export const SWITCH_SOURCES = [
   {
     id: 'kurasu-switch-immersion-10-2022', revision: 1, title: 'Kurasu Switch full immersion', author: 'Kurasu / Tsubasa',
@@ -212,6 +214,42 @@ export const SWITCH_SOURCES = [
     ],
     finish: { minSeconds: 180, maxSeconds: 180, guidance: 'If the cup is dull and the drain is slow, try one step coarser next time.' },
     unknowns: ['The filmed 8g hybrid has no verified water total or valve schedule. This is a separate recipe.'],
+    admission: { status: 'ready', blockers: [] },
+  },
+  {
+    // Readings and links: docs/data/kasuya-switch-timing-2026-12-25.md
+    showPourDuration: true, timedAtSourceDoseOnly: true,
+    id: KASUYA_OPEN_BLOOM, revision: 1, title: 'Kasuya Open Bloom', author: 'Tetsu Kasuya',
+    source: {
+      url: 'https://www.youtube.com/watch?v=t5QNy3biFvY', publishedAt: null, accessedAt: '2026-12-25', verification: 'primary-video',
+      locator: 'Spoken, card and description: 15g, 93°C, pour to 40g, 120g and 220g, close at 1:20, open at 2:00, stop at 2:30. On-video stopwatch only, about ±0.5 s: second pour 0:41–0:48, first pour 7 s, last pour 10 s.',
+    },
+    equipment: { brewer: 'switch', size: '03', model: 'V60 Switch', filter: 'v60-03-paper', material: 'glass' },
+    mode: 'hot', coffeeGrams: 15,
+    water: { brewGrams: 220, bypassGrams: 0, iceGrams: 0, servingIceGrams: null, yieldGrams: null, icePlacement: null },
+    temperature: { value: 93, unit: 'C' }, grind: { description: 'slightly coarse, 28 clicks (26 also works)', microns: null, native: null },
+    applicability: { roasts: [], beans: [], notes: 'No roast or bean limit is recorded from the video.' },
+    editorialChoices: [
+      { path: 'equipment.size', original: null, value: '03', reason: 'The video names no Switch size; the app brews on a ribbed Switch 03.' },
+      { path: 'appGrindMicrons', original: '28 clicks', value: 840, reason: 'Derived: he names no grinder here but uses 28 clicks on a Comandante in his 20g video, which is 840 microns on the app scale.' },
+    ],
+    appGrindMicrons: 840,
+    guideNote: 'Tetsu Kasuya’s own 15g recipe, at one temperature throughout. At 15g he closes the valve at 1:20, opens it at 2:00 and stops at 2:30. He gives no times for other doses, so move through those steps yourself.',
+    coaching: {
+      introduction: 'I’d try Kasuya’s open bloom on your Switch.',
+      technique: 'The valve stays open for the bloom and second pour, then closes for the last pour and a short steep.',
+    },
+    preparation: ['Rinse the paper and warm the Switch. Empty the server and leave the valve open. Use one kettle throughout.'],
+    clock: { origin: 'first-water' },
+    stages: [
+      { id: 'bloom', kind: 'pour', label: 'Valve open. Pour gently in circles over all the grounds to 40g.', trigger: { type: 'elapsed', seconds: 0 }, waterToGrams: 40, geometry: 'thin stream in circles', agitation: null, valve: 'open', durationSeconds: 7 },
+      { id: 'second', kind: 'pour', label: 'Keep the valve open. Pour in circles to 120g.', trigger: { type: 'elapsed', seconds: 41 }, waterToGrams: 120, geometry: 'thin stream in circles', agitation: null, valve: 'open', durationSeconds: 7 },
+      { id: 'close', kind: 'pour', label: 'Close the valve, then pour in circles to 220g, finishing near the center.', trigger: { type: 'elapsed', seconds: 80 }, waterToGrams: 220, geometry: 'thin stream in circles, finishing near the center', agitation: null, valve: 'closed', durationSeconds: 10 },
+      { id: 'release', kind: 'valve', label: 'Open the valve and let the coffee drain.', trigger: { type: 'elapsed', seconds: 120 }, waterToGrams: null, geometry: null, agitation: null, valve: 'open', durationSeconds: null },
+      { id: 'stop', kind: 'finish', label: 'Stop the brew and take the dripper off.', trigger: { type: 'elapsed', seconds: 150 }, waterToGrams: null, geometry: null, agitation: null, valve: 'open', durationSeconds: null },
+    ],
+    finish: { minSeconds: 150, maxSeconds: 150, cue: 'clock' },
+    unknowns: ['He gives no time for the second pour and no pour lengths; those are read from the picture.', 'The Switch size and the grinder are not stated.', 'He says 225g at the start and stops at 220g on purpose; the card and description say 220g.', 'No times are published for any dose other than 15g.'],
     admission: { status: 'ready', blockers: [] },
   },
 ];

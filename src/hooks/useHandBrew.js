@@ -18,7 +18,7 @@ import { generateKalitaIcedWithFallback } from '../lib/kalitaIcedGeneration';
 import { V60_ENGINE_VERSION, V60_RULES_VERSION, V60_CONFIGURATION_KEY, V60_PHASE_CONTRACT_VERSION, validateV60Candidate, v60RecipeCarriesOver, generateV60RecipeForTechnique, resizeShopV60, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { V60_ICED_ENGINE_VERSION, V60_ICED_RULES_VERSION, V60_ICED_CONFIGURATION_KEY, V60_ICED_PHASE_CONTRACT_VERSION, validateV60IcedCandidate } from '../lib/v60IcedAdapter';
 import { parseRatioDivisor } from '../lib/recipeScaling.js';
-import { KASUYA_HYBRID, resizeSwitchHybrid, V60_SWITCH_ENGINE_VERSION, V60_SWITCH_RULES_VERSION, V60_SWITCH_PHASE_CONTRACT_VERSION, validateV60SwitchCandidate } from '../lib/v60SwitchAdapter';
+import { KASUYA_HYBRID, KASUYA_OPEN_BLOOM, resizeSwitchHybrid, V60_SWITCH_ENGINE_VERSION, V60_SWITCH_RULES_VERSION, V60_SWITCH_PHASE_CONTRACT_VERSION, validateV60SwitchCandidate } from '../lib/v60SwitchAdapter';
 import { V60_SWITCH_CONFIGURATION_KEY } from '../data/v60SwitchConfiguration';
 import { V60_SOURCE_REGISTRY_VERSION } from '../data/v60SourceRegistry';
 import { V60_ICED_SOURCE_REGISTRY_VERSION } from '../data/v60IcedSourceRegistry';
@@ -30,6 +30,7 @@ import { usePaywall } from './usePaywall.jsx';
 import { createKeyedLatestWriteQueue } from '../lib/latestWriteQueue';
 import { activeHandBrewChoice, handBrewDose, canUseCachedHotRecipe, kalitaDefaultDose, sd1DoseForRequest, v60SwitchDefaultDose, resolveIcedRetryConfiguration } from '../lib/handBrewCachePolicy';
 import { generateSd1Recipe } from '../lib/sd1Generation';
+import { generateManualSourceTechniqueOption } from '../lib/ruphus/techniqueOptions';
 import { hydrateSavedSourceDose, previewSavedSourceDose, savedSourceDosePersistence } from '../lib/savedSourceDose';
 import { isManualBrewMethod } from '../lib/brewMethods';
 
@@ -589,8 +590,15 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       } else if (device === 'v60' && !isV60Switch && usesShopDoseSchedule(generationOverrides.doseRecipe)) {
         recipe = resizeShopV60(generationOverrides.doseRecipe, candidateDose, { grinder: grinderKey });
       }
-      const doseRecipe = generationOverrides.doseRecipe;
-      if (isV60Switch && doseRecipe?.technique === KASUYA_HYBRID && doseRecipe.grinder === grinderKey) {
+      // A saved Kasuya recipe from older rules takes the new timing and keeps
+      // its tuned grind, ratio and temperature.
+      const doseRecipe = generationOverrides.doseRecipe
+        || (!forceRegenerate && recipeMatchesSource(bean, cachedCandidate) ? cachedCandidate : null);
+      if (isV60Switch && generationOverrides.technique === KASUYA_OPEN_BLOOM) {
+        recipe = generateManualSourceTechniqueOption(KASUYA_OPEN_BLOOM, sharedIntent, {
+          device: 'v60', variant: 'switch', dose: candidateDose, grinder: grinderKey,
+        }).recipe;
+      } else if (isV60Switch && doseRecipe?.technique === KASUYA_HYBRID && doseRecipe.grinder === grinderKey) {
         recipe = resizeSwitchHybrid(doseRecipe, candidateDose, parseRatioDivisor(doseRecipe.ratio));
       }
       if (device === 'v60' && !recipe) {
@@ -618,7 +626,8 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         grinder: grinderKey,
         device,
         sourceContextHash: buildSourceContextHash({ ...bean, beanResearch: research }),
-        ...(recipe.candidate ? {
+        // Source recipes carry their own revision instead of engine versions.
+        ...(recipe.candidate && !recipe.sourceProjection ? {
           engineVersion: recipe.engineVersion,
           rulesVersion: recipe.rulesVersion,
           evidenceHash: recipe.evidenceHash,

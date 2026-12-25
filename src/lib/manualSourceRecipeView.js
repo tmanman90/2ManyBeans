@@ -108,6 +108,7 @@ function finishLabel(projection, range) {
 }
 
 function scaledReasoning(projection) {
+  if (projection.sourceSnapshot?.timedAtSourceDoseOnly) return null; // guideNote says it
   const longerPours = (projection.adaptation?.changes || []).some((change) => /\.durationSeconds$/.test(change?.path || '') && change.value > change.original);
   if (glitchLiftWindow(projection)) return `This ${projection.coffeeGrams}g adaptation can drain quickly. Lift while a shallow pool still covers the grounds.`;
   if (projection.sourceId?.startsWith('leaves-pinn-wave-')) return 'Keep the middle pour quick and finish in the center. Lift at the time shown, even if water remains.';

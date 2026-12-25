@@ -33,7 +33,8 @@ const entry = `
     window.__state = { beans: beans.length, shown: h.handBrewRecipe?.coffeeGrams, loading: h.handBrewLoading };
     return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={bean}
       loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
-      userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange} onOpenRuphus={() => {}} />;
+      userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange}
+      onRegenerate={h.onRegenerate} onV60VariantChange={h.handleV60VariantChange} onSourceCoffeeGramsChange={h.handleSourceCoffeeGramsChange} onOpenRuphus={() => {}} />;
   }
   createRoot(document.getElementById('root')).render(<App />);`;
 const mocks = {
@@ -147,6 +148,24 @@ test('recipe saves', async (t) => {
     const shown = () => page.evaluate(() => window.__state.shown);
     return { page, control, saved, ask, push, minus, shown };
   };
+
+  await t.test('Kasuya Open Bloom is a choice on the Switch, with a way back, and never on a classic V60', async (sub) => {
+    const classic = await open(sub);
+    assert.equal(await classic.page.getByRole('button', { name: /Kasuya Open Bloom/ }).count(), 0);
+    const { page, control } = await open(sub, { variant: 'switch' });
+    const recipe = () => control.store.getBean(BEAN_ID).handBrewRecipes.v60;
+    assert.equal(recipe().technique, 'kasuya-new-hybrid-2025', 'the default stays the closed-bloom hybrid');
+    const dose = recipe().coffeeGrams;
+    await page.getByRole('button', { name: /Use Kasuya Open Bloom/ }).click();
+    await until(() => recipe().sourceId === 'kasuya-switch-open-bloom-15', 'open bloom saved');
+    assert.equal(recipe().coffeeGrams, dose);
+    await page.getByText(/Tetsu Kasuya’s own 15g recipe/).first().waitFor();
+    assert.equal(await page.getByRole('button', { name: /Use Kasuya Open Bloom/ }).count(), 0);
+    if (process.env.SHEET_SHOTS) await page.screenshot({ path: `${process.env.SHEET_SHOTS}/open-bloom-sheet.png`, fullPage: true });
+    await page.getByRole('button', { name: /Use Kasuya Hybrid/ }).click();
+    await until(() => recipe().technique === 'kasuya-new-hybrid-2025', 'back to the default');
+    assert.equal(recipe().sourceProjection, undefined);
+  });
 
   const cases = [
     { platform: 'native', device: 'v60' },

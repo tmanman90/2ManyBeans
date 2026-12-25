@@ -39,6 +39,7 @@ import { ScaleSummary } from './scale/ScaleSummary';
 import { BigGrams, FlowCard, PourChips, RingLabel, RingSub, ScaleRing, ScaleStatusPill } from './scale/ScaleParts';
 import {
   activePourCue,
+  drainsUntilDone,
   resolveGuideState,
   resolveStepTiming,
   restorableSourceTimerState,
@@ -601,10 +602,14 @@ const BrewTimerShell = ({
   // the projected time visible without calling for an early lift.
   const waveDrainHint = recipe?.device === 'kalita' && !recipe.isIced && !finishIsPull && !isConfirmedSource && guideWindowText
     ? `Lift when the flow slows to drips · ~${guideWindowText}` : null;
+  // A drain with no published length: the brewer says when it is done.
+  const untilDrained = drainsUntilDone(timerSteps?.at(-1)?.step)
+    || (isConfirmedSource && recipe.sourceProjection?.sourceSnapshot?.timedAtSourceDoseOnly === true);
   const scaleFinishHint = timer.holding && timerSteps?.[stepIndex + 1]?.step?.startOnTarget
     ? `Finish pouring to start ${timerSteps[stepIndex + 1].step.coolingTarget ? 'cooling' : 'the steep'}`
     : timedLift && timer.holding ? 'Finish this pour before the center pour'
-    : liftHint || waveDrainHint || (guideWindowText && !isConfirmedSource ? `Expected drawdown ${guideWindowText}` : null);
+    : liftHint || waveDrainHint || (guideWindowText && !isConfirmedSource ? `Expected drawdown ${guideWindowText}` : null)
+    || (untilDrained ? 'Finish when it has drained' : null);
 
   // Freeze the effective render-time recipe as the session opens. This is
   // after HandBrewModal's dose scaling/iced transform and cannot be polluted
@@ -1215,7 +1220,7 @@ const BrewTimerShell = ({
               {(timedLift ? (liftNow ? `Lift the ${pullNoun} now` : liftHint) : waveDrainHint) || (!hasGuideWindow
                 ? isConfirmedSource && timer.sourceReadiness?.status === 'awaiting-observation'
                   ? 'waiting for your confirmation'
-                  : 'finish on the source condition'
+                  : untilDrained ? 'finish when it has drained' : 'finish on the source condition'
                 : guideWindowPassed
                 ? `past expected window · +${formatMMSS(globalElapsedMs - guideWindowMs[1])}`
                 : guideWindowStarted
@@ -1235,7 +1240,7 @@ const BrewTimerShell = ({
           >
             {isConfirmedSource && currentStep
               ? timer.sourceActionLabel
-              : finishIsPull ? (liftNow ? (pullNoun === 'dripper' ? 'Dripper Lifted' : 'Filter Lifted') : 'Finish Brew') : guideWindowStarted ? 'Finish When Drawdown Ends' : 'Finish Brew'}
+              : finishIsPull ? (liftNow ? (pullNoun === 'dripper' ? 'Dripper Lifted' : 'Filter Lifted') : 'Finish Brew') : guideWindowStarted || (untilDrained && isFinalStep) ? 'Finish When Drawdown Ends' : 'Finish Brew'}
           </button>
         )}
 
@@ -1353,6 +1358,7 @@ const BrewTimerShell = ({
               ? (timedCue?.name === 'Drawdown' && timedLift
                   ? `lift ${instantLift ? 'at' : 'by'} ${formatMMSS(liftDeadlineMs)}`
                   : instantLift && liftNow ? 'lift now'
+                  : untilDrained && isFinalStep ? 'until it drains'
                   : isFinalStep && guideRangeSeconds
                   ? guideWindowPassed
                     ? `+${formatMMSS(globalElapsedMs - guideWindowMs[1])} past window`
