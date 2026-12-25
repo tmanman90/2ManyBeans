@@ -12,7 +12,7 @@ import { GRINDER_LABELS, formatAidenGrindValues } from '../lib/brewMethods';
 import { Capacitor } from '@capacitor/core';
 import { RecipeShareCard, captureShareCard, offScreenStyle } from './ShareCard';
 import { shareImage } from '../lib/share';
-import { transformAiden } from '../lib/flashBrewTransform';
+import { AIDEN_ICED_MIN_DOSE, transformAiden } from '../lib/flashBrewTransform';
 import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
 import { buildRecipeLaunchContext } from '../lib/ruphus/launch.js';
 
@@ -702,7 +702,7 @@ export const AidenModal = ({ open, onClose, bean, recipe, result, loading, error
 
           {/* Dose / Water / Ice param grid */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 14 }}>
-            <DoseStepperCard dose={icedDose} onChange={setIcedDose} min={15} max={35} />
+            <DoseStepperCard dose={icedDose} onChange={setIcedDose} min={AIDEN_ICED_MIN_DOSE} max={35} />
             <IceParamCard label="Water" value={`${icedRecipe.brewWaterMl}ml`} sub="(hot)" />
             <IceParamCard label="Ice" value={`${icedRecipe.iceGrams}g`} sub="in carafe" />
           </div>

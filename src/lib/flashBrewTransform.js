@@ -47,6 +47,17 @@ function shiftGrindFiner(grindSize, steps) {
 }
 
 
+// Step text carries its own gram targets, so it takes the same hot-water split
+// as waterTotal. The coffee dose is not water and stays as written.
+function hotWaterAction(action, dose) {
+  if (typeof action !== 'string') return action;
+  return action.replace(/(\d+(?:\.\d+)?)(\s*)(grams?|g)\b(?=((?:\s+[\w-]+){0,4}))/gi, (match, value, gap, unit, next) => (
+    Number(value) === dose && /\b(?:coffee|grounds)\b/i.test(next) && !/\bwater\b/i.test(next)
+      ? match
+      : `${Math.round(Number(value) * HOT_FRACTION)}${gap}${unit}`
+  ));
+}
+
 function formatTime(totalSeconds) {
   const m = Math.floor(totalSeconds / 60);
   const s = totalSeconds % 60;
@@ -101,6 +112,7 @@ export function transformPourOver(hotRecipe, userDose) {
       ...step,
       time: shifted != null ? formatTime(shifted) : step.time,
       timeSeconds: shifted,
+      action: hotWaterAction(step.action, dose),
       waterTotal: typeof step.waterTotal === 'number'
         ? Math.round(step.waterTotal * HOT_FRACTION)
         : step.waterTotal,
@@ -160,6 +172,7 @@ export function transformImmersion(hotRecipe, userDose) {
 
   const icedSteps = (hotRecipe.steps || []).map(step => ({
     ...step,
+    action: hotWaterAction(step.action, dose),
     waterTotal: typeof step.waterTotal === 'number'
       ? Math.round(step.waterTotal * HOT_FRACTION)
       : step.waterTotal,
@@ -202,9 +215,17 @@ export function transformImmersion(hotRecipe, userDose) {
   };
 }
 
+// The Aiden brews no less than 150ml and this recipe runs 10ml of hot water per
+// gram, so 15g is the smallest iced dose. Less coffee in the same 150ml leaves
+// no strength for the ice to dilute. Hot profiles store a ratio, not a dose.
+// 150ml: specs at https://www.sweetmarias.com/fellow-aiden-coffee-brewer.html
+const AIDEN_MIN_BREW_ML = 150;
+const AIDEN_ICED_ML_PER_GRAM = 10;
+export const AIDEN_ICED_MIN_DOSE = AIDEN_MIN_BREW_ML / AIDEN_ICED_ML_PER_GRAM;
+
 export function transformAiden(hotRecipe, userDose = 25) {
   const dose = userDose;
-  const brewWaterMl = Math.round(dose * 10);
+  const brewWaterMl = Math.round(dose * AIDEN_ICED_ML_PER_GRAM);
   const iceGrams = Math.round(dose * 6.8);
   const machineSuggestedDose = Math.round(brewWaterMl / 14 * 10) / 10;
 
