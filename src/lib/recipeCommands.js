@@ -29,6 +29,13 @@ export function slotlessRecipeUpdate(bean, updates = {}) {
   return update;
 }
 
+// The command service refuses a grind for a bean without an Aiden recipe. There
+// is no recipe to protect then, so the grind is an ordinary bean field.
+export function recipelessGrindUpdate(bean, updates = {}) {
+  const protectedKeys = Object.keys(protectedRecipeUpdates(updates));
+  return bean && !bean.aidenRecipe && protectedKeys.length === 1 && protectedKeys[0] === 'aidenGrind' ? updates : null;
+}
+
 // A single editor save can contain hot and iced projections. Each protected
 // slot is its own command so a selected-slot patch can never cross-contaminate.
 export function splitProtectedRecipeUpdates(updates = {}) {

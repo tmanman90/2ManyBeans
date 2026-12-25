@@ -125,6 +125,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   const { preferences } = usePreferences();
   const [f, setF] = useState({});
   const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { errorMsg, showError, hideError } = useErrorToast();
   const [photoGenerating, setPhotoGenerating] = useState(false);
@@ -170,6 +171,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         setPendingPhoto(isNewBean && bean._scanPhotos?.length > 0 ? bean._scanPhotos[0] : null);
       }
       setDisplayPhotoUrl(bean.photoUrl || '');
+      setSaveFailed(false);
       setConfirmDelete(false);
       setEnrichedOpen(false);
       setGrindOpen(false);
@@ -382,6 +384,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
     if (!f.roaster.trim() || !f.name.trim()) return;
     savedRef.current = true;
     setSaving(true);
+    setSaveFailed(false);
 
     const changes = {};
     if (f.roaster.trim() !== (bean.roaster || '')) changes.roaster = f.roaster.trim();
@@ -440,7 +443,15 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
     }
 
     if (Object.keys(changes).length > 0) {
-      await updateBean(bean.id, changes);
+      try {
+        await updateBean(bean.id, changes);
+      } catch (err) {
+        console.error('Edit Bean save failed:', err?.message || err);
+        savedRef.current = false;
+        setSaving(false);
+        setSaveFailed(true);
+        return;
+      }
     }
 
     // Fire-and-forget: regenerate notesSummary if bagNotes changed
@@ -500,6 +511,11 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           </div>
           <span style={{ ...type.caption, color: C.textMuted }}>{filled}/{total} filled</span>
         </div>
+        {saveFailed && (
+          <div role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 10, lineHeight: 1.45 }}>
+            Your changes are not saved yet. Please try again.
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 8 }}>
           <Btn variant="secondary" onClick={handleCancel}>{isNewBean ? 'Discard' : 'Cancel'}</Btn>
           <Btn
