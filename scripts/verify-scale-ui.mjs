@@ -402,7 +402,7 @@ try {
   if (shots) await plain.screenshot({ path: shots + '/glitch-plain.png', animations: 'disabled' });
   // Without a scale, every timed pour names its speed, the last one included.
   for (const [query, pours] of [
-    ['kasuya', [[2, '40g total · pour at 5 g/s'], [41, '120g total · pour at 5 g/s'], [50, '200g total · pour at 10 g/s'], [45, '300g total · pour at 11 g/s']]],
+    ['kasuya', [[2, '40g total · pour at 5 g/s'], [41, '120g total · pour at 9 g/s'], [50, '200g total · pour at 10 g/s'], [45, '300g total · pour at 11 g/s']]],
   ]) {
     await plain.goto(url + '?' + query);
     await plain.getByText('BREWING', { exact: true }).waitFor();
