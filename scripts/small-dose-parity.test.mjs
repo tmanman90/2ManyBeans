@@ -115,8 +115,7 @@ for (const [device, [totalBrewTimeSeconds, steps]] of Object.entries(written)) {
     assert.match(text, /\b10g (?:of medium-coarse )?coffee/, `${device} keeps the coffee dose`);
     assert.match(text, new RegExp(`\\b${recipe.waterGrams} ?g`), `${device} names its own water`);
     if (recipe.isIced) assert.doesNotMatch(text, /\b160 ?g/, `${device} iced must not name the hot water`);
-    if (device === 'chemex') assert.match(smallDoseTip(recipe), /slightly finer/);
-    else assert.equal(smallDoseTip(recipe), null, 'immersion brewers have no drain to correct');
+    assert.equal(smallDoseTip(recipe), null, `${device} has no sourced small-dose advice`);
   }
 }
 
