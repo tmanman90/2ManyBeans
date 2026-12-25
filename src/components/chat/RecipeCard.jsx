@@ -1,5 +1,6 @@
 import { Coffee, Save } from 'lucide-react';
 import { Btn } from '../Btn';
+import { useTemperature } from '../../hooks/useTemperature.js';
 import { C, fonts, radius, shadows, type as typeScale } from '../../styles/theme';
 
 function text(value) {
@@ -24,12 +25,13 @@ export function recipeSummary(recipe) {
 }
 
 export function RecipeCard({ recipe, brewBean, saveBean, onBrew, onSave, saving = false, brewing = false }) {
+  const temperature = useTemperature();
   if (!recipe) return null;
 
   const meta = [
     ['Method', recipe.method],
     ['Ratio', recipe.ratio],
-    ['Temp', tempLabel(recipe.temp)],
+    ['Temp', temperature.text(tempLabel(recipe.temp))],
     ['Grind', recipe.grind],
   ].filter(([, value]) => text(value));
   const steps = Array.isArray(recipe.steps) ? recipe.steps.slice(0, 12).map(text).filter(Boolean) : [];
@@ -65,14 +67,14 @@ export function RecipeCard({ recipe, brewBean, saveBean, onBrew, onSave, saving 
           {steps.map((step, idx) => (
             <li key={`${idx}-${step}`} style={{ display: 'grid', gridTemplateColumns: '18px 1fr', gap: 7, ...typeScale.body, lineHeight: 1.5, color: C.text, fontVariantNumeric: 'tabular-nums' }}>
               <span style={{ color: C.accent, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{idx + 1}</span>
-              <span>{step}</span>
+              <span>{temperature.text(step)}</span>
             </li>
           ))}
         </ol>
       )}
       {text(recipe.reasoning) && (
         <div style={{ ...typeScale.caption, color: C.textMuted, fontStyle: 'italic', lineHeight: 1.4, marginBottom: 12 }}>
-          {text(recipe.reasoning)}
+          {temperature.text(text(recipe.reasoning))}
         </div>
       )}
       {(brewBean || saveBean) && (

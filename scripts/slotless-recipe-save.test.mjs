@@ -169,7 +169,25 @@ test('slotless recipes survive a relaunch with their dose', async (t) => {
       await until(() => saved()?.coffeeGrams === 30, 'retry saved');
       await first.getByRole('alert').waitFor({ state: 'detached' });
       const less = first.getByRole('button', { name: 'Decrease coffee dose' });
-      for (let dose = 29; dose >= 10; dose -= 1) await less.click();
+      // A failed dose save shows while the sheet is still open, not on close.
+      log.refuse = true;
+      await less.click();
+      await first.getByRole('alert').getByText('This recipe is not saved yet. You can still brew it.').waitFor();
+      assert.equal(saved().userCoffeeGrams, undefined);
+      log.refuse = false;
+      await first.getByRole('button', { name: 'Try saving again' }).click();
+      await until(() => saved().userCoffeeGrams === 29, 'dose retry saved');
+      await first.getByRole('alert').waitFor({ state: 'detached' });
+      // The next dose saves on its own and clears an older failure.
+      log.refuse = true;
+      await less.click();
+      await first.getByRole('alert').waitFor();
+      log.refuse = false;
+      await less.click();
+      await until(() => saved().userCoffeeGrams === 27, 'dose saved with the sheet open');
+      await first.getByRole('alert').waitFor({ state: 'detached' });
+      // Closing right after a tap still saves the last dose.
+      for (let dose = 26; dose >= 10; dose -= 1) await less.click();
       await first.getByRole('button', { name: 'Close' }).click();
       await until(() => saved().userCoffeeGrams === 10, 'dose saved');
       await first.close();

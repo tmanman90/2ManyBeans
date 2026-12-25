@@ -134,7 +134,10 @@ for (const [device, [totalBrewTimeSeconds, steps]] of Object.entries(written)) {
 const icedText = (device, dose, action, waterTotal) => {
   const steps = [step(0, 'Start with the water ready.', 0), step(10, action, waterTotal), step(60, 'Finish.', dose * 16)];
   const recipe = { device, coffeeGrams: dose, waterGrams: dose * 16, ratio: '1:16', timerReady: true, totalBrewTimeSeconds: 240, steps };
-  return transformToFlashBrew(recipe, device, dose).steps[1].action;
+  const iced = transformToFlashBrew(recipe, device, dose);
+  // A pour over moves everything before the first pour ahead of the clock,
+  // where the amounts stay as written.
+  return [...(iced.prepSteps || []).filter((item) => !/brew ice/.test(item.action)), ...iced.steps][1].action;
 };
 const wording = [
   // [as written, water added in the step, iced text]
@@ -159,7 +162,59 @@ const wording = [
   ['Add 60g to the coffee', 60, 'Add 36g to the coffee'],
 ];
 for (const device of ['chemex', 'aeropress', 'french-press', 'v60']) {
-  for (const [written30, waterTotal, expected] of wording) assert.equal(icedText(device, 30, written30, waterTotal), expected, `${device}: ${written30}`);
+  const pourOver = ['chemex', 'v60'].includes(device);
+  for (const [written30, waterTotal, expected] of wording) {
+    assert.equal(icedText(device, 30, written30, waterTotal), pourOver && !(waterTotal > 0) ? written30 : expected, `${device}: ${written30}`);
+  }
+}
+
+// The brew ice goes in the vessel that catches the rinse, so rinse and discard
+// come first, ahead of the clock, however the step is worded.
+const coffee = step(5, 'Add 30g coffee and level the bed.', 0);
+const pours = [step(10, 'Bloom with 60g water.', 60), step(45, 'Pour to 480g.', 480)];
+const rinses = [
+  [step(0, 'Rinse the filter.', 0)],
+  [step(0, 'Rinse the filter with hot water.', 0)],
+  [step(0, 'Rinse the filter thoroughly and discard the water.', 0)],
+  [step(0, 'Rinse the filter with 200g hot water, then discard it.', 0)],
+  [step(0, 'Rinse the filter with 50g hot water, then discard it.', 50)],
+  [step(0, 'Pour hot water through the filter to preheat, then empty the carafe.', undefined)],
+  [step(0, 'Rinse the filter.', 0), step(3, 'Discard the rinse water.', 0)],
+  [step(0, 'Discard the water after pre-wetting the filter.', null)],
+];
+for (const device of ['chemex', 'kalita', 'v60']) {
+  for (const rinse of rinses) {
+    const steps = [...rinse, coffee, ...pours];
+    const recipe = { device, coffeeGrams: 30, waterGrams: 480, ratio: '1:16', timerReady: true, totalBrewTimeSeconds: 270, steps };
+    const label = `${device}: ${rinse.map((item) => item.action).join(' ')}`;
+    // As written, and as the sheet hands it over.
+    for (const hot of [recipe, normalizeRecipePhases(recipe)]) {
+      const iced = transformToFlashBrew(hot, device, 30);
+      assert.deepEqual(iced.prepSteps.slice(0, -1).map((item) => item.action), [...rinse, coffee].map((item) => item.action), label);
+      assert.match(iced.prepSteps.at(-1).action, /^Add 192g brew ice/, label);
+      assert.deepEqual(iced.steps.map((item) => [item.time, item.action, item.waterTotal]), [['0:00', 'Bloom with 36g water.', 36], ['0:35', 'Pour to 288g.', 288]], label);
+      assert.equal(iced.totalBrewTimeSeconds, 270, label);
+      assert.ok(buildTimerSteps(iced), label);
+    }
+  }
+}
+// One step that rinses and blooms keeps its bloom on the clock.
+for (const [action, before] of [
+  ['Rinse the filter with hot water and discard. Add 30g coffee, then bloom with 60g water.', 'Rinse the filter with hot water and discard. Add 30g coffee.'],
+  ['Discard the rinse water and pour 60g water.', 'Discard the rinse water.'],
+]) {
+  const steps = [step(0, action, 60), pours[1]];
+  const iced = transformToFlashBrew({ device: 'chemex', coffeeGrams: 30, waterGrams: 480, ratio: '1:16', timerReady: true, totalBrewTimeSeconds: 270, steps }, 'chemex', 30);
+  assert.deepEqual(iced.prepSteps.map((item) => item.action), [before, 'Add 192g brew ice to the carafe before brewing.']);
+  assert.match(iced.steps[0].action, /^(?:Bloom with|Pour) 36g water\.$/);
+  assert.deepEqual(iced.steps.map((item) => item.time), ['0:00', '0:45']);
+}
+// A later rinse of the walls is not setup.
+{
+  const steps = [...pours.slice(0, 1), step(45, 'Pour to 480g, rinsing the walls.', 480)];
+  const iced = transformToFlashBrew({ device: 'chemex', coffeeGrams: 30, waterGrams: 480, ratio: '1:16', timerReady: true, totalBrewTimeSeconds: 270, steps }, 'chemex', 30);
+  assert.equal(iced.prepSteps.length, 1);
+  assert.equal(iced.steps.length, 2);
 }
 
 // The Aiden cannot brew under 150ml, so its iced dose stops at 15g.

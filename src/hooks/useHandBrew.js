@@ -821,12 +821,12 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     setHandBrewBean((current) => current ? { ...current, id: beanId } : current);
   }, []);
 
-  const persistDose = useCallback(async (newDose) => {
+  const persistDose = async (newDose, recipe = handBrewRecipe) => {
     if (typeof newDose !== 'number' || newDose <= 0) return;
     let sourcePersistence = null;
-    if (handBrewRecipe?.sourceProjection) {
+    if (recipe?.sourceProjection) {
       try {
-        sourcePersistence = savedSourceDosePersistence(handBrewRecipe, newDose);
+        sourcePersistence = savedSourceDosePersistence(recipe, newDose);
       } catch (err) {
         console.warn('[handBrew] source persistDose rejected:', err?.message || err);
         return;
@@ -835,23 +835,32 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     setHandBrewRecipe((prev) => sourcePersistence?.persistedRecipe
       || (prev ? { ...prev, userCoffeeGrams: newDose } : prev));
     if (!handBrewBean?.id) return;
-    try {
-      const dev = handBrewRecipe?.device || 'v60';
-      // No server fills in the rest of a slotless recipe, so save all of it.
-      const slotlessRecipe = SLOTLESS_DEVICES.includes(dev) && { ...handBrewRecipe, userCoffeeGrams: newDose };
-      await queueLatestRecipeWrite(handBrewBean.id, sourcePersistence?.update || (slotlessRecipe ? {
-        handBrewRecipe: slotlessRecipe,
-        [`handBrewRecipes.${dev}`]: slotlessRecipe,
-      } : {
-        'handBrewRecipe.userCoffeeGrams': newDose,
-        [`handBrewRecipes.${dev}.userCoffeeGrams`]: newDose,
-      }));
-    } catch (err) {
-      console.warn('[handBrew] persistDose failed:', err?.message || err);
-    }
-  }, [handBrewBean, handBrewRecipe, queueLatestRecipeWrite]);
+    // Join a request already under way. Replacing it would drop its result.
+    activeRequestRef.current ||= Symbol('handbrew-dose');
+    const dev = recipe?.device || 'v60';
+    // No server fills in the rest of a slotless recipe, so save all of it.
+    const slotlessRecipe = SLOTLESS_DEVICES.includes(dev) && { ...recipe, userCoffeeGrams: newDose };
+    await saveShownRecipe(activeRequestRef.current, handBrewBean.id, sourcePersistence?.update || (slotlessRecipe ? {
+      handBrewRecipe: slotlessRecipe,
+      [`handBrewRecipes.${dev}`]: slotlessRecipe,
+    } : {
+      'handBrewRecipe.userCoffeeGrams': newDose,
+      [`handBrewRecipes.${dev}.userCoffeeGrams`]: newDose,
+    }));
+  };
 
-  const handleSourceCoffeeGramsChange = useCallback((newDose) => {
+  // Save a new dose while the sheet is still open, so a failure can be shown.
+  // A recipe that is regenerated for the dose is saved by that request instead.
+  const saveDoseSoon = (newDose, recipe) => {
+    if (!handBrewBean?.id) return;
+    if (doseDebounceRef.current) clearTimeout(doseDebounceRef.current);
+    doseDebounceRef.current = setTimeout(() => {
+      doseDebounceRef.current = null;
+      if (mountedRef.current) void persistDose(newDose, recipe);
+    }, 350);
+  };
+
+  const handleSourceCoffeeGramsChange = (newDose) => {
     if (typeof newDose !== 'number' || newDose <= 0
       || !handBrewRecipe?.sourceProjection || attemptContext?.id) return;
     if (doseDebounceRef.current) {
@@ -868,10 +877,11 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       setHandBrewIcedError(null);
       setHandBrewIcedLoading(false);
       setHandBrewError(null);
+      saveDoseSoon(preview.coffeeGrams, preview);
     } catch (err) {
       setHandBrewError(err?.message || 'Could not resize this source recipe.');
     }
-  }, [attemptContext?.id, handBrewRecipe]);
+  };
 
   const handleCoffeeGramsChange = (newDose) => {
     if (typeof newDose !== 'number' || newDose <= 0) return;
@@ -893,6 +903,9 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         if (!mountedRef.current || requestedFingerprintRef.current !== fingerprint) return;
         handleBrewHandBrew(handBrewBean, handBrewResearch, true, handBrewRecipe.device, { doseOverride: newDose, chillingMethod, doseRecipe: handBrewRecipe, v60Variant: handBrewRecipe.variant });
       }, 350);
+    } else if (SLOTLESS_DEVICES.includes(handBrewRecipe?.device) && !attemptContext?.id) {
+      setHandBrewError(null);
+      saveDoseSoon(newDose, handBrewRecipe);
     }
   };
 

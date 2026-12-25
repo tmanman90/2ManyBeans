@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { BREW_METHODS } from '../lib/brewMethods';
+import { useTemperature } from './useTemperature.js';
 import {
   brewActivityAttributes,
   buildBrewActivity,
@@ -18,6 +19,7 @@ const methodLabel = (context) => {
 // Publishes on transitions only (phase, step, source readiness, scale hold, chill).
 export function useBrewLiveActivity({ open, timer, recipe, bean, sessionRef, attemptId, chilled, onRateCup }) {
   const { phase, stepIndex, timerSteps } = timer;
+  const { text } = useTemperature();
   const sourceStatus = timer.sourceReadiness?.status || null;
   const sourceActive = Boolean(timer.sourceActive);
   const holding = Boolean(timer.holding);
@@ -41,7 +43,7 @@ export function useBrewLiveActivity({ open, timer, recipe, bean, sessionRef, att
     const activity = open ? buildBrewActivity({
       phase,
       stepIndex,
-      timerSteps,
+      timerSteps: timerSteps?.map((entry) => ({ ...entry, step: { ...entry.step, action: text(entry.step.action) } })),
       globalElapsedMs: t.readGlobalMs(),
       stepElapsedMs: t.readStepMs(),
       currentStepDurationMs: t.currentStepDurationMs,
@@ -54,7 +56,7 @@ export function useBrewLiveActivity({ open, timer, recipe, bean, sessionRef, att
       completionAtMs: t.completionAtMs,
       iced: isIced,
       chilled,
-      chillNote: r?.postBrewSteps?.[0]?.action,
+      chillNote: text(r?.postBrewSteps?.[0]?.action),
     }) : null;
     if (!activity) {
       if (publishedRef.current) endBrewActivity();
@@ -70,7 +72,7 @@ export function useBrewLiveActivity({ open, timer, recipe, bean, sessionRef, att
       iced: isIced,
     }), activity);
     publishedRef.current = true;
-  }, [open, phase, stepIndex, timerSteps, sourceStatus, sourceActive, holding, chilled]);
+  }, [open, phase, stepIndex, timerSteps, sourceStatus, sourceActive, holding, chilled, text]);
 
   useEffect(() => () => {
     if (publishedRef.current) endBrewActivity();

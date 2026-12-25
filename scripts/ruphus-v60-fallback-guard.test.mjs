@@ -28,7 +28,7 @@ const ALLOWED = Object.freeze([
   ['src/hooks/useUserProfile.jsx', "'preferences.brewMethod': 'v60'", "migrates the retired 'handbrew' preference, which was the V60"],
   ['src/hooks/useHandBrew.js', "slotKey: attempt.slotKey || 'v60_hot'", 'attempts written before attempts named their slot were V60 attempts'],
   ['src/hooks/useHandBrew.js', "(legacyRecipe.device || 'v60') === device", LEGACY_DEVICE],
-  ['src/hooks/useHandBrew.js', "const dev = handBrewRecipe?.device || 'v60'", `${LEGACY_DEVICE} (non-source dose save; an SD1 recipe is always a source recipe)`],
+  ['src/hooks/useHandBrew.js', "const dev = recipe?.device || 'v60'", `${LEGACY_DEVICE} (non-source dose save; an SD1 recipe is always a source recipe)`],
   ['src/hooks/useHandBrew.js', "${handBrewRecipe?.device || 'v60'}:${newDose}", 'a request fingerprint string, not a route'],
   ['src/lib/flashBrewTransform.js', "const device = hotRecipe.device || 'v60'", `${LEGACY_DEVICE} (iced flash brew is never offered for the SD1)`],
   ['src/lib/brewTimingMemory.js', "stringOrNull(recipe?.device) || 'v60',\n", LEGACY_DEVICE],

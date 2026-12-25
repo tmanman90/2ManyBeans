@@ -114,6 +114,28 @@ export function holdForPour({ timerSteps, stepIndex, target, reachedAtMs = {}, g
   return !stoppedShort;
 }
 
+// The next pour can begin before a wait on the clock ends (the Switch's kettle
+// cooling). Returns the time its water began, or null. The weight must have
+// been still since `sinceMs`, so the end of the previous pour does not count,
+// and then climb steadily, so a knock or a hand on the scale does not either.
+export const NEXT_POUR = { stillMs: 1000, stillG: 1, riseG: 8, climbMs: 500 };
+
+export function nextPourStartedAt(samples, sinceMs) {
+  const step = samples.filter((sample) => sample.atMs >= sinceMs);
+  const latest = step.at(-1);
+  let still = step.length - 1;
+  for (; still >= 0; still -= 1) {
+    const { atMs } = step[still];
+    if (atMs - sinceMs < NEXT_POUR.stillMs) return null;
+    const second = step.filter((sample) => sample.atMs > atMs - NEXT_POUR.stillMs && sample.atMs <= atMs).map((sample) => sample.grams);
+    if (Math.max(...second) - Math.min(...second) <= NEXT_POUR.stillG) break;
+  }
+  const rise = step.slice(still + 1);
+  const before = rise.filter((sample) => sample.atMs <= latest.atMs - NEXT_POUR.climbMs).at(-1);
+  if (!before || latest.grams - before.grams < NEXT_POUR.stillG) return null;
+  return latest.grams >= step[still].grams + NEXT_POUR.riseG ? rise[0].atMs : null;
+}
+
 // The named step the brewer is on once the last pour is behind them (the V60
 // Switch Steep and Drain), or null while a pour is still ahead or under way.
 export function stepAfterLastPour(timerSteps, targets, stepIndex) {

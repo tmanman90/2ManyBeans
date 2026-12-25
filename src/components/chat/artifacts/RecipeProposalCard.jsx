@@ -1,6 +1,7 @@
 import { C, radius, shadows, type as typeScale } from '../../../styles/theme';
 import { ArtifactAction } from './ArtifactAction';
 import { Btn } from '../../Btn';
+import { useTemperature } from '../../../hooks/useTemperature.js';
 import { recipeCardMetadata } from '../../../lib/ruphus/recipeCardMetadata';
 import { aidenProfileRows } from '../../../lib/ruphus/aidenProfilePreview';
 import { HAND_BREW_SLOT_KEYS } from '../../../lib/brewSlots';
@@ -111,6 +112,7 @@ export const mergeUndoneProposalCanonical = (artifact, canonical) => {
 };
 
 function PreviewCard({ proposal, after, before, status, onPreview, onInspect }) {
+  const temperatureText = useTemperature().text;
   const coffeeName = proposal.coffeeName || proposal.coffee?.name || 'Your coffee';
   const metadata = recipeCardMetadata(after, proposal.slotKey);
   const ratio = ratioLabel(after.ratio ?? after.finalBeverageRatio ?? before.ratio ?? before.finalBeverageRatio);
@@ -148,7 +150,7 @@ function PreviewCard({ proposal, after, before, status, onPreview, onInspect }) 
 
   return <section aria-label={`${coffeeName} recipe preview`} data-artifact="recipe_proposal" data-preview="true" data-preview-card="true" data-preview-id={proposal.id || undefined} data-status={status} style={{ width: '100%', boxSizing: 'border-box', padding: 18, border: `1px solid ${C.hairline}`, borderRadius: radius.lg, boxShadow: shadows.e1, background: C.cream }}>
     <div style={{ ...typeScale.h3, color: C.text }}>{coffeeName} <span aria-hidden="true" style={{ color: C.textLight }}>·</span> <span style={{ color: C.textMuted }}>{brewerName(proposal.slotKey, after)}</span></div>
-    {primaryChange ? <div data-preview-change="true" style={{ marginTop: 12, color: C.text, fontVariantNumeric: 'tabular-nums' }}><span style={{ color: C.textMuted }}>{primaryChange.label}</span>{' '}<strong>{primaryChange.oldValue == null ? primaryChange.newValue : `${amount(primaryChange.oldValue, primaryChange.unit)} → ${amount(primaryChange.newValue, primaryChange.unit)}`}</strong></div> : <div data-preview-change="true" style={{ marginTop: 12, color: C.textMuted }}>Recipe updated</div>}
+    {primaryChange ? <div data-preview-change="true" style={{ marginTop: 12, color: C.text, fontVariantNumeric: 'tabular-nums' }}><span style={{ color: C.textMuted }}>{primaryChange.label}</span>{' '}<strong>{primaryChange.oldValue == null ? primaryChange.newValue : temperatureText(`${amount(primaryChange.oldValue, primaryChange.unit)} → ${amount(primaryChange.newValue, primaryChange.unit)}`)}</strong></div> : <div data-preview-change="true" style={{ marginTop: 12, color: C.textMuted }}>Recipe updated</div>}
     {(proposal.techniqueExperiment || nativeRatioRequest) && <p style={{ color: C.textMuted, margin: '8px 0 0', lineHeight: 1.5 }}>{[metadata.adaptationLabel, metadata.sourceSummary || (ratio ? `Ratio ${ratio}` : nativeRatioRequest)].filter(Boolean).join(' · ')}</p>}
     {status !== 'undone' && <Btn variant="primary" onClick={() => viewRecipe?.(proposal)} disabled={disabled} aria-label="View recipe" style={{ minHeight: 44, width: '100%', marginTop: 16 }}>{status === 'applying' ? 'Working…' : 'View recipe'}</Btn>}
     <p aria-live="polite" style={{ color: C.textMuted, margin: '10px 0 0', lineHeight: 1.5 }}>{stateCopy}</p>
@@ -156,6 +158,7 @@ function PreviewCard({ proposal, after, before, status, onPreview, onInspect }) 
 }
 
 function AidenProfileCard({ proposal, before, after, status, onAction, actionPending }) {
+  const temperatureText = useTemperature().text;
   const previousRows = new Map(aidenProfileRows(before));
   const firstProfile = proposal.sourceState === 'absent' && proposal.before == null;
   const changed = aidenProfileRows(after).filter(([label, value]) => previousRows.get(label) !== value);
@@ -168,9 +171,9 @@ function AidenProfileCard({ proposal, before, after, status, onAction, actionPen
   return <section aria-label={`${proposal.coffeeName || 'Coffee'} Aiden profile review`} data-artifact="recipe_proposal" data-aiden-profile="true" data-status={status} style={{ padding: 18, border: `1px solid ${C.hairline}`, borderRadius: radius.lg, background: C.cream, boxShadow: shadows.e1 }}>
     <div style={typeScale.h3}>{proposal.coffeeName || 'Your coffee'} · Aiden</div>
     <p style={{ margin: '10px 0', color: C.textMuted }}>{after.title || 'Aiden profile'}</p>
-    {changed.map(([label, value]) => <div key={label} data-profile-change={label} style={{ marginTop: 12, lineHeight: 1.5, overflowWrap: 'anywhere' }}><span style={{ color: C.textMuted }}>{label}</span><div>{firstProfile ? <strong>{value}</strong> : <>{previousRows.get(label)} → <strong>{value}</strong></>}</div></div>)}
+    {changed.map(([label, value]) => <div key={label} data-profile-change={label} style={{ marginTop: 12, lineHeight: 1.5, overflowWrap: 'anywhere' }}><span style={{ color: C.textMuted }}>{label}</span><div>{firstProfile ? <strong>{temperatureText(value)}</strong> : <>{temperatureText(previousRows.get(label))} → <strong>{temperatureText(value)}</strong></>}</div></div>)}
     <details style={{ marginTop: 12 }}><summary style={{ minHeight: 44, padding: '12px 0', cursor: 'pointer' }}>View full Aiden profile</summary>
-      <dl style={{ margin: 0 }}>{aidenProfileRows(after).map(([label, value]) => <div key={label} style={{ margin: '10px 0', lineHeight: 1.5 }}><dt style={{ color: C.textMuted }}>{label}</dt><dd style={{ margin: 0 }}>{value}</dd></div>)}</dl>
+      <dl style={{ margin: 0 }}>{aidenProfileRows(after).map(([label, value]) => <div key={label} style={{ margin: '10px 0', lineHeight: 1.5 }}><dt style={{ color: C.textMuted }}>{label}</dt><dd style={{ margin: 0 }}>{temperatureText(value)}</dd></div>)}</dl>
       <p style={{ lineHeight: 1.5 }}>Choose the serving size on Aiden. The ratio scales with it; grinder settings stay unchanged.</p>
     </details>
     {proposal.status === 'proposed' && onAction && <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>{actions.filter(action => allowed.has(action.mode)).map(action => <ArtifactAction key={action.mode} action={action.mode} label={action.label} status={status} disabled={actionPending} onClick={() => onAction({ mode: action.mode, artifact: proposal })} />)}</div>}
@@ -179,6 +182,7 @@ function AidenProfileCard({ proposal, before, after, status, onAction, actionPen
 }
 
 export function RecipeProposalCard({ proposal = {}, onAction, onPreview, onInspect, actionPending = false }) {
+  const temperatureText = useTemperature().text;
   const before = proposal.before || {};
   const after = proposal.after || {};
   const status = actionPending ? 'applying' : proposal.status || 'proposed';
@@ -200,9 +204,9 @@ export function RecipeProposalCard({ proposal = {}, onAction, onPreview, onInspe
   return <section aria-label={`${proposal.coffeeName || 'Coffee'} recipe change`} data-artifact="recipe_proposal" data-status={status} style={{ width: '100%', boxSizing: 'border-box', padding: 18, border: `1px solid ${C.hairline}`, borderRadius: radius.lg, boxShadow: shadows.e1, background: C.cream }}>
     <div style={{ color: C.textMuted, marginBottom: 6 }}>{[proposal.coffeeName, brewerName(proposal.slotKey, after)].filter(Boolean).join(' · ')}</div>
     <div style={typeScale.h3}>Your next recipe</div>
-    {changedRows.map(([label, oldValue, newValue, unit]) => <div key={label} data-recipe-change={label.toLowerCase()} style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, paddingTop: 12, fontVariantNumeric: 'tabular-nums' }}><span>{label}</span><strong>{amount(oldValue, unit)} → {amount(newValue, unit)}</strong></div>)}
-    {unchangedRows.length > 0 && <p style={{ color: C.textMuted, margin: '12px 0', lineHeight: 1.5 }}>Keep: {unchangedRows.map(([label, , value, unit]) => label === 'Grind' ? `grind ${value}` : label === 'Temperature' ? amount(value, unit) : `${amount(value, unit)} ${label.toLowerCase()}`).join(' · ')}</p>}
-    {steps.length > 0 && <details style={{ marginTop: 12 }}><summary style={{ minHeight: 44, display: 'list-item', alignContent: 'center', cursor: 'pointer' }}>View full recipe</summary><ol style={{ margin: '4px 0 12px', paddingLeft: 22 }}>{steps.map((step, index) => <li key={index} style={{ padding: '6px 0', lineHeight: 1.5 }}>{step.time ? `${step.time} — ` : ''}{step.action}</li>)}</ol></details>}
+    {changedRows.map(([label, oldValue, newValue, unit]) => <div key={label} data-recipe-change={label.toLowerCase()} style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, paddingTop: 12, fontVariantNumeric: 'tabular-nums' }}><span>{label}</span><strong>{temperatureText(amount(oldValue, unit))} → {temperatureText(amount(newValue, unit))}</strong></div>)}
+    {unchangedRows.length > 0 && <p style={{ color: C.textMuted, margin: '12px 0', lineHeight: 1.5 }}>Keep: {unchangedRows.map(([label, , value, unit]) => label === 'Grind' ? `grind ${value}` : label === 'Temperature' ? temperatureText(amount(value, unit)) : `${amount(value, unit)} ${label.toLowerCase()}`).join(' · ')}</p>}
+    {steps.length > 0 && <details style={{ marginTop: 12 }}><summary style={{ minHeight: 44, display: 'list-item', alignContent: 'center', cursor: 'pointer' }}>View full recipe</summary><ol style={{ margin: '4px 0 12px', paddingLeft: 22 }}>{steps.map((step, index) => <li key={index} style={{ padding: '6px 0', lineHeight: 1.5 }}>{step.time ? `${step.time} — ` : ''}{temperatureText(step.action)}</li>)}</ol></details>}
     {showActions && <div data-proposal-actions="true" style={{ display: 'grid', gap: 8, marginTop: 12 }}>
       {ACTIONS.filter(({ mode }) => allowedActions.has(mode)).map(({ mode, label }) => <ArtifactAction key={mode} action={mode} label={label} status={status} disabled={actionPending} onClick={() => onAction({ mode, artifact: proposal })} />)}
     </div>}

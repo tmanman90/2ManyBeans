@@ -10,6 +10,7 @@ import { haptic } from '../lib/haptics';
 import { Toast } from './Toast';
 import { usePreferences } from '../hooks/useUserProfile';
 import { BREW_DEVICES } from '../lib/brewMethods';
+import { temperatureUnit } from '../lib/temperatureUnit.js';
 import { espressoSetupDescription } from '../lib/espressoRecipes';
 import { EspressoEquipmentEditor } from './EspressoEquipmentEditor';
 import { useAuthContext } from '../contexts/AuthContext';
@@ -353,6 +354,18 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast('Grind display updated');
     } catch (err) {
       console.error('[Settings] Grind display update failed:', err);
+      setToast('Failed to save, try again');
+    }
+  };
+
+  const handleTemperatureUnitChange = async (e) => {
+    const val = e.target.value;
+    try {
+      await updatePreferences({ temperatureUnit: val });
+      haptic.light();
+      setToast('Temperature updated');
+    } catch (err) {
+      console.error('[Settings] Temperature update failed:', err);
       setToast('Failed to save, try again');
     }
   };
@@ -939,6 +952,23 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
                 >
                   <option value="default">Grinder Steps</option>
                   <option value="microns">Microns</option>
+                </select>
+                <ChevronRight size={16} color={C.textLight} />
+              </div>
+            </div>
+            <div style={separatorStyle} />
+            {/* Temperature */}
+            <div style={rowStyle}>
+              <span style={rowLabelStyle}>Temperature</span>
+              <div style={rowValueStyle}>
+                <select
+                  aria-label="Temperature"
+                  value={temperatureUnit(preferences)}
+                  onChange={handleTemperatureUnitChange}
+                  style={selectStyle}
+                >
+                  <option value="F">°F</option>
+                  <option value="C">°C</option>
                 </select>
                 <ChevronRight size={16} color={C.textLight} />
               </div>

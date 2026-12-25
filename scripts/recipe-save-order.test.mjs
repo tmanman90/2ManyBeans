@@ -30,6 +30,7 @@ const entry = `
     window.__brew = (device) => h.handleBrewHandBrew(beans[0], null, false, device);
     window.__close = h.closeHandBrewModal;
     window.__minus = () => h.handleCoffeeGramsChange(h.userCoffeeGrams - 1);
+    window.__sourceDose = h.handleSourceCoffeeGramsChange;
     window.__state = { beans: beans.length, shown: h.handBrewRecipe?.coffeeGrams, loading: h.handBrewLoading };
     return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={bean}
       loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
@@ -95,10 +96,10 @@ function startServer(script) {
       try {
         if (control.refuse) throw Object.assign(new Error('Refused'), { code: 'entitlement_check_unavailable' });
         const result = store.execute(command);
-        control.saves.push(`${command.slotKey} ${command.recipe.coffeeGrams}g ok`);
+        control.saves.push(`${command.slotKey} ${command.recipe?.coffeeGrams ?? command.dose}g ok`);
         res.end(JSON.stringify(result));
       } catch (error) {
-        control.saves.push(`${command.slotKey} ${command.recipe.coffeeGrams}g ${error.code}`);
+        control.saves.push(`${command.slotKey} ${command.recipe?.coffeeGrams ?? command.dose}g ${error.code}`);
         res.statusCode = 409;
         res.end(JSON.stringify({ error: error.code, message: error.message }));
       }
@@ -199,7 +200,7 @@ test('recipe saves', async (t) => {
     });
 
     await t.test('a failed SD1 save says so too', async (sub) => {
-      const { page, control } = await open(sub);
+      const { page, control, shown } = await open(sub);
       await page.evaluate(() => window.__close());
       control.refuse = true;
       await page.evaluate(() => { void window.__brew('sd1'); });
@@ -207,7 +208,18 @@ test('recipe saves', async (t) => {
       await retry.waitFor();
       control.refuse = false;
       await retry.click();
-      await until(() => control.store.getBean(BEAN_ID).handBrewRecipes.sd1, 'SD1 recipe saved');
+      const saved = () => control.store.getBean(BEAN_ID).handBrewRecipes.sd1;
+      await until(saved, 'SD1 recipe saved');
+      await retry.waitFor({ state: 'detached' });
+      // A failed dose change says so while the sheet is open.
+      const dose = await shown() + 1;
+      control.refuse = true;
+      await page.evaluate((grams) => window.__sourceDose(grams), dose);
+      await retry.waitFor();
+      assert.notEqual(saved().userCoffeeGrams, dose);
+      control.refuse = false;
+      await retry.click();
+      await until(() => saved().userCoffeeGrams === dose, 'SD1 dose saved');
       await retry.waitFor({ state: 'detached' });
     });
 

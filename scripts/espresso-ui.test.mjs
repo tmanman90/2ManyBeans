@@ -29,7 +29,8 @@ test('a machine starting recipe can be discussed but editing requires the saved 
 
 test('the chat recipe card shows an espresso ratio as 1:N, like the espresso modal', async () => {
   const recipe = buildEspressoRecipe({ bean: { id: 'coffee', roastLevel: 'light' }, setup: { espressoMachine: 'breville-barista-express', espressoBasket: 'stock-double-single-wall', espressoGrinder: 'integrated', espressoSetupConfirmed: true } }).recipe;
-  const bundled = await build({ entryPoints: ['src/components/chat/artifacts/CurrentRecipeCard.jsx'], bundle: true, format: 'cjs', jsx: 'automatic', platform: 'node', write: false });
+  // The card reads a context, so it needs the React that renders it.
+  const bundled = await build({ entryPoints: ['src/components/chat/artifacts/CurrentRecipeCard.jsx'], bundle: true, format: 'cjs', jsx: 'automatic', platform: 'node', external: ['react'], banner: { js: `require = require('node:module').createRequire(${JSON.stringify(import.meta.url)});` }, write: false });
   const directory = await mkdtemp(join(tmpdir(), 'espresso-card-'));
   try {
     const bundlePath = join(directory, 'CurrentRecipeCard.cjs');

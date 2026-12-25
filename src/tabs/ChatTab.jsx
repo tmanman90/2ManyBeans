@@ -27,6 +27,7 @@ import { HAND_BREW_SLOT_KEYS } from '../lib/brewSlots';
 import { buildNewBeanData } from '../lib/beanBuilder';
 import { getPeakStatus, daysOpen } from '../lib/peakStatus';
 import { usePreferences } from '../hooks/useUserProfile';
+import { useTemperature } from '../hooks/useTemperature.js';
 import { usePaywall } from '../hooks/usePaywall.jsx';
 import { RuphusThinking } from '../components/tasting/RuphusThinking';
 import { ChatMessage } from '../components/chat/ChatMessage';
@@ -252,6 +253,7 @@ const historicalStageWater = (stage = {}) => {
 };
 
 export function HistoricalRecipeInspector({ proposal, onClose }) {
+  const { text } = useTemperature();
   if (!proposal?.after) return null;
   const recipe = proposal.after;
   const projection = recipe.sourceProjection || {};
@@ -279,7 +281,7 @@ export function HistoricalRecipeInspector({ proposal, onClose }) {
           {stages.map((stage, index) => (
             <li key={stage.id || index} style={{ padding: '6px 0', lineHeight: 1.45 }}>
               {historicalStageTime(stage) && <span style={{ color: C.textMuted }}>{historicalStageTime(stage)} — </span>}
-              {historicalStageText(stage)}
+              {text(historicalStageText(stage))}
               {historicalStageWater(stage) && <span style={{ color: C.textMuted }}> · {historicalStageWater(stage)}</span>}
               {Number.isFinite(stage.durationSeconds) && <span style={{ color: C.textMuted }}> · over {stage.durationSeconds}s</span>}
               {stage.valve && <span style={{ color: C.textMuted }}> · Valve {stage.valve}</span>}
@@ -627,13 +629,17 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
   const retryingRef = useRef(false);
   const hydrationSignatureRef = useRef('');
   const userTouchedThreadRef = useRef(false);
+  const launchedRef = useRef(false);
   // Blob URLs only (never DataURL strings). DataURL strings don't need
   // revoking and pushing them here would pin huge base64 payloads for the
   // entire session, which is a real memory leak on native.
   const blobUrlsRef = useRef([]);
 
+  // The saved session only seeds the context. ChatTab mounts on the first
+  // chat visit, so when that visit is an Ask Ruphus launch the saved session
+  // finishes loading after it, and it describes the previous conversation.
   useEffect(() => {
-    if (agentEnabled && hydratedContext) {
+    if (agentEnabled && hydratedContext && !launchedRef.current) {
       setAgentContext(hydratedContext);
       agentContextRef.current = hydratedContext;
       agentSessionIdRef.current = hydratedContext.sessionId || null;
@@ -1517,6 +1523,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         apiMessages.current = [];
         liveBrewTurn.current = null;
       }
+      launchedRef.current = true;
       setAgentContext(launchContext);
       agentContextRef.current = launchContext;
       agentSessionIdRef.current = launchContext.sessionId;

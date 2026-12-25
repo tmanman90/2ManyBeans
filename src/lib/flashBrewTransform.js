@@ -2,7 +2,6 @@
 // Deterministic, no AI calls, no side effects.
 
 import { nearestOdeStep, BREW_METHODS, parseTimeString } from './brewMethods.js';
-import { normalizeRecipePhases } from './brewTimerSteps.js';
 
 
 const ICE_FRACTION = 0.4;
@@ -83,6 +82,37 @@ function hotWaterAction(steps, index, dose) {
   ));
 }
 
+// The brew ice goes into the vessel that catches the rinse water, so every
+// rinse and discard has to come before it, however the model words the step.
+const RINSE = String.raw`(?:rinse(?!\s+down)|pre-?(?:heat|wet|warm)|warm\s+the|discard|dump|empty|pour\s+(?:it\s+|the\s+(?:rinse\s+)?water\s+)?(?:out|off|away)|wet\s+the\s+(?:paper\s+)?filter)`;
+const RINSES = new RegExp(String.raw`\b${RINSE}`, 'i');
+const BREW_POUR = String.raw`(?:bloom|pour|saturate|soak|wet)\b[^.;]*?\d+\s*(?:g|grams?|ml)\b`;
+const BREWS = new RegExp(String.raw`\b${BREW_POUR}`, 'i');
+const RINSE_THEN_BREW = new RegExp(String.raw`^(.*\b${RINSE}\b.*?)[.;,]?\s+(?:and\s+)?(?:then\s+)?(${BREW_POUR}.*)$`, 'is');
+
+function splitRinseSteps(steps) {
+  const setup = [];
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index];
+    const action = String(step?.action || '');
+    // One step can hold the rinse and the first pour. Keep the pour timed.
+    const [, before, pour] = action.match(RINSE_THEN_BREW) || [];
+    if (pour && !/\bbloom/i.test(before) && step.waterTotal !== 0) {
+      return {
+        setup: [...setup, { action: `${before}.`, phase: 'prep' }],
+        brew: [{ ...step, action: pour[0].toUpperCase() + pour.slice(1) }, ...steps.slice(index + 1)],
+      };
+    }
+    const rinseOnly = RINSES.test(action) && !/\b(?:bloom|coffee|grounds|pour(?:ing)?\s+to)\b/i.test(action);
+    if (step?.waterTotal > 0 ? !rinseOnly : !RINSES.test(action) && BREWS.test(action)) {
+      return { setup, brew: steps.slice(index) };
+    }
+    setup.push({ ...step, phase: 'prep' });
+  }
+  // Nothing to put on the clock: leave the recipe as it was written.
+  return { setup: [], brew: steps };
+}
+
 function formatTime(totalSeconds) {
   const m = Math.floor(totalSeconds / 60);
   const s = totalSeconds % 60;
@@ -106,22 +136,28 @@ export function transformPourOver(hotRecipe, userDose) {
   // Range times like "0:30-1:10" may not have been repaired to seconds yet.
   const timed = (hotRecipe?.steps || []).map((step) => (
     Number.isFinite(step.timeSeconds) ? step : { ...step, timeSeconds: parseTimeString(step.time) }));
-  const effective = normalizeRecipePhases({ ...hotRecipe, steps: timed });
-  // The sheet hands over a recipe whose coffee and rinse steps it already moved
-  // to prepSteps, so normalizing again finds none.
-  const hotPrep = effective.prepSteps.length ? effective.prepSteps : hotRecipe.prepSteps || [];
-  const steps = effective.steps?.map((step, index, hotSteps) => ({
+  const { setup, brew } = splitRinseSteps(timed);
+  // The clock starts at the first pour. The total stays as written, as in
+  // normalizeRecipePhases, unless the recipe says it includes the setup.
+  const startsAt = Number.isFinite(brew[0]?.timeSeconds) ? brew[0].timeSeconds : 0;
+  const steps = brew.map((step, index) => ({
     ...step,
-    action: hotWaterAction(hotSteps, index, dose),
+    ...(Number.isFinite(step.timeSeconds) ? {
+      timeSeconds: Math.max(0, step.timeSeconds - startsAt),
+      time: formatTime(Math.max(0, step.timeSeconds - startsAt)),
+    } : {}),
+    action: hotWaterAction(brew, index, dose),
     waterTotal: typeof step.waterTotal === 'number' ? Math.round(step.waterTotal * HOT_FRACTION) : step.waterTotal,
     phase: 'brew',
     isIceStep: false,
-  })) || [];
-  const total = Number.isFinite(effective.totalBrewTimeSeconds) ? effective.totalBrewTimeSeconds : null;
+  }));
+  const hotTotal = hotRecipe?.totalBrewTimeSeconds;
+  const total = !Number.isFinite(hotTotal) ? null
+    : hotRecipe.legacyTimingIncludesPrep === true ? Math.max(1, hotTotal - startsAt) : hotTotal;
   // The BrewTimer gate needs strictly ascending times and a total after the
   // last step. Range midpoints can collide, so demote timerReady instead of
   // letting the timer refuse the recipe.
-  const timerReady = effective.timerReady === true && total != null && steps.length > 0
+  const timerReady = hotRecipe?.timerReady === true && total != null && steps.length > 0
     && steps.every((step, index) => Number.isFinite(step.timeSeconds) && (index === 0 || step.timeSeconds > steps[index - 1].timeSeconds))
     && total > steps.at(-1).timeSeconds;
 
@@ -130,7 +166,8 @@ export function transformPourOver(hotRecipe, userDose) {
     coffeeGrams: dose,
     waterGrams: hotWater,
     iceGrams,
-    prepSteps: [...hotPrep, { action: `Add ${iceGrams}g brew ice to the ${icePlacement} before brewing.`, phase: 'prep' }],
+    // The sheet hands over a recipe with its own prepSteps already filled in.
+    prepSteps: [...(hotRecipe.prepSteps || []), ...setup, { action: `Add ${iceGrams}g brew ice to the ${icePlacement} before brewing.`, phase: 'prep' }],
     steps,
     totalBrewTimeSeconds: total,
     totalBrewTime: total != null ? formatTime(total) : hotRecipe.totalBrewTime,
