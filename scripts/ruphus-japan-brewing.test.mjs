@@ -278,8 +278,7 @@ test('Kasuya dose changes preserve active cooling and the full post-pour steep',
   const generate = dose => generateV60HotWithFallback({ configuration: { variant: 'switch', dose, grinder } }).recipe;
   const base = generate(20);
   const original = structuredClone(base);
-  assert.equal(generate(15).totalBrewTime, '3:14');
-  for (let tenths = 100; tenths <= 300; tenths++) {
+  for (let tenths = 150; tenths <= 300; tenths++) {
     const dose = tenths / 10;
     const recipe = generate(dose);
     assert.equal(recipe.ratio, '1:15');
@@ -311,8 +310,7 @@ test('Kasuya dose changes preserve active cooling and the full post-pour steep',
     assert.equal(activePourCue(recipe, timer[2], end + 1, false).coolingTarget, undefined);
     assert.equal(activePourCue(recipe, timer[2], end - 1, true).coolingTarget, 80);
     assert.match(activePourCue(recipe, timer[4], 5000, true).action, /24s after pouring/);
-    // The 20g source drains 100g in 45s; the drain follows the water steeped.
-    assert.equal(timer[6].durationSeconds, Math.round(.45 * (recipe.waterGrams - Math.round(recipe.waterGrams*2/3))));
+    assert.equal(timer[6].durationSeconds, 45);
   }
   assert.deepEqual(base, original);
   assert.deepEqual(generate(23.3).steps.map(s => s.waterTotal), [47,140,233,233,350,350,350]);

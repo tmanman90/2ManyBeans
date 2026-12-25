@@ -14,8 +14,6 @@ import { generateManualSourceTechniqueOption } from '../../src/lib/ruphus/techni
 const params = new URLSearchParams(location.search);
 const recipe = params.has('kasuya')
   ? generateV60HotWithFallback({ configuration: { variant: 'switch', dose: Number(params.get('kasuya')) || 20 } }).recipe
-  : params.has('kasuya46')
-  ? generateV60RecipeForTechnique('kasuya-46-v1', {}, { dose: 20 })
   : params.has('glitchV60') || params.has('mameyaV60')
   ? generateV60RecipeForTechnique(params.has('glitchV60') ? 'glitch-v60-guide' : 'mameya-three-pour', {}, { dose: 20 })
   : params.has('leaves20')

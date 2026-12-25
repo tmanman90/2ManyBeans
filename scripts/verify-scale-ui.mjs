@@ -312,7 +312,6 @@ try {
   // Without a scale, every timed pour names its speed, the last one included.
   for (const [query, pours] of [
     ['kasuya', [[2, '40g total · pour at 5 g/s'], [41, '120g total · pour at 5 g/s'], [50, '200g total · pour at 10 g/s'], [45, '300g total · pour at 11 g/s']]],
-    ['kasuya46', [[46, '120g total · pour at 7 g/s'], [115, '300g total · pour at 6 g/s']]],
   ]) {
     await plain.goto(url + '?' + query);
     await plain.getByText('BREWING', { exact: true }).waitFor();

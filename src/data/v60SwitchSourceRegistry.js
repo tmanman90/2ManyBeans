@@ -13,7 +13,7 @@ export const V60_SWITCH_SOURCES = Object.freeze([
     canonicalUrl: 'https://www.youtube.com/watch?v=4FeUp_zNiiY&t=317s', publication: 'New Hybrid Method (2025)',
     evidenceType: 'adapted-secondary', evidenceTier: 'adapted-secondary-corroborated', status: 'adapted', brewer: 'Switch',
     doseGrams: 20, ratio: 15, temperaturePhase1C: 90, temperaturePhase2C: 80,
-    notes: 'Video brew clock at 20g: third pour about 1:31–1:38, water added to kettle around 1:58, final pour 2:15–2:23, release around 2:47. App targets 80°C, rounds pour durations and preserves 24s after pouring. Published drain at 20g is 45s for the 100g closed pour (valve open 2:45, done 3:30: baristai.net/recipes/shops/philocoffea-switch-20g and timer.coffee, both citing this video); other doses scale it by that pour. Other doses are adaptations.',
+    notes: 'Video brew clock at 20g: third pour about 1:31–1:38, water added to kettle around 1:58, final pour 2:15–2:23, release around 2:47. App targets 80°C, rounds pour durations and preserves 24s after pouring. Other doses are adaptations.',
   },
   {
     id: 'kasuya-hybrid-resolved', author: 'Tetsu Kasuya (God/Devil Method)',

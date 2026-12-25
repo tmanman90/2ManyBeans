@@ -12,7 +12,7 @@ import {
 import { V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceById } from '../data/v60SwitchSourceRegistry.js';
 
 export const V60_SWITCH_ENGINE_VERSION = 'v60-switch-engine-v1';
-export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v8-kasuya-drain';
+export const V60_SWITCH_RULES_VERSION = 'v60-switch-rules-v7-kasuya-flow';
 export const KASUYA_HYBRID = 'kasuya-new-hybrid-2025';
 export const V60_SWITCH_PHASE_CONTRACT_VERSION = 1;
 
@@ -247,9 +247,7 @@ export function generateKasuyaSwitch(intent = {}, configuration = {}) {
   const steepAt = lastAt + durations[3];
   const steepSeconds = 24;
   const releaseAt = steepAt + steepSeconds;
-  // The source drains its 100g closed pour in 45s. A smaller dose steeps less
-  // water, so it drains sooner.
-  const finish = releaseAt + round(45 * (waterGrams - targets[2]) / 100);
+  const finish = releaseAt + 45;
   const step = (i, at, name, phase, action) => ({
     time: timeLabel(at), timeSeconds: at, name, phase, action, waterTotal: targets[i], pourSeconds: durations[i],
     ...(i >= 2 && { gramsPerSecond: rates[i] }),
@@ -287,7 +285,7 @@ export function generateKasuyaSwitch(intent = {}, configuration = {}) {
     reasonCodes: ['SWITCH_HYBRID_DEFAULT', 'SWITCH_KASUYA_2025'], confidence: intent.confidence || 'low', evidenceHash: intent.evidenceHash || null,
     sourceRegistryVersion: V60_SWITCH_SOURCE_REGISTRY_VERSION, sourceIds: [source.id, 'hario-primary'],
     reasoning: 'Tetsu Kasuya’s 2025 Hybrid starts with a closed bloom. Two open pours lead into a cooler final steep.'
-      + (config.dose !== source.doseGrams ? ' Pour and drain times are adapted from 20g to keep the same pace.' : ''),
+      + (config.dose !== source.doseGrams ? ' Pour times are adapted from 20g to keep the same pace.' : ''),
     tips: `Steep for ${steepSeconds}s after the final pour. With a connected scale, cooling and steeping start at the water targets. Aim to finish draining around ${timeLabel(finish)}.`,
   };
   const validation = validateV60SwitchCandidate(recipe);
