@@ -9,7 +9,7 @@ import { today } from '../lib/peakStatus';
 import { deleteBeanPhoto } from '../lib/storage';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
 import { attemptCompletionCommand, buildTimingEvent, mergeTimingEvent, timingMemoryLearns } from '../lib/brewTimingMemory';
-import { commandForBeanUpdate, createSaveIds, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
+import { commandForBeanUpdate, createSaveIds, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, recipelessGrindUpdate, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
 import { ruphusClientVersion } from '../lib/ruphus/census';
 
 // Normalize legacy atmosSlot field to jarSlot on read (migration shim, added 2026-04-05)
@@ -224,9 +224,9 @@ export const useAppData = (uid) => {
 
   const updateBean = useCallback(async (beanId, updates) => {
     if (!uid) return;
-    const slotlessUpdate = slotlessRecipeUpdate(beansStateRef.current.find((item) => item.id === beanId), updates);
-    if (!slotlessUpdate && isProtectedRecipeUpdate(updates)) {
-      const bean = beansStateRef.current.find((item) => item.id === beanId);
+    const bean = beansStateRef.current.find((item) => item.id === beanId);
+    const directUpdate = slotlessRecipeUpdate(bean, updates) || recipelessGrindUpdate(bean, updates);
+    if (!directUpdate && isProtectedRecipeUpdate(updates)) {
       if (!bean) throw new Error('This bean is no longer available.');
       const protectedUpdates = protectedRecipeUpdates(updates);
       try {
@@ -259,7 +259,7 @@ export const useAppData = (uid) => {
     }
     const beanRef = doc(db, 'users', uid, 'beans', beanId);
     await updateDoc(beanRef, {
-      ...(slotlessUpdate || updates),
+      ...(directUpdate || updates),
       clientVersion: ruphusClientVersion(),
       clientVersionUpdatedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

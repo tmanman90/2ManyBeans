@@ -31,6 +31,7 @@ const entry = `
   import { useAppData } from './src/hooks/useAppData.js';
   import { useHandBrew } from './src/hooks/useHandBrew.js';
   import { HandBrewModal } from './src/components/HandBrewModal.jsx';
+  import { EditBeanModal } from './src/components/EditBeanModal.jsx';
   function App() {
     const { beans, updateBean } = useAppData('user-1');
     const h = useHandBrew(updateBean, async () => {});
@@ -40,7 +41,14 @@ const entry = `
       deviceKey={h.handBrewRecipe?.device} loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
       userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange} onPersistDose={h.persistDose} />;
   }
-  createRoot(document.getElementById('root')).render(<App />);`;
+  function Edit() {
+    const { beans, updateBean } = useAppData('user-1');
+    const [open, setOpen] = React.useState(true);
+    window.__open = () => setOpen(true);
+    return beans[0] ? <EditBeanModal open={open} onClose={() => setOpen(false)} bean={beans[0]} updateBean={updateBean} uid="user-1"
+      isNewBean={location.search === '?new'} deleteBean={async (id) => { window.__deleted = id; }} /> : null;
+  }
+  createRoot(document.getElementById('root')).render(['?edit', '?new'].includes(location.search) ? <Edit /> : <App />);`;
 const mocks = {
   'firebase/firestore': `const none = () => ({});
     const read = async (path) => ({ docs: (await (await fetch('/docs?' + path)).json()).map((row) => ({ id: row.id, data: () => row })) });
@@ -57,9 +65,9 @@ const mocks = {
     export { none as addDoc, none as setDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
       none as query, none as where, none as getDoc, none as deleteField, none as runTransaction };`,
   'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "user-1", getIdToken: async () => "placeholder" } });',
-  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => true, getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {}',
+  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => true, getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {} export const buildRequestInit = () => ({}); export class CapacitorException extends Error {}',
   'firebase.js': 'export const db = {};',
-  'storage.js': 'export const deleteBeanPhoto = async () => {};',
+  'storage.js': 'export const deleteBeanPhoto = async () => {}; export const uploadOriginalPhoto = async () => null;',
   'offlineCache.js': 'export const cacheRead = async () => null; export const cacheWrite = async () => {};',
   'apiBase.js': 'export const API_BASE = ""; export const RUPHUS_API_BASE = ""; export const ruphusApiUrl = (path) => path;',
   'fetchWithRetry.js': `export const fetchWithRetry = async () => (await fetch('/api/openai', { method: 'POST' })).json();`,
@@ -67,6 +75,7 @@ const mocks = {
     export const usePreferences = () => ({ preferences, updatePreferences: async () => {} });`,
   'AuthContext.jsx': 'export const useAuthContext = () => ({ user: { uid: "user-1" } });',
   'usePaywall.jsx': 'export const usePaywall = () => ({ requirePlan: async () => true });',
+  'SubscriptionContext.jsx': 'export const useSubscription = () => ({ hasPro: true, hasUltra: true, planKnown: true });',
 };
 
 async function compile() {
@@ -89,7 +98,7 @@ async function compile() {
 function startServer(script) {
   const v60 = { ...generateV60Recipe({}, { dose: 15 }), userCoffeeGrams: 15 };
   const store = createMemoryCommandStore({ uid: 'user-1' });
-  store.seedBean(BEAN_ID, { name: 'Test bean', process: 'Washed', roastLevel: 'Medium', beanResearch: { cupStructureFamily: 'medium-washed' }, handBrewRecipes: { v60 }, handBrewRecipe: v60 });
+  store.seedBean(BEAN_ID, { name: 'Test bean', roaster: 'Placeholder', process: 'Washed', roastLevel: 'Medium', beanResearch: { cupStructureFamily: 'medium-washed' }, handBrewRecipes: { v60 }, handBrewRecipe: v60 });
   const log = { generated: 0, commands: [], refuse: false };
   const server = createServer(async (req, res) => {
     let body = '';
@@ -219,4 +228,64 @@ test('slotless recipes survive a relaunch with their dose', async (t) => {
   } finally {
     await browser.close();
   }
+});
+
+// The command service only takes a grind for a bean with an Aiden recipe, and
+// Edit Bean stayed on "Saving..." after any failed save (found 2026-12-25).
+test('Edit Bean saves a grind without an Aiden recipe and shows a failed save', async (t) => {
+  const { store, log, server, url } = await startServer(await compile());
+  const browser = await chromium.launch({ headless: true });
+  t.after(async () => { await browser.close(); server.closeAllConnections(); server.close(); });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(8000);
+  await page.goto(`${url}/?edit`);
+  const save = page.getByRole('button', { name: 'Save Changes' });
+  const grind = page.getByPlaceholder('4.0');
+  const sheet = page.getByText('Edit Bean', { exact: true });
+  const alert = page.getByRole('alert');
+  const openGrind = () => page.getByText('Grind Settings').click();
+  await openGrind();
+  await grind.fill('5.5');
+  await page.locator('input[value="Test bean"]').fill('Renamed bean');
+
+  log.refuse = true;
+  await save.click();
+  await alert.getByText('Your changes are not saved yet. Please try again.').waitFor();
+  assert.equal(await grind.inputValue(), '5.5', 'what was typed stays');
+  assert.equal(store.getBean(BEAN_ID).aidenGrind, undefined);
+
+  log.refuse = false;
+  await save.click();
+  await sheet.waitFor({ state: 'detached' });
+  assert.deepEqual(store.getBean(BEAN_ID).aidenGrind, { singleServe: 5.5, batch: null });
+  assert.equal(store.getBean(BEAN_ID).name, 'Renamed bean');
+
+  await page.evaluate(() => window.__open());
+  assert.equal(await alert.count(), 0);
+  await openGrind();
+  await grind.fill('');
+  await save.click();
+  await sheet.waitFor({ state: 'detached' });
+  assert.equal(store.getBean(BEAN_ID).aidenGrind, null, 'cleared');
+  assert.deepEqual(log.commands, [], 'no recipe command is sent');
+
+  // Discard still removes a new bean whose save failed.
+  await page.goto(`${url}/?new`);
+  await page.locator('input[value="Renamed bean"]').fill('New bean');
+  log.refuse = true;
+  await page.getByRole('button', { name: 'Add Bean' }).click();
+  await alert.waitFor();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await page.waitForFunction((id) => window.__deleted === id, BEAN_ID);
+  log.refuse = false;
+
+  // With an Aiden recipe the grind still goes through the command.
+  store.seedBean(BEAN_ID, { ...store.getBean(BEAN_ID), aidenRecipe: { method: 'aiden', device: 'aiden', mode: 'hot' } });
+  await page.goto(`${url}/?edit`);
+  await openGrind();
+  await grind.fill('6');
+  await save.click();
+  await sheet.waitFor({ state: 'detached' });
+  assert.deepEqual(log.commands, ['aiden']);
+  assert.deepEqual(store.getBean(BEAN_ID).aidenGrind, { singleServe: 6, batch: null });
 });

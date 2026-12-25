@@ -387,7 +387,7 @@ test('recipe saves', async (t) => {
     });
 
     await t.test('an earlier Aiden grind is saved again too', async (sub) => {
-      const { page, control, push } = await open(sub);
+      const { page, control, push } = await open(sub, { platform: 'web' });
       control.store.seedBean(BEAN_ID, { ...control.store.getBean(BEAN_ID), aidenRecipe: { method: 'aiden', device: 'aiden', mode: 'hot' } });
       await push();
       for (const singleServe of [5, 6, 5, 6, 5]) {
