@@ -58,6 +58,25 @@ test('Ruphus treats extra water as an observation, including follow-ups without 
   }
 });
 
+test('Switch taste advice is grind first, and the longer steep stays off recipes that open partway', () => {
+  const onSwitch = { status: 'locked', slot: 'v60_hot', displayName: 'hot Switch 03' };
+  const named = buildDynamicEvidenceBlock({ userText: 'My Kasuya Switch cup was sharp and watery.', methodBinding: onSwitch });
+  const followUp = buildDynamicEvidenceBlock({ userText: 'It was sharp and watery', methodBinding: onSwitch });
+  for (const source of [named, followUp, SHOP_RECIPE_KNOWLEDGE]) {
+    assert.match(source, /sour, sharp or thin, suggest one small step finer first/);
+    assert.match(source, /still thin, keep the valve closed about 30 seconds longer next time, only on a recipe whose valve stays closed from the first pour/);
+    assert.match(source, /opens partway, including Kasuya Hybrid and Kasuya Open Bloom, give only the grind and water advice/);
+    assert.match(source, /good but weak, keep the grind and use a little less water/);
+    assert.doesNotMatch(source, /10 seconds longer closed|before changing grind/);
+  }
+  // Never carried to another brewer when the user has not named the Switch.
+  for (const [slot, displayName] of [['v60_hot', 'hot V60'], ['kalita_hot', 'hot Kalita 155'], ['sd1_hot', 'SD1']]) {
+    const other = buildDynamicEvidenceBlock({ userText: 'It was sharp and watery', methodBinding: { status: 'locked', slot, displayName } });
+    assert.match(other, /<POUR_OVER_FEEDBACK>/);
+    assert.doesNotMatch(other, /30 seconds longer|small step finer first/);
+  }
+});
+
 async function scenario({ size, userText = request, conversation, ledger, dose = null, prior = [], roastLevel = 'Dark', capabilities = addRuphusAgentCapabilities().commandCapabilities,
   contextRef = { surface: 'direct' }, evidenceByteCap = 16000, explanation = null,
   v60 = generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 20, grinder }) } = {}) {
