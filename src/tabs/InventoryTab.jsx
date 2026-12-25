@@ -108,6 +108,7 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
   const { handleLearn, ruphusProps } = useProfessorRuphus(updateBean, tastings, getBeanById);
   const aiden = useAidenBrew(updateBean);
   const handBrew = useHandBrew(updateBean, saveHandBrewTiming);
+  const currentBrewBean = beans.find((item) => item.id === handBrew.handBrewBean?.id) || handBrew.handBrewBean;
   const espresso = useEspressoBrew();
   const openEspresso = (bean) => { if (bean) espresso.handleBrewEspresso(bean); };
   const openEspressoChat = () => {
@@ -554,11 +555,12 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
         error={handBrew.handBrewError}
         phase={handBrew.handBrewPhase}
         onRetry={handBrew.onRetry}
+        onRetrySave={handBrew.onRetrySave}
         onRegenerate={handBrew.onRegenerate}
         onKalitaSizeChange={handBrew.handleKalitaSizeChange}
         onV60VariantChange={handBrew.handleV60VariantChange}
         onKalitaIcedChillingMethodChange={handBrew.handleKalitaIcedChillingMethodChange}
-        bean={handBrew.handBrewBean}
+        bean={currentBrewBean}
         onStartTasting={onStartTastingSession}
         userCoffeeGrams={handBrew.userCoffeeGrams}
         onCoffeeGramsChange={handBrew.handleCoffeeGramsChange}

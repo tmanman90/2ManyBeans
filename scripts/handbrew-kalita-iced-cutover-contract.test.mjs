@@ -20,7 +20,7 @@ assert.match(hook, /attachHandBrewBeanId/);
 assert.match(hook, /chillingMethod/);
 assert.match(hook, /onRegenerate:[\s\S]*chillingMethod: handBrewRecipe\?\.device === 'kalita'/);
 assert.match(hook, /Could not save the chilling method\. Your previous recipe is still selected\./);
-assert.match(hook, /iced cache repair persistence failed/);
+assert.match(hook, /void saveShownRecipe\(rid, bean\.id, \{ \[`handBrewIcedRecipes/);
 assert.match(hook, /setHandBrewIcedRecipe\(null\)[\s\S]*setHandBrewIcedLoading\(true\)/);
 assert.match(modal, /isDeterministicKalitaHot\(displayRecipe\)/);
 assert.match(modal, /icedRecipe\?\.icedModeLabel/);

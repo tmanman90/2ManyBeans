@@ -670,7 +670,7 @@ const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) =>
 );
 
 export const HandBrewModal = ({
-  open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, loading, error, phase, onRetry, onRegenerate,
+  open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, loading, error, phase, onRetry, onRetrySave = null, onRegenerate,
   extraFooter, bean, attemptId = null, revisionId = null, provenanceSource = null, recipeProvenance = null, onStartTasting, onOpenRuphus = null, onDismissAttempt = null,
   userCoffeeGrams, onCoffeeGramsChange, onPersistDose,
   deviceKey, onKalitaSizeChange, onV60VariantChange, onKalitaIcedChillingMethodChange, onSaveTimingEvent, onSourceCoffeeGramsChange,
@@ -789,7 +789,7 @@ export const HandBrewModal = ({
     <Btn variant="ghost" disabled={!ready}
       onClick={() => onOpenRuphus(recipeLaunchContext(mode, displayedRecipe), handBrewQuestion(displayedRecipe, device, mode))}
       style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>
-      {ready ? 'Ask Ruphus about this recipe' : 'Waiting for this recipe to sync'}
+      {ready ? 'Ask Ruphus about this recipe' : onRetrySave ? 'Save this recipe to ask Ruphus' : 'Waiting for this recipe to sync'}
     </Btn>
   );
 
@@ -943,6 +943,14 @@ export const HandBrewModal = ({
       )}
       {/* Quick Recipe's brewer picker, so a failed recipe is not a dead end */}
       {error && !recipe && extraFooter}
+
+      {/* The recipe is on screen, but saving it (or its brewer setting) failed */}
+      {error && recipe && !previewMode && !attemptId && (
+        <div role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 12, lineHeight: 1.45 }}>
+          {error}
+          {onRetrySave && <Btn variant="secondary" onClick={onRetrySave} style={{ width: '100%', justifyContent: 'center', marginTop: 10, minHeight: 44 }}>Try saving again</Btn>}
+        </div>
+      )}
 
       {/* Hot recipe display */}
       {recipe && !icedMode && (

@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
+
+// 2026-12-25: Tal set a V60 to 10 g and the sheet stayed on "Waiting for this
+// recipe to sync". A dose change queued behind one still saving named the old
+// revision, the server refused it, and the sheet hid the error.
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const BEAN_ID = 'bean-placeholder-001';
+
+// The real data hook, brew hook and sheet. Only Firestore, sign-in and the
+// network are replaced; recipe commands reach the real command code.
+const entry = `
+  import React from 'react';
+  import { createRoot } from 'react-dom/client';
+  import { useAppData } from './src/hooks/useAppData.js';
+  import { useHandBrew } from './src/hooks/useHandBrew.js';
+  import { HandBrewModal } from './src/components/HandBrewModal.jsx';
+  function App() {
+    const { beans, updateBean, refetch } = useAppData('user-1');
+    const h = useHandBrew(updateBean, async () => {});
+    const bean = beans.find((item) => item.id === h.handBrewBean?.id) || h.handBrewBean;
+    window.__refetch = refetch;
+    window.__brew = (device) => h.handleBrewHandBrew(beans[0], null, false, device);
+    window.__close = h.closeHandBrewModal;
+    window.__minus = () => h.handleCoffeeGramsChange(h.userCoffeeGrams - 1);
+    window.__state = { beans: beans.length, shown: h.handBrewRecipe?.coffeeGrams, loading: h.handBrewLoading };
+    return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={bean}
+      loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
+      userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange} onOpenRuphus={() => {}} />;
+  }
+  createRoot(document.getElementById('root')).render(<App />);`;
+const mocks = {
+  'firebase/firestore': `const none = () => ({});
+    const docs = (rows) => ({ docs: rows.map((row) => ({ id: row.id, data: () => row })) });
+    const read = async (path) => docs(await (await fetch('/docs?' + path)).json());
+    export const collection = (db, ...path) => path.join('/');
+    export const getDocs = read;
+    export const onSnapshot = (path, next) => { const push = async () => next(await read(path)); (window.__push ||= []).push(push); push(); return () => {}; };
+    export { none as doc, none as addDoc, none as setDoc, none as updateDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
+      none as query, none as where, none as getDoc, none as deleteField, none as runTransaction };`,
+  'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "user-1", getIdToken: async () => "placeholder" } });',
+  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search === "?native", getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {}',
+  'firebase.js': 'export const db = {};',
+  'storage.js': 'export const deleteBeanPhoto = async () => {};',
+  'offlineCache.js': 'export const cacheRead = async () => null; export const cacheWrite = async () => {};',
+  'apiBase.js': 'export const API_BASE = ""; export const RUPHUS_API_BASE = ""; export const ruphusApiUrl = (path) => path;',
+  'useUserProfile.jsx': `const preferences = { brewMethod: 'v60', grinder: 'fellow-ode-gen2', v60Variant: new URLSearchParams(location.hash.slice(1)).get('variant') || 'classic' };
+    export const usePreferences = () => ({ preferences, updatePreferences: async () => {} });`,
+  'AuthContext.jsx': 'export const useAuthContext = () => ({ user: { uid: "user-1" } });',
+  'usePaywall.jsx': 'export const usePaywall = () => ({ requirePlan: async () => true });',
+  // The one brewer path that asks a model for its recipe.
+  'handbrew.js': `export const generateHandBrewRecipe = async (bean, research, preferences, device) => ({ device, title: 'Placeholder recipe', coffeeGrams: 20, waterGrams: 320, ratio: '1:16', steps: [{ time: '0:00', action: 'Pour', waterTotal: 320 }] });
+    export const repairHandBrewRecipe = () => {};`,
+  'beanResearch.js': 'export const researchBean = async () => null; export const buildBeanDescription = () => "";',
+};
+
+async function compile() {
+  const result = await build({
+    stdin: { contents: entry, resolveDir: root, loader: 'jsx' },
+    bundle: true, write: false, format: 'iife', jsx: 'automatic', loader: { '.png': 'empty', '.mp4': 'empty' },
+    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+    plugins: [{ name: 'mock-boundaries', setup(builder) {
+      builder.onResolve({ filter: /^(firebase\/(firestore|auth)|@capacitor\/core)$/ }, (args) => ({ path: args.path, namespace: 'mock' }));
+      builder.onLoad({ filter: /.*/, namespace: 'mock' }, (args) => ({ contents: mocks[args.path], loader: 'js' }));
+      builder.onLoad({ filter: /\.jsx?$/ }, (args) => {
+        const name = args.path.split('/').at(-1);
+        return args.path.startsWith(`${root}src/`) && Object.hasOwn(mocks, name) ? { contents: mocks[name], loader: 'js' } : undefined;
+      });
+    } }],
+  });
+  return result.outputFiles[0].text;
+}
+
+function startServer(script) {
+  const store = createMemoryCommandStore({ uid: 'user-1' });
+  store.seedBean(BEAN_ID, { name: 'Test bean', roaster: 'Placeholder', process: 'Washed', roastLevel: 'Light', beanResearch: { roastLevel: 'light' } });
+  const control = { store, saves: [], waiting: [], hold: false, refuse: false, holdReads: false, reads: [] };
+  const held = (list) => new Promise((resolve) => { list.push(resolve); });
+  control.release = (list) => list.splice(0).forEach((resolve) => resolve());
+  const server = createServer(async (req, res) => {
+    if (req.url.startsWith('/docs')) {
+      const rows = req.url.endsWith('beans') ? store.snapshot().beans : [];
+      if (control.holdReads) await held(control.reads);
+      res.end(JSON.stringify(rows));
+    } else if (req.url === '/api/recipe-command') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const command = JSON.parse(body);
+      delete command.clientVersion; delete command.commandCapabilities;
+      if (control.hold) await held(control.waiting);
+      try {
+        if (control.refuse) throw Object.assign(new Error('Refused'), { code: 'entitlement_check_unavailable' });
+        const result = store.execute(command);
+        control.saves.push(`${command.slotKey} ${command.recipe.coffeeGrams}g ok`);
+        res.end(JSON.stringify(result));
+      } catch (error) {
+        control.saves.push(`${command.slotKey} ${command.recipe.coffeeGrams}g ${error.code}`);
+        control.refusal = error.message;
+        res.statusCode = 409;
+        res.end(JSON.stringify({ error: error.code, message: error.message }));
+      }
+    } else {
+      res.setHeader('Content-Type', req.url === '/app.js' ? 'text/javascript' : 'text/html');
+      res.end(req.url === '/app.js' ? script : '<!doctype html><div id="root"></div><script src="/app.js"></script>');
+    }
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ control, server, url: `http://127.0.0.1:${server.address().port}` })));
+}
+
+const until = async (check, label) => {
+  const end = Date.now() + 8000;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error(`Timed out: ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+
+test('recipe saves', async (t) => {
+  const script = await compile();
+  const browser = await chromium.launch({ headless: true });
+  const open = async (sub, { platform = 'native', device = 'v60', variant = 'classic' } = {}) => {
+    const { control, server, url } = await startServer(script);
+    sub.after(() => { server.closeAllConnections(); server.close(); });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(8000);
+    await page.goto(`${url}/?${platform}#variant=${variant}`);
+    await page.waitForFunction(() => window.__state?.beans === 1);
+    const saved = () => control.store.getBean(BEAN_ID).handBrewRecipes?.[device]?.coffeeGrams;
+    const ask = page.getByRole('button', { name: 'Ask Ruphus about this recipe' });
+    const push = () => page.evaluate(() => Promise.all((window.__push || []).map((send) => send())));
+    // Save a first recipe and reopen it, so there is a revision to build on.
+    await page.evaluate((name) => { void window.__brew(name); }, device);
+    await until(() => saved() && page.evaluate(() => !window.__state.loading), 'first save');
+    await push();
+    await page.evaluate(() => window.__close());
+    await page.evaluate((name) => { void window.__brew(name); }, device);
+    await ask.waitFor();
+    control.saves.length = 0;
+    const minus = () => page.evaluate(() => window.__minus());
+    const shown = () => page.evaluate(() => window.__state.shown);
+    return { page, control, saved, ask, push, minus, shown };
+  };
+
+  const cases = [
+    { platform: 'native', device: 'v60' },
+    { platform: 'web', device: 'v60' },
+    { platform: 'native', device: 'v60', variant: 'switch' },
+    { platform: 'native', device: 'kalita' },
+  ];
+  try {
+    await Promise.all(cases.map((options) => t.test(`a dose changed while the last one is saving is saved too (${Object.values(options).join(' ')})`, async (sub) => {
+      const { control, saved, ask, push, minus, shown } = await open(sub, options);
+      const start = await shown();
+      control.hold = true;
+      await minus();
+      await until(() => control.waiting.length === 1, 'first dose reaches the server');
+      await minus();
+      await until(async () => await shown() === start - 2, 'second dose on screen');
+      control.hold = false;
+      control.release(control.waiting);
+      await until(() => control.saves.some((line) => line.includes(`_hot ${start - 2}g`)), 'second dose reaches the server');
+      assert.deepEqual(control.saves.filter((line) => !line.endsWith(' ok')), []);
+      assert.equal(saved(), start - 2);
+      await until(async () => { await push(); return ask.isVisible(); }, 'the sheet sees the save');
+    })));
+
+    await t.test('a refresh that started before the save does not hide it', async (sub) => {
+      const { page, control, saved, ask, minus, shown } = await open(sub);
+      const start = await shown();
+      control.holdReads = true;
+      await page.evaluate(() => { void window.__refetch(); });
+      await until(() => control.reads.length === 2, 'older refresh under way');
+      control.holdReads = false;
+      await minus();
+      await until(() => control.saves.length === 2, 'dose saved');
+      control.release(control.reads);
+      await ask.waitFor({ timeout: 8000 });
+      assert.equal(saved(), start - 1);
+    });
+
+    await t.test('a failed save says so, and trying again saves the recipe on screen', async (sub) => {
+      const { page, control, saved, ask, minus, shown } = await open(sub);
+      const start = await shown();
+      control.refuse = true;
+      await minus();
+      const alert = page.getByRole('alert');
+      await alert.waitFor();
+      assert.match(await alert.innerText(), /This recipe is not saved yet\. You can still brew it\./);
+      assert.equal(await page.getByText('Waiting for this recipe to sync').count(), 0);
+      assert.equal(saved(), start);
+      control.refuse = false;
+      await page.getByRole('button', { name: 'Try saving again' }).click();
+      await ask.waitFor();
+      assert.equal(await alert.count(), 0);
+      assert.equal(saved(), start - 1);
+    });
+
+    await t.test('a failed SD1 save says so too', async (sub) => {
+      const { page, control } = await open(sub);
+      await page.evaluate(() => window.__close());
+      control.refuse = true;
+      await page.evaluate(() => { void window.__brew('sd1'); });
+      const retry = page.getByRole('button', { name: 'Try saving again' });
+      await retry.waitFor();
+      control.refuse = false;
+      await retry.click();
+      await until(() => control.store.getBean(BEAN_ID).handBrewRecipes.sd1, 'SD1 recipe saved');
+      await retry.waitFor({ state: 'detached' });
+    });
+
+    // Delete with isUnknownSlotRefusal, once the server saves these brewers.
+    for (const device of ['chemex', 'aeropress', 'french-press']) {
+      await t.test(`${device}: no message when the server has no slot for it, but a real failure still shows`, async (sub) => {
+        const { page, control } = await open(sub);
+        const brew = async () => {
+          await page.evaluate(() => window.__close());
+          await page.evaluate((name) => { void window.__brew(name); }, device);
+          await until(() => page.evaluate(() => window.__state.shown === 20 && !window.__state.loading), 'recipe on screen');
+        };
+        const alert = page.getByRole('alert');
+        await brew();
+        assert.equal(control.saves.length, 1);
+        assert.match(control.refusal, /^Unknown recipe slot/);
+        assert.equal(await alert.count(), 0);
+        control.refuse = true;
+        await brew();
+        await alert.waitFor();
+        assert.match(await alert.innerText(), /This recipe is not saved yet/);
+      });
+    }
+
+    await t.test('trying again works when only the hot half was saved', async (sub) => {
+      const { page, control, ask, minus } = await open(sub);
+      control.hold = true;
+      await minus();
+      await until(() => control.waiting.length === 1, 'hot save');
+      control.release(control.waiting);
+      await until(() => control.waiting.length === 1, 'iced save');
+      control.refuse = true;
+      control.hold = false;
+      control.release(control.waiting);
+      await page.getByRole('alert').waitFor();
+      control.refuse = false;
+      await page.getByRole('button', { name: 'Try saving again' }).click();
+      await ask.waitFor();
+      assert.deepEqual(control.saves.slice(-2).map((line) => line.endsWith(' ok')), [true, true]);
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('every sheet that offers Ruphus gets the live bean and the save retry', () => {
+  for (const tab of ['RotationTab', 'InventoryTab']) {
+    const source = readFileSync(new URL(`../src/tabs/${tab}.jsx`, import.meta.url), 'utf8');
+    const sheet = source.slice(source.indexOf('<HandBrewModal')).split('/>')[0];
+    assert.match(sheet, /bean=\{currentBrewBean\}/, tab);
+    assert.match(sheet, /onRetrySave=\{handBrew\.onRetrySave\}/, tab);
+  }
+});
