@@ -47,12 +47,38 @@ function shiftGrindFiner(grindSize, steps) {
 }
 
 
-// Step text carries its own gram targets, so it takes the same hot-water split
-// as waterTotal. The coffee dose is not water and stays as written.
-function hotWaterAction(action, dose) {
+// Step text carries its own gram targets, so water amounts take the same hot
+// split as waterTotal. The recipes are written by a model and word the coffee
+// dose many ways, so a number near the dose counts as coffee unless the words
+// around it, or the step's own water target, say it is water.
+const COFFEE_NEXT = /^\s*(?:of\s+)?(?:(?!(?:to|over|onto|into|on|in|around|through|across|for|with|and|water)\b)[\w-]+\s+){0,4}(?:coffee|grounds|beans)\b/i;
+const COFFEE_JUST_BEFORE = /\b(?:coffee|grounds|beans|dose)\b[\s(:=-]*(?:(?:dose|of|is|at)\b[\s(:=-]*)*$/i;
+const WATER_NEXT = /^\s*(?:of\s+)?(?:[\w-]+\s+){0,2}water\b/i;
+const VERBS = /\b(?:pour|bloom|wet|saturate|soak|fill|top|add|grind|weigh|dose|tip|put|place|load|use|measure)(?:ing|s)?\b/gi;
+const WATER_VERB = /^(?:pour|bloom|wet|saturat|soak|fill|top)/i;
+const DRY_CUE = /\b(?:grind|weigh|level|tare)/i;
+const COFFEE_CUE = /\b(?:coffee|grounds|beans|dose|grind|weigh|level|bed)\b/i;
+
+function isCoffeeDose(value, before, after, dose, addedWater) {
+  if (COFFEE_NEXT.test(after)) return true;
+  if (WATER_NEXT.test(after)) return false;
+  const start = before.split(/[.;,]|\bthen\b/i).at(-1);
+  const clause = start + after.split(/[.;,]|\bthen\b/i)[0];
+  const waterVerb = WATER_VERB.test(start.match(VERBS)?.at(-1) || '');
+  if (!waterVerb && COFFEE_JUST_BEFORE.test(start) && !/\bwater\b/i.test(start)) return true;
+  if (Math.abs(value - dose) > 0.5) return false;
+  return addedWater.includes(value)
+    ? !waterVerb && COFFEE_CUE.test(clause)
+    : !waterVerb || DRY_CUE.test(clause);
+}
+
+function hotWaterAction(steps, index, dose) {
+  const { action, waterTotal } = steps[index];
   if (typeof action !== 'string') return action;
-  return action.replace(/(\d+(?:\.\d+)?)(\s*)(grams?|g)\b(?=((?:\s+[\w-]+){0,4}))/gi, (match, value, gap, unit, next) => (
-    Number(value) === dose && /\b(?:coffee|grounds)\b/i.test(next) && !/\bwater\b/i.test(next)
+  const previous = steps[index - 1]?.waterTotal || 0;
+  const addedWater = waterTotal > previous ? [waterTotal, waterTotal - previous] : [];
+  return action.replace(/(\d+(?:\.\d+)?)(\s*)(grams?|g)\b/gi, (match, value, gap, unit, offset) => (
+    isCoffeeDose(Number(value), action.slice(0, offset), action.slice(offset + match.length), dose, addedWater)
       ? match
       : `${Math.round(Number(value) * HOT_FRACTION)}${gap}${unit}`
   ));
@@ -102,7 +128,7 @@ export function transformPourOver(hotRecipe, userDose) {
   // which the old naive parser returned null for — that null broke the
   // BrewTimer's strict timer-data gate on every iced recipe with ranges).
   let timerIntact = hotRecipe.timerReady === true;
-  const icedSteps = (hotRecipe.steps || []).map(step => {
+  const icedSteps = (hotRecipe.steps || []).map((step, index, steps) => {
     const origSeconds = typeof step.timeSeconds === 'number'
       ? step.timeSeconds
       : parseTimeString(step.time);
@@ -112,7 +138,7 @@ export function transformPourOver(hotRecipe, userDose) {
       ...step,
       time: shifted != null ? formatTime(shifted) : step.time,
       timeSeconds: shifted,
-      action: hotWaterAction(step.action, dose),
+      action: hotWaterAction(steps, index, dose),
       waterTotal: typeof step.waterTotal === 'number'
         ? Math.round(step.waterTotal * HOT_FRACTION)
         : step.waterTotal,
@@ -170,9 +196,9 @@ export function transformPourOver(hotRecipe, userDose) {
 export function transformImmersion(hotRecipe, userDose) {
   const { dose, hotWater, iceGrams } = computeIceSplit(hotRecipe, userDose);
 
-  const icedSteps = (hotRecipe.steps || []).map(step => ({
+  const icedSteps = (hotRecipe.steps || []).map((step, index, steps) => ({
     ...step,
-    action: hotWaterAction(step.action, dose),
+    action: hotWaterAction(steps, index, dose),
     waterTotal: typeof step.waterTotal === 'number'
       ? Math.round(step.waterTotal * HOT_FRACTION)
       : step.waterTotal,

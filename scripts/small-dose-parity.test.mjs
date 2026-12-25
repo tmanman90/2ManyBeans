@@ -120,6 +120,38 @@ for (const [device, [totalBrewTimeSeconds, steps]] of Object.entries(written)) {
   }
 }
 
+// The iced split applies to water only, however the step words the coffee dose.
+const icedText = (device, dose, action, waterTotal) => {
+  const steps = [step(0, action, waterTotal), step(60, 'Finish.', dose * 16)];
+  const recipe = { device, coffeeGrams: dose, waterGrams: dose * 16, ratio: '1:16', timerReady: true, totalBrewTimeSeconds: 240, steps };
+  return transformToFlashBrew(recipe, device, dose).steps.find((item) => !item.isIceStep).action;
+};
+const wording = [
+  // [as written, water added in the step, iced text]
+  ['Add 30g coffee', 0, 'Add 30g coffee'],
+  ['Add ground coffee (30g)', 0, 'Add ground coffee (30g)'],
+  ['Add ground coffee (30g)', undefined, 'Add ground coffee (30g)'],
+  ['Add the 30g and level the bed', 0, 'Add the 30g and level the bed'],
+  ['Add the 30g and level the bed', undefined, 'Add the 30g and level the bed'],
+  ['Grind 30 grams medium-coarse', 0, 'Grind 30 grams medium-coarse'],
+  ['Coffee: 30g', 0, 'Coffee: 30g'],
+  ['Pour in the 30g and level the bed', 0, 'Pour in the 30g and level the bed'],
+  ['Rinse with hot water and add the 30g', 0, 'Rinse with hot water and add the 30g'],
+  ['Rinse with 200g water, discard, then tip in your dose of 30g.', 0, 'Rinse with 120g water, discard, then tip in your dose of 30g.'],
+  ['Add 30.4g of freshly ground coffee', 0, 'Add 30.4g of freshly ground coffee'],
+  ['Add ground coffee (30g), then bloom with 60g water', 60, 'Add ground coffee (30g), then bloom with 36g water'],
+  ['Add the 30g and level the bed, then bloom with 30g water', 30, 'Add the 30g and level the bed, then bloom with 18g water'],
+  ['Pour 480g water over the 30g of coffee', 480, 'Pour 288g water over the 30g of coffee'],
+  ['Bloom with 30g', 30, 'Bloom with 18g'],
+  ['Add 30g and swirl', 30, 'Add 18g and swirl'],
+  ['Pour 30g over the coffee', 30, 'Pour 18g over the coffee'],
+  ['Bloom the coffee (60g)', 60, 'Bloom the coffee (36g)'],
+  ['Add 60g to the coffee', 60, 'Add 36g to the coffee'],
+];
+for (const device of ['chemex', 'aeropress', 'french-press']) {
+  for (const [written30, waterTotal, expected] of wording) assert.equal(icedText(device, 30, written30, waterTotal), expected, `${device}: ${written30}`);
+}
+
 // The Aiden cannot brew under 150ml, so its iced dose stops at 15g.
 assert.equal(AIDEN_ICED_MIN_DOSE, 15);
 assert.equal(transformAiden({}, AIDEN_ICED_MIN_DOSE).brewWaterMl, 150);
