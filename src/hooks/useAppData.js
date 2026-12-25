@@ -9,8 +9,7 @@ import { today } from '../lib/peakStatus';
 import { deleteBeanPhoto } from '../lib/storage';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
 import { attemptCompletionCommand, buildTimingEvent, mergeTimingEvent, timingMemoryLearns } from '../lib/brewTimingMemory';
-import { commandForBeanUpdate, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
-import { canonicalHash } from '../lib/ruphus/contracts';
+import { commandForBeanUpdate, createSaveIds, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
 import { ruphusClientVersion } from '../lib/ruphus/census';
 
 // Normalize legacy atmosSlot field to jarSlot on read (migration shim, added 2026-04-05)
@@ -22,6 +21,8 @@ const normalizeBean = (d) => {
     jarSlot: rest.jarSlot ?? atmosSlot ?? null,
   };
 };
+
+const saveIds = createSaveIds();
 
 export const useAppData = (uid) => {
   const [beans, setBeans] = useState([]);
@@ -229,13 +230,15 @@ export const useAppData = (uid) => {
       if (!bean) throw new Error('This bean is no longer available.');
       const protectedUpdates = protectedRecipeUpdates(updates);
       try {
-        for (const [index, updateGroup] of splitProtectedRecipeUpdates(protectedUpdates).entries()) {
-          // The base revisions are part of the id: trying again on top of a
+        for (const updateGroup of splitProtectedRecipeUpdates(protectedUpdates)) {
+          // The base revisions are part of the content: trying again on top of a
           // newer revision is a new action, not a replay of this one.
-          const actionId = `${beanId}:${canonicalHash({ updateGroup, base: bean.activeRevisionIds || null })}:${index}`;
-          const command = commandForBeanUpdate(bean, updateGroup, { actionId });
+          const command = commandForBeanUpdate(bean, updateGroup);
+          const target = `${beanId}:${command.slotKey}`;
+          command.actionId = saveIds.idFor(target, { updateGroup, base: bean.activeRevisionIds || null });
           if (!command.recipe && command.mode === 'replace_active_recipe') throw new Error('A complete recipe is required for this change.');
           const { receipt } = await executeRecipeCommand({ ...command, patch: (command.mode === 'replace_active_recipe' || command.mode === 'set_aiden_link' || command.mode === 'set_aiden_grind') ? updateGroup : undefined });
+          saveIds.answered(target, command.actionId);
           // The next save has to name the revision this one just made, and it
           // can start before the saved bean is read back.
           beansStateRef.current = beansStateRef.current.map((item) => (item.id === beanId
