@@ -5,6 +5,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
+import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 import { generateSd1Recipe } from '../src/lib/sd1Generation.js';
 import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
 
@@ -33,6 +35,8 @@ const entry = `
     window.__close = h.closeHandBrewModal;
     window.__minus = () => h.handleCoffeeGramsChange(h.userCoffeeGrams - 1);
     window.__sourceDose = h.handleSourceCoffeeGramsChange;
+    window.__dose = (grams) => (h.handBrewRecipe.sourceProjection ? h.handleSourceCoffeeGramsChange : h.handleCoffeeGramsChange)(grams);
+    window.__update = (fields) => updateBean(beans[0].id, fields);
     window.__state = { beans: beans.length, shown: h.handBrewRecipe?.coffeeGrams, loading: h.handBrewLoading };
     return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={bean}
       loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
@@ -87,7 +91,7 @@ async function compile() {
 function startServer(script) {
   const store = createMemoryCommandStore({ uid: 'user-1' });
   store.seedBean(BEAN_ID, { name: 'Test bean', roaster: 'Placeholder', process: 'Washed', roastLevel: 'Light', beanResearch: { roastLevel: 'light' } });
-  const control = { store, saves: [], waiting: [], hold: false, refuse: false, holdReads: false, reads: [] };
+  const control = { store, saves: [], waiting: [], hold: false, refuse: false, loseReply: false, holdReads: false, reads: [] };
   const held = (list) => new Promise((resolve) => { list.push(resolve); });
   control.release = (list) => list.splice(0).forEach((resolve) => resolve());
   const server = createServer(async (req, res) => {
@@ -104,6 +108,7 @@ function startServer(script) {
       try {
         if (control.refuse) throw Object.assign(new Error('Refused'), { code: 'entitlement_check_unavailable' });
         const result = store.execute(command);
+        if (control.loseReply) throw Object.assign(new Error('Reply lost'), { code: 'reply_lost' });
         control.saves.push(`${command.slotKey} ${command.recipe?.coffeeGrams ?? command.dose}g ok`);
         res.end(JSON.stringify(result));
       } catch (error) {
@@ -247,6 +252,77 @@ test('recipe saves', async (t) => {
       await page.getByRole('button', { name: 'Close' }).click();
       await open();
       await page.getByText('16g', { exact: true }).first().waitFor();
+    });
+
+    // A dose change makes no new revision, so going back to an earlier dose
+    // looked like the first save sent again and the server skipped it.
+    const grinder = 'fellow-ode-gen2';
+    const shop = (sourceId, configuration) => ({ ...generateManualSourceTechniqueOption(sourceId, {}, { mode: 'hot', dose: 15, grinder, ...configuration }).recipe, grinder });
+    // The last brewed recipe is a V60 one, whichever brewer's dose changes.
+    const v60 = { ...generateV60Recipe({}, { dose: 20 }), userCoffeeGrams: 20 };
+    const brewers = {
+      'V60': { device: 'v60' },
+      'V60 Switch': { device: 'v60', variant: 'switch' },
+      'Kalita': { device: 'kalita' },
+      'SD1': { device: 'sd1', recipe: { ...generateSd1Recipe({ dose: 15, grinder }), grinder } },
+      'Glitch on Kalita': { device: 'kalita', recipe: shop('glitch-origami-wave-155-2026', { device: 'kalita', variant: 'wave', size: '155', filter: 'wave-155' }) },
+      'Leaves on Kalita': { device: 'kalita', recipe: shop('leaves-pinn-wave-155-guide', { device: 'kalita', variant: 'wave', size: '155', filter: 'wave-155' }) },
+      'Tokyo Switch': { device: 'v60', recipe: shop('japan-switch-03-hybrid', { device: 'v60', variant: 'switch', size: '03' }) },
+    };
+    await Promise.all(Object.entries(brewers).map(([name, { device, variant = 'classic', recipe }]) => t.test(`going back to an earlier dose is saved, also after a relaunch (${name})`, async (sub) => {
+      const { control, server, url } = await startServer(script);
+      sub.after(() => { server.closeAllConnections(); server.close(); });
+      if (recipe) control.store.seedBean(BEAN_ID, { ...control.store.getBean(BEAN_ID), handBrewRecipe: v60, handBrewRecipes: { v60, [device]: { ...recipe, userCoffeeGrams: 15 } } });
+      const saved = () => { const it = control.store.getBean(BEAN_ID).handBrewRecipes?.[device]; return it?.userCoffeeGrams ?? it?.coffeeGrams; };
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      for (const doses of [[16, 15, 16, 15], [16, 15]]) {
+        const page = await context.newPage();
+        page.setDefaultTimeout(8000);
+        await page.goto(`${url}/?native#variant=${variant}`);
+        await page.waitForFunction(() => window.__state?.beans === 1);
+        await page.evaluate((key) => { void window.__brew(key); }, device);
+        await page.waitForFunction(() => window.__state.shown > 0 && !window.__state.loading);
+        await until(() => saved() > 0, 'first recipe saved');
+        for (const dose of doses) {
+          await page.evaluate((grams) => window.__dose(grams), dose);
+          await until(() => saved() === dose, `${dose}g saved, still ${saved()}g`);
+        }
+        await page.close();
+      }
+      await context.close();
+      if (recipe && device !== 'v60') assert.deepEqual(control.store.getBean(BEAN_ID).handBrewRecipes.v60, v60, 'the V60 recipe keeps its own dose');
+    })));
+
+    await t.test('an earlier Aiden grind is saved again too', async (sub) => {
+      const { page, control, push } = await open(sub);
+      control.store.seedBean(BEAN_ID, { ...control.store.getBean(BEAN_ID), aidenRecipe: { method: 'aiden', device: 'aiden', mode: 'hot' } });
+      await push();
+      for (const singleServe of [5, 6, 5, 6, 5]) {
+        await page.evaluate((aidenGrind) => window.__update({ aidenGrind }), { singleServe });
+        assert.deepEqual(control.store.getBean(BEAN_ID).aidenGrind, { singleServe });
+      }
+    });
+
+    await t.test('trying again after a lost reply does not save the dose twice', async (sub) => {
+      const { page, control } = await open(sub);
+      await page.evaluate(() => window.__close());
+      await page.evaluate(() => { void window.__brew('sd1'); });
+      const saved = () => control.store.getBean(BEAN_ID).handBrewRecipes.sd1?.userCoffeeGrams;
+      await until(saved, 'SD1 recipe saved');
+      const dose = saved() + 1;
+      const actions = () => control.store.snapshot().actions.length;
+      const before = actions();
+      control.loseReply = true;
+      await page.evaluate((grams) => window.__dose(grams), dose);
+      const retry = page.getByRole('button', { name: 'Try saving again' });
+      await retry.waitFor();
+      assert.equal(saved(), dose);
+      control.loseReply = false;
+      control.saves.length = 0;
+      await retry.click();
+      await until(() => control.saves.length === 1, 'retry answered');
+      await retry.waitFor({ state: 'detached' });
+      assert.deepEqual([control.saves[0], actions()], [`sd1_hot ${dose}g ok`, before + 1]);
     });
 
     await t.test('trying again works when only the hot half was saved', async (sub) => {

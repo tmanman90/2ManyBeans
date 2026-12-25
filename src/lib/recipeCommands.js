@@ -1,6 +1,7 @@
 import { getAuth } from 'firebase/auth';
 import { ruphusApiUrl } from './apiBase.js';
 import { RUPHUS_CLIENT_COMMAND_CAPABILITIES, ruphusClientVersion } from './ruphus/census.js';
+import { canonicalHash } from './ruphus/contracts.js';
 import { recipePreviewErrorMessage } from './ruphus/recovery.js';
 import { HAND_BREW_SLOT_KEYS, SLOTLESS_DEVICES, slotStoragePath } from './brewSlots.js';
 
@@ -41,6 +42,28 @@ export function splitProtectedRecipeUpdates(updates = {}) {
     groups.get(group)[key] = value;
   }
   return [...groups.values()];
+}
+
+// The server applies one action id once, so a save sent again after a lost reply
+// is not applied twice. Only the same content sent again before an answer came
+// back is that same save. The same content later is a new one: a dose, grind or
+// link change makes no new revision, so going back to an earlier value would
+// otherwise look like a repeat and be skipped.
+export function createSaveIds() {
+  const unanswered = new Map();
+  return {
+    idFor(target, content) {
+      const key = canonicalHash(content);
+      const last = unanswered.get(target);
+      if (last?.key === key) return last.actionId;
+      const actionId = `${target}:${crypto.randomUUID()}`;
+      unanswered.set(target, { key, actionId });
+      return actionId;
+    },
+    answered(target, actionId) {
+      if (unanswered.get(target)?.actionId === actionId) unanswered.delete(target);
+    },
+  };
 }
 
 export async function executeRecipeCommand(command) {
@@ -93,7 +116,8 @@ export function commandForBeanUpdate(bean, updates, { actionId = crypto.randomUU
   }
   const doseKeys = Object.keys(updates || {}).filter((key) => key.endsWith('.userCoffeeGrams'));
   if (doseKeys.length && doseKeys.length === Object.keys(updates).length) {
-    const doseKey = doseKeys[0];
+    // The keyed path names the brewer. The flat field can hold another one's recipe.
+    const doseKey = doseKeys.find((key) => !key.startsWith('handBrewRecipe.')) || doseKeys[0];
     const device = doseKey.startsWith('handBrewRecipe.') ? (bean.handBrewRecipe?.device || 'v60') : doseKey.split('.')[1];
     const slotKey = doseKey.startsWith('handBrewIcedRecipes') ? `${device || 'v60'}_iced` : `${device || 'v60'}_hot`;
     return { actionId, mode: 'set_dose', coffeeId: bean.id, slotKey, dose: updates[doseKey], expectedRevisionId: bean.activeRevisionIds?.[slotKey] || undefined };
