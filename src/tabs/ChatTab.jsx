@@ -627,13 +627,17 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
   const retryingRef = useRef(false);
   const hydrationSignatureRef = useRef('');
   const userTouchedThreadRef = useRef(false);
+  const launchedRef = useRef(false);
   // Blob URLs only (never DataURL strings). DataURL strings don't need
   // revoking and pushing them here would pin huge base64 payloads for the
   // entire session, which is a real memory leak on native.
   const blobUrlsRef = useRef([]);
 
+  // The saved session only seeds the context. ChatTab mounts on the first
+  // chat visit, so when that visit is an Ask Ruphus launch the saved session
+  // finishes loading after it, and it describes the previous conversation.
   useEffect(() => {
-    if (agentEnabled && hydratedContext) {
+    if (agentEnabled && hydratedContext && !launchedRef.current) {
       setAgentContext(hydratedContext);
       agentContextRef.current = hydratedContext;
       agentSessionIdRef.current = hydratedContext.sessionId || null;
@@ -1517,6 +1521,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         apiMessages.current = [];
         liveBrewTurn.current = null;
       }
+      launchedRef.current = true;
       setAgentContext(launchContext);
       agentContextRef.current = launchContext;
       agentSessionIdRef.current = launchContext.sessionId;
