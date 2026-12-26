@@ -8,6 +8,7 @@ import { Capacitor } from '@capacitor/core';
 import { C, fonts, shadows, radius, type as typeScale, glass, motion as motionTokens } from '../styles/theme';
 import { haptic } from '../lib/haptics';
 import { Toast } from './Toast';
+import { useToast } from '../hooks/useToast';
 import { usePreferences } from '../hooks/useUserProfile';
 import { BREW_DEVICES } from '../lib/brewMethods';
 import { temperatureUnit } from '../lib/temperatureUnit.js';
@@ -169,7 +170,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
   const { hasPro, plan, status, planKnown } = useSubscription();
   const { openPaywall } = usePaywall();
 
-  const [toast, setToast] = useState(null);
+  const { toastProps, setToast, showError } = useToast();
   const [editingEspressoEquipment, setEditingEspressoEquipment] = useState(false);
   const [editingDisplayName, setEditingDisplayName] = useState(false);
   const [displayNameValue, setDisplayNameValue] = useState('');
@@ -299,7 +300,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       haptic.light();
       setToast('Fellow account disconnected');
     } catch (err) {
-      setToast('Failed to disconnect, try again');
+      showError('Failed to disconnect, try again');
     }
     setFellowLoading(false);
   };
@@ -316,7 +317,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast('Grinder updated');
     } catch (err) {
       console.error('[Settings] Grinder update failed:', err);
-      setToast('Failed to save, try again');
+      showError('Failed to save, try again');
     }
   };
 
@@ -329,7 +330,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
         setToast('Custom grinder saved');
       } catch (err) {
         console.error('[Settings] Custom grinder update failed:', err);
-        setToast('Failed to save, try again');
+        showError('Failed to save, try again');
       }
     }
   };
@@ -342,7 +343,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast('Brew method updated');
     } catch (err) {
       console.error('[Settings] Brew method update failed:', err);
-      setToast('Failed to save, try again');
+      showError('Failed to save, try again');
     }
   };
 
@@ -354,7 +355,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast('Grind display updated');
     } catch (err) {
       console.error('[Settings] Grind display update failed:', err);
-      setToast('Failed to save, try again');
+      showError('Failed to save, try again');
     }
   };
 
@@ -366,7 +367,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast('Temperature updated');
     } catch (err) {
       console.error('[Settings] Temperature update failed:', err);
-      setToast('Failed to save, try again');
+      showError('Failed to save, try again');
     }
   };
 
@@ -391,7 +392,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast(`Jars set to ${newCount}`);
     } catch (err) {
       console.error('[Settings] Jar update failed:', err);
-      setToast('Failed to save, try again');
+      showError('Failed to save, try again');
     }
   };
 
@@ -422,7 +423,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast(`Jars set to ${newCount}`);
     } catch (err) {
       console.error('[Settings] Jar batch update failed:', err);
-      setToast('Failed to save, try again');
+      showError('Failed to save, try again');
     }
     setCanisterConfirm(null);
   };
@@ -440,7 +441,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
   const handleDisplayNameSave = async () => {
     const cleaned = sanitizeUserText(displayNameValue);
     if (!cleaned) {
-      setToast('Name cannot be empty');
+      showError('Name cannot be empty');
       return;
     }
     try {
@@ -460,14 +461,14 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setEditingDisplayName(false);
     } catch (err) {
       console.error('[Settings] Name update failed:', err);
-      setToast('Failed to save, try again');
+      showError('Failed to save, try again');
     }
   };
 
   const handleUsernameSave = async () => {
     const cleaned = usernameValue.trim().replace(/[^a-zA-Z0-9_]/g, '');
     if (cleaned.length > 0 && (cleaned.length < 3 || cleaned.length > 30)) {
-      setToast('Username must be 3-30 characters');
+      showError('Username must be 3-30 characters');
       return;
     }
     try {
@@ -477,7 +478,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setEditingUsername(false);
     } catch (err) {
       console.error('[Settings] Username update failed:', err);
-      setToast('Failed to save, try again');
+      showError('Failed to save, try again');
     }
   };
 
@@ -511,7 +512,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast(newVal ? 'Email updates enabled' : 'Email updates disabled');
     } catch (err) {
       console.error('[Settings] Marketing toggle failed:', err);
-      setToast('Failed to save, try again');
+      showError('Failed to save, try again');
     }
   };
 
@@ -539,7 +540,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       }
     } catch (err) {
       console.error('[Settings] Restore failed:', err);
-      setToast('Could not restore purchases. Please try again.');
+      showError('Could not restore purchases. Please try again.');
     }
     setRestoring(false);
   };
@@ -615,13 +616,13 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
     } catch (err) {
       console.error('[Settings] Delete account failed:', err);
       if (err?.code === 'reauth_required') {
-        setToast('Please confirm your sign-in again to delete your account.');
+        showError('Please confirm your sign-in again to delete your account.');
       } else if (err?.code === 'auth/unsupported-provider') {
-        setToast('Please sign out and sign back in, then try deleting again.');
+        showError('Please sign out and sign back in, then try deleting again.');
       } else if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request' || err?.message?.toLowerCase().includes('cancel')) {
         setToast('Account deletion canceled. Nothing was deleted.');
       } else {
-        setToast('Could not delete account. Please try again or contact support.');
+        showError('Could not delete account. Please try again or contact support.');
       }
       resetDeleteFlow();
     }
@@ -1326,7 +1327,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
                 setToast(newVal ? 'AI data sharing enabled' : 'AI data sharing disabled');
               } catch (err) {
                 console.error('[Settings] AI consent toggle failed:', err);
-                setToast('Failed to save, try again');
+                showError('Failed to save, try again');
               }
             }}>
               <div>
@@ -1528,7 +1529,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
 
         </div>
           </m.div>
-      <Toast message={toast} open={!!toast} onClose={() => setToast(null)} />
+      <Toast {...toastProps} />
 
       {/* Delete Account: step 1 (warning) and step 2 (type DELETE) */}
       <AnimatePresence>

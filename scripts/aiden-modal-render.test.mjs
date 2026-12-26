@@ -19,6 +19,8 @@ test('saved Aiden recipes remain viewable, actionable and dismissible without Ru
       batchPulsesNumber:3, batchPulsesInterval:25,
       batchPulseTemperatures:[94,94,94],
       grindRecommendation:{singleServe:5.6,batch:6.2}};
+    const tenPulses = {...recipe, ssPulsesNumber:10, ssPulseTemperatures:Array(10).fill(94),
+      batchPulsesNumber:7, batchPulseTemperatures:Array(7).fill(94)};
     function App() {
       const [open,setOpen] = React.useState(false);
       const [sent,setSent] = React.useState(0);
@@ -30,7 +32,7 @@ test('saved Aiden recipes remain viewable, actionable and dismissible without Ru
         <output data-sent>{sent}</output>
         <AidenModal {...props} open={open} onClose={()=>setOpen(false)}
           bean={{id:'sample',name:'Sample coffee'}}
-          recipe={['loading','error'].includes(kind) ? null : recipe}
+          recipe={['loading','error'].includes(kind) ? null : kind === 'ten' ? tenPulses : recipe}
           loading={kind === 'loading'} error={kind === 'error' ? 'Test connection unavailable' : null}
           result={kind === 'linked' ? {link:'https://example.invalid/profile'} : null}
           onPushCached={value=>{if(value!==recipe) throw Error('Wrong recipe sent');setSent(n=>n+1);}}
@@ -101,6 +103,34 @@ test('saved Aiden recipes remain viewable, actionable and dismissible without Ru
           assert.deepEqual(errors, []);
           assert.deepEqual(external, [], 'test must not contact Firebase or Fellow');
         } finally { await page.close(); }
+      });
+    }
+    // A profile can have 10 pulses. One line of 10 ran off the card (2026-12-25).
+    for (const region of ['en-US', 'en-GB']) {
+      await t.test(`10 pulse temperatures stay on the card (${region})`, async () => {
+        const context = await browser.newContext({ viewport: { width: 375, height: 667 }, locale: region });
+        const page = await context.newPage();
+        await page.goto(`${base}/?case=ten`);
+        await page.getByRole('button', { name: 'Brew with Aiden', exact: true }).click();
+        const text = region === 'en-US' ? '201°' : '94°';
+        await page.getByText(text, { exact: true }).first().waitFor();
+        await page.waitForTimeout(600); // the sheet slides in
+        const boxes = await page.getByText(text, { exact: true }).evaluateAll((items) => items.map((item) => {
+          const { left, right, top } = item.getBoundingClientRect();
+          return { left, right, top: Math.round(top) };
+        }));
+        const card = await page.getByText('Temperature curve', { exact: true }).evaluate((item) => {
+          const { left, right } = item.parentElement.parentElement.getBoundingClientRect();
+          return { left, right };
+        });
+        assert.equal(boxes.length, 18, 'the bloom, 10 single pulses and 7 batch pulses');
+        for (const [index, box] of boxes.entries()) {
+          assert.ok(box.left >= card.left && box.right <= card.right, `temperature ${index + 1} is on the card`);
+          const next = boxes[index + 1];
+          if (next?.top === box.top) assert.ok(box.right < next.left, `temperatures ${index + 1} and ${index + 2} do not touch`);
+        }
+        if (process.env.AIDEN_SHOTS) await page.screenshot({ path: `${process.env.AIDEN_SHOTS}/ten-${region}.png` });
+        await context.close();
       });
     }
   } finally {

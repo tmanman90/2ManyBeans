@@ -183,6 +183,50 @@ const DialCard = ({ recipe }) => (
   </div>
 );
 
+// A profile has up to 10 pulses, and a phone fits 6 across. Longer curves wrap
+// into lines of 5, and a short last line keeps the columns of the one above.
+function tempLines(temps) {
+  if (temps.length <= 6) return [{ temps, slots: temps.length }];
+  return [temps.slice(0, 5), temps.slice(5)].map((line) => ({ temps: line, slots: 5 }));
+}
+
+const TempLine = ({ temps, slots }) => {
+  const emptyShare = slots > 1 ? (slots - temps.length) / (slots - 1) : 0;
+  return (
+    <div style={{ position: 'relative', height: 32 }}>
+      <div style={{
+        position: 'absolute', left: 10, right: `calc(10px + (100% - 32px) * ${emptyShare})`, top: 15, height: 1,
+        background: RULE_SOFT,
+      }} />
+      <div style={{
+        position: 'absolute', left: 0, right: 0, top: 0, height: 32,
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+      }}>
+        {Array.from({ length: slots }, (_, i) => (
+          <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 32 }}>
+            {i < temps.length && <>
+              <div style={{
+                width: 8, height: 8, borderRadius: '50%',
+                background: C.accent,
+                boxShadow: `0 0 0 3px ${C.card}`,
+                marginBottom: 3,
+              }} />
+              <span style={{
+                fontFamily: fonts.heading,
+                fontSize: 13,
+                fontWeight: 600,
+                color: C.text,
+                fontFeatureSettings: "'tnum'",
+                lineHeight: 1,
+              }}>{temps[i]}</span>
+            </>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 const TempRow = ({ label, temps }) => (
   <div style={{
     display: 'grid', gridTemplateColumns: '70px 1fr', alignItems: 'center', gap: 10,
@@ -196,34 +240,8 @@ const TempRow = ({ label, temps }) => (
       textAlign: 'right',
       paddingRight: 4,
     }}>{label}</div>
-    <div style={{ position: 'relative', height: 32 }}>
-      <div style={{
-        position: 'absolute', left: 10, right: 10, top: 15, height: 1,
-        background: RULE_SOFT,
-      }} />
-      <div style={{
-        position: 'absolute', left: 0, right: 0, top: 0, height: 32,
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-      }}>
-        {temps.map((t, i) => (
-          <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 32 }}>
-            <div style={{
-              width: 8, height: 8, borderRadius: '50%',
-              background: C.accent,
-              boxShadow: `0 0 0 3px ${C.card}`,
-              marginBottom: 3,
-            }} />
-            <span style={{
-              fontFamily: fonts.heading,
-              fontSize: 13,
-              fontWeight: 600,
-              color: C.text,
-              fontFeatureSettings: "'tnum'",
-              lineHeight: 1,
-            }}>{t}</span>
-          </div>
-        ))}
-      </div>
+    <div style={{ display: 'grid', gap: 10 }}>
+      {tempLines(temps).map((line, i) => <TempLine key={i} temps={line.temps} slots={line.slots} />)}
     </div>
   </div>
 );

@@ -18,6 +18,7 @@ import { Btn } from '../components/Btn';
 import { GlassButton } from '../components/GlassButton';
 import { Toast } from '../components/Toast';
 import { useErrorToast } from '../hooks/useErrorToast';
+import { saveErrorMessage } from '../lib/confirmWrite';
 import { TastingForm } from '../components/TastingForm';
 import { TastingWizard } from '../components/tasting/TastingWizard';
 import { TastingShareCard, captureShareCard, offScreenStyle } from '../components/ShareCard';
@@ -71,7 +72,7 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
       tastingData.body || tastingData.firstSip || tastingData.finish;
     if (!hasText) return;
     convertTastingScores(tastingData, bean)
-      .then(scores => { onUpdateTasting(tastingId, { tastingScores: scores }); })
+      .then(scores => onUpdateTasting(tastingId, { tastingScores: scores }))
       .catch(err => console.log('Score conversion skipped:', err.message));
   };
   const reduceMotion = useReducedMotion();
@@ -109,7 +110,7 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
       if (tastingId) convertScoresInBackground(tastingId, tastingData);
       setMode('list');
     } catch (err) {
-      showError("Couldn't save tasting. Check your connection and try again.");
+      showError(saveErrorMessage(err, "Couldn't save tasting. Check your connection and try again."));
     }
   };
 
@@ -120,7 +121,7 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
 
   const updateRating = async (id, rating) => {
     try { await onUpdateTasting(id, { rating }); }
-    catch { showError("Couldn't update rating. Check your connection."); }
+    catch (err) { showError(saveErrorMessage(err, "Couldn't update rating. Check your connection.")); }
   };
 
   const startEdit = (t) => { setEditingId(t.id); setEditForm({ ...t }); };
@@ -131,8 +132,8 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
       await onUpdateTasting(editingId, fields);
       setEditingId(null);
       setEditForm(null);
-    } catch {
-      showError("Couldn't save changes. Check your connection and try again.");
+    } catch (err) {
+      showError(saveErrorMessage(err, "Couldn't save changes. Check your connection and try again."));
     }
   };
   const cancelEdit = () => { setEditingId(null); setEditForm(null); };
@@ -174,7 +175,7 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
       setMode('list');
       return true;
     } catch (err) {
-      showError("Couldn't save tasting. Check your connection and try again.");
+      showError(saveErrorMessage(err, "Couldn't save tasting. Check your connection and try again."));
       return false;
     }
   };
@@ -605,7 +606,7 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
         onDelete={async (t) => {
           if (!confirm('Delete this tasting?')) return;
           try { await onDeleteTasting(t.id); setDetailTasting(null); }
-          catch { showError("Couldn't delete. Check your connection."); }
+          catch (err) { showError(saveErrorMessage(err, "Couldn't delete. Check your connection.")); }
         }}
       />
 

@@ -67,7 +67,8 @@ export const Toast = ({ message, open, onClose, variant = 'success' }) => {
             top: 'calc(env(safe-area-inset-top, 0px) + 16px)',
             left: '50%',
             x: '-50%',
-            zIndex: 2000,
+            // Above every card and sheet: the open bean card is 4000 and its jar 4600.
+            zIndex: 5000,
             // Constrain width so long error messages wrap instead of
             // overflowing the viewport on narrow iPhones.
             maxWidth: 'calc(100vw - 32px)',

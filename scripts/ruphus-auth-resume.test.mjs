@@ -73,7 +73,7 @@ test('native initial load and 360 suspended polling ticks share one pending fetc
   const effects = [], intervals = [];
   let reads = 0, release;
   let pending = new Promise(resolve => { release = resolve; });
-  const fs = { collection: () => ({}), getDocs: async () => { reads++; return pending; } };
+  const fs = { collection: () => ({}), getDocsFromServer: async () => { reads++; return pending; } };
   const react = { useState: value => [value, () => {}], useRef: current => ({ current }), useCallback: fn => fn, useEffect: fn => effects.push(fn) };
   const module = { exports: {} };
   const noop = new Proxy({}, { get: () => () => undefined });

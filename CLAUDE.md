@@ -27,6 +27,7 @@ Personal specialty coffee inventory + tasting tracker. PWA hosted on Vercel with
 api/
   aiden.js              # Fellow Aiden profile push proxy
   claude.js             # Anthropic proxy (Sonnet 5.5 → Haiku 5.5 fallback)
+  plan.js               # The user's plan, asked from RevenueCat (the website has no SDK)
   gemini.js             # Google proxy (Gemini 4 Hydrogen + search grounding)
   openai.js             # OpenAI proxy (GPT-6 family, Responses API web search, metered bag scan → GPT-5.4 Mini fallback)
 docs/

@@ -48,6 +48,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { useBrewTimer } from '/src/hooks/useBrewTimer.js';
 window.clock = 100000;
+// The timer's 100 ms loop, so a test can run it again before React re-renders.
+const startInterval = window.setInterval.bind(window);
+window.setInterval = (run, ms) => { if (ms === 100) window.tick = run; return startInterval(run, ms); };
 Date.now = () => window.clock;
 const recipe = location.search === '?wave' ? ${JSON.stringify(wave)} : ${JSON.stringify(recipe)};
 const holdStepRef = { current: (index) => window.holdPour === true && index === 1 };
@@ -133,6 +136,25 @@ try {
   assert.equal(await page.evaluate(() => window.timer.stepIndex), 2);
   await at(113);
   await waitFor(() => window.timer.stepIndex === 3);
+
+  // Reopened long after the lift: every step is overdue at once, and the loop
+  // can run again before the next step is on screen. It ran past the last step,
+  // and the title fell back to "Step 5" (2026-12-25).
+  await page.evaluate(() => { window.timer.reset(); });
+  await waitFor(() => window.timer.phase === 'countdown');
+  await at(0);
+  await page.evaluate(() => window.timer.beginRunning(100000));
+  await waitFor(() => window.timer.phase === 'running');
+  const lastStep = await page.evaluate(() => {
+    window.clock += 20 * 60 * 1000;
+    for (let run = 0; run < 8; run += 1) window.tick();
+    return window.timer.timerSteps.length - 1;
+  });
+  await waitFor((step) => window.timer.stepIndex >= step, lastStep);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.timer.stepIndex), lastStep, 'the timer stays on its last step');
+  assert.ok(await page.evaluate(() => window.timer.currentStep), 'which still has its name');
+
   assert.deepEqual(errors, []);
   console.log('V60 Switch steep and Leaves Wave lift both respect delayed pours');
 } finally {

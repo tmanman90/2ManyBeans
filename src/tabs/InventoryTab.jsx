@@ -19,7 +19,9 @@ import { AidenModal } from '../components/AidenModal';
 import { HandBrewModal } from '../components/HandBrewModal';
 import { EspressoModal } from '../components/EspressoModal';
 import { FinishBagPrompt } from '../components/FinishBagPrompt';
+import { saveErrorMessage } from '../lib/confirmWrite';
 import { Toast } from '../components/Toast';
+import { useToast } from '../hooks/useToast';
 import { ProfessorRuphusSlideUp } from '../components/ProfessorRuphusSlideUp';
 import { useAidenBrew } from '../hooks/useAidenBrew';
 import { useHandBrew } from '../hooks/useHandBrew';
@@ -104,7 +106,7 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
   }, [pendingAddBeanMode, onPendingAddBeanConsumed]);
   const [search, setSearch] = useState('');
   const [finishPrompt, setFinishPrompt] = useState(null);
-  const [toast, setToast] = useState(null);
+  const { toastProps, setToast, showError } = useToast();
   const { handleLearn, ruphusProps } = useProfessorRuphus(updateBean, tastings, getBeanById);
   const aiden = useAidenBrew(updateBean);
   const handBrew = useHandBrew(updateBean, saveHandBrewTiming);
@@ -137,7 +139,10 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
       } else {
         await updateBean(bean.id, { frozenAt: today() });
       }
-    } catch (err) { console.error('Freeze failed:', err); }
+    } catch (err) {
+      console.error('Freeze failed:', err);
+      showError(saveErrorMessage(err));
+    }
   };
 
   // Opens a bean into the first free jar. Jars hold 3 active beans; when all are full
@@ -145,7 +150,7 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
   // simply hides the open affordance when there's no room).
   const tryOpenBean = (bean) => {
     if (isDemo) { onDemoAction?.(); return; }
-    if (emptySlots.length === 0) { setToast('All 3 jars are full — finish a bean to free one.'); return; }
+    if (emptySlots.length === 0) { showError('All 3 jars are full — finish a bean to free one.'); return; }
     onOpenBean(bean.id, emptySlots[0]);
   };
 
@@ -173,11 +178,16 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
     </div>
   );
 
-  const handleFinishBag = (bean) => {
+  const handleFinishBag = async (bean) => {
     const hasTasting = tastings.some(t => t.beanId === bean.id);
     if (hasTasting) {
-      onFinishBean(bean.id);
-      setToast(`${bean.name} finished!`);
+      try {
+        await onFinishBean(bean.id);
+        setToast(`${bean.name} finished!`);
+      } catch (err) {
+        console.error('Finish failed:', err);
+        showError(saveErrorMessage(err));
+      }
     } else {
       setFinishPrompt(bean);
     }
@@ -598,7 +608,7 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
         onUpdateTasting={updateTasting}
         beans={beans}
       />
-      <Toast message={toast} open={!!toast} onClose={() => setToast(null)} />
+      <Toast {...toastProps} />
       <ProfessorRuphusSlideUp {...ruphusProps} />
     </div>
   );

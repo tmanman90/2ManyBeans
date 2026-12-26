@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { readSubscriptionRecord, resolvePlan } from '../src/lib/planStatus.js';
+import { planFromServer, readSubscriptionRecord, resolvePlan } from '../src/lib/planStatus.js';
+import { planResponse } from '../api/plan.js';
 
 // 2026-12-24: Tal, on Ultra, opened the app, picked V60 on the first jar and got
 // the paywall. His plan had not loaded yet, and "not loaded" read as "free".
@@ -45,7 +46,25 @@ test('past the renewal date only a new RevenueCat answer can say the plan ended'
   assert.equal(resolve(lapsed, paidRc).hasUltra, true);
   const ended = resolve(lapsed, { ...freeRc, checkedLapse: PAST });
   assert.deepEqual([ended.hasPro, ended.planKnown], [false, true]);
-  assert.equal(resolve(lapsed, { unavailable: true }).planKnown, true, 'the web has no RevenueCat to ask');
+  assert.equal(resolve(lapsed, { unavailable: true }).planKnown, false, 'the website has to ask our server first');
+  assert.equal(resolve(undefined, { unavailable: true }).planKnown, true, 'a user who never subscribed is settled there without asking');
+});
+
+test('our server answers for the website', async () => {
+  const lapsed = { ...ultra, expiresAt: PAST };
+  const answer = (pro, isUltra, sub = lapsed) => resolve(sub, planFromServer({ pro, ultra: isUltra, checkedAt: new Date(NOW).toISOString() }, record(sub), PAST));
+  assert.deepEqual(answer(true, true), { hasPro: true, hasUltra: true, plan: 'ultra_annual', status: 'active', planKnown: true });
+  assert.deepEqual(answer(false, false), { hasPro: false, hasUltra: false, plan: null, status: null, planKnown: true });
+  assert.equal(answer(true, false).plan, 'pro_monthly', 'renewed on a lower plan');
+  assert.equal(answer(true, false).hasUltra, false);
+
+  const reply = async (result) => {
+    const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+    return planResponse('user-1', res, async () => result);
+  };
+  assert.equal((await reply({ pro: false, ultra: false, unavailable: true })).code, 503, 'RevenueCat being down is not "free"');
+  const ok = await reply({ pro: true, ultra: true });
+  assert.deepEqual([ok.code, ok.body.pro, ok.body.ultra, Date.parse(ok.body.checkedAt) > 0], [200, true, true, true]);
 });
 
 test('a redeemed code ends on its date, and a recorded ending beats an older RevenueCat answer', () => {
@@ -80,13 +99,14 @@ const mocks = new Map([
   ['firestore', `export const doc = () => ({});
     export const onSnapshot = (ref, options, next) => { window.__listens = (window.__listens || 0) + 1; window.__snapshot = (subscription, fromCache = false) => next({ data: () => (subscription ? { subscription } : undefined), metadata: { fromCache } }); return () => {}; };`],
   ['revenuecat.js', `const never = () => new Promise(() => {});
-    export const isRevenueCatAvailable = () => true;
+    export const isRevenueCatAvailable = () => location.search !== '?web';
     export const deriveEntitlements = (info) => info;
     export const onCustomerInfoUpdate = () => () => {};
     export const logInRevenueCat = () => (window.__savedPlan ? Promise.resolve(window.__savedPlan) : never());
     export const fetchFreshCustomerInfo = () => { window.__freshChecks = (window.__freshChecks || 0) + 1; return new Promise((resolve) => { window.__freshPlan = resolve; }); };`],
   ['useUserProfile.jsx', 'export const usePreferences = () => ({ preferences: { brewMethod: "aiden", grinder: "fellow-ode-gen2" }, updatePreferences: async () => {} });'],
   ['beanResearch.js', 'export const researchBean = async () => null; export const buildBeanDescription = () => "";'],
+  ['fetchWithRetry.js', `export const fetchWithRetry = ({ url }) => { window.__asked = url; return new Promise((resolve, reject) => { window.__serverPlan = resolve; window.__serverDown = () => reject(new Error('down')); }); };`],
   ['recipeCommands.js', 'export const executeRecipeCommand = async () => ({});'],
   ['handbrew.js', 'export const generateHandBrewRecipe = async () => ({}); export const repairHandBrewRecipe = () => {};'],
 ]);
@@ -116,11 +136,11 @@ test('the V60 tap waits for the plan', async (t) => {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch({ headless: true });
-  const open = async (savedPlan) => {
+  const open = async (savedPlan, search = '') => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.clock.install();
     await page.addInitScript((plan) => { window.__savedPlan = plan; }, savedPlan);
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/${search}`);
     await page.waitForFunction(() => window.__snapshot);
     return page;
   };
@@ -190,6 +210,39 @@ test('the V60 tap waits for the plan', async (t) => {
         await page.close();
       });
     }
+
+    for (const renewed of [true, false]) {
+      await t.test(`on the website it asks our server first (${renewed ? 'renewed' : 'ended'})`, async () => {
+        const page = await open(null, '?web');
+        await page.evaluate((sub) => window.__snapshot(sub), { ...ultra, expiresAt: isoIn(-6e4) });
+        await tapV60(page);
+        await page.waitForFunction(() => window.__asked === '/api/plan');
+        assert.deepEqual([await text(page, 'recipe'), await text(page, 'paywall')], ['null', 'null']);
+        await page.evaluate((paid) => window.__serverPlan({ pro: paid, ultra: paid, checkedAt: new Date().toISOString() }), renewed);
+        await until(page, renewed ? 'recipe' : 'paywall', renewed ? 'v60' : 'recipe');
+        assert.equal(await text(page, renewed ? 'paywall' : 'recipe'), 'null');
+        await page.close();
+      });
+    }
+
+    await t.test('on the website a failed check offers a retry, and a free user is not asked about', async () => {
+      const page = await open(null, '?web');
+      await page.evaluate((sub) => window.__snapshot(sub), { ...ultra, expiresAt: isoIn(-6e4) });
+      await tapV60(page);
+      await page.waitForFunction(() => window.__serverDown);
+      await page.evaluate(() => window.__serverDown());
+      await page.clock.runFor(9000);
+      await page.getByText("Couldn't check your plan").waitFor();
+      assert.equal(await text(page, 'paywall'), 'null');
+      await page.close();
+
+      const free = await open(null, '?web');
+      await free.evaluate(() => window.__snapshot(null));
+      await tapV60(free);
+      await until(free, 'paywall', 'recipe');
+      assert.equal(await free.evaluate(() => window.__asked), undefined);
+      await free.close();
+    });
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

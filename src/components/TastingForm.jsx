@@ -2,7 +2,8 @@
 // Used in both TastingTab (form mode) and FinishBagPrompt (full review)
 import { useState, useEffect } from 'react';
 import { Check } from 'lucide-react';
-import { C, fonts, journalCard } from '../styles/theme';
+import { C, fonts, journalCard, radius, type } from '../styles/theme';
+import { useMessageInView } from '../hooks/useMessageInView';
 import { StarRating } from './StarRating';
 import { Btn } from './Btn';
 import { scrollOnFocus } from '../lib/formHelpers';
@@ -22,7 +23,8 @@ const inputStyle = {
 
 export { emptyForm };
 
-export const TastingForm = ({ beanId, beanLabel, beans, initialForm, onSubmit, submitLabel = 'Save Tasting', disabled }) => {
+export const TastingForm = ({ beanId, beanLabel, beans, initialForm, onSubmit, submitLabel = 'Save Tasting', disabled, error = null }) => {
+  const errorRef = useMessageInView(error);
   const [form, setForm] = useState(initialForm || emptyForm);
   const [sel, setSel] = useState(beanId || (beans?.[0]?.id || ''));
 
@@ -75,6 +77,11 @@ export const TastingForm = ({ beanId, beanLabel, beans, initialForm, onSubmit, s
           )}
         </div>
       ))}
+      {error && (
+        <div ref={errorRef} role="alert" style={{ ...type.body, color: C.red, background: C.redBg, borderRadius: radius.sm, padding: '10px 14px', margin: '4px 0 10px' }}>
+          {error}
+        </div>
+      )}
       <Btn variant="primary" onClick={handleSubmit} disabled={disabled} style={{ width: '100%', justifyContent: 'center', marginTop: 4 }}>
         <Check size={14} /> {submitLabel}
       </Btn>

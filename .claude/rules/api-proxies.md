@@ -25,3 +25,6 @@ Four Vercel serverless proxies. Each follows the same pattern:
 
 ## Client-Side Retry
 All client helpers (`src/lib/claude.js`, `src/lib/openai.js`, etc.) retry 2x with exponential backoff and return user-friendly error messages on failure.
+
+## Plan Check
+`/api/plan` is not a proxy: it returns `{ pro, ultra, checkedAt }` for the signed-in user, or 503 when RevenueCat can't answer. The website calls it (through `SubscriptionContext`) only when the saved plan looks lapsed.
