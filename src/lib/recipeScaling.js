@@ -1,5 +1,6 @@
 import { resizeShopV60, usesShopDoseSchedule } from './v60Adapter.js';
 import { resizePickedCard } from './pickedCard.js';
+import { withKalitaDoseFinish } from './kalitaAdapter.js';
 import { resizeSwitchHybrid, switchResizeRatio } from './v60SwitchAdapter.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration.js';
 
@@ -56,7 +57,8 @@ function scaleActionGrams(action, scaleFactor) {
 // Return a new recipe object with coffeeGrams / waterGrams /
 // steps[n].waterTotal and explicit gram quantities in step actions scaled for
 // `newDose`. Everything else (steps[n].time, grind, temp, technique,
-// totalBrewTime, totalBrewTimeSeconds, timerReady) is copied through unchanged.
+// totalBrewTime, totalBrewTimeSeconds, timerReady) is copied through unchanged,
+// except that a hot Kalita under 12g finishes sooner (withKalitaDoseFinish).
 // Switch hybrids rebuild their valve schedule as well as the pour weights.
 //
 // Rounding: nearest whole gram for water and every step's waterTotal.
@@ -106,7 +108,7 @@ export function scaleRecipeForDose(recipe, newDose) {
       })
     : recipe.steps;
 
-  return {
+  return withKalitaDoseFinish({
     ...recipe,
     coffeeGrams: newDose,
     waterGrams: newWaterGrams,
@@ -120,5 +122,5 @@ export function scaleRecipeForDose(recipe, newDose) {
     ...(recipe.candidate === true && recipe.doseTimingPolicy === 'generated-dose-v1'
       ? { doseTiming: { policy: recipe.doseTimingPolicy, generatedDose: originalDose, displayedDose: newDose } }
       : {}),
-  };
+  });
 }

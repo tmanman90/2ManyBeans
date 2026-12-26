@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { generateKalitaRecipe, validateKalitaCandidate } from '../src/lib/kalitaAdapter.js';
-import { currentPourOverTips } from '../src/lib/pourOverCoaching.js';
+import { generateKalitaRecipe, kalitaDrainedBy, kalitaFinishEstimated, validateKalitaCandidate, withKalitaDoseFinish } from '../src/lib/kalitaAdapter.js';
+import { currentPourOverTips, WAVE_TIP } from '../src/lib/pourOverCoaching.js';
+import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
+import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 
 const washed = { confidence: 'high', finesRisk: 'high', energyTendency: 'higher', reasonCodes: ['WASHED_FLATBED_FINES_GUARD'] };
 const r155 = generateKalitaRecipe(washed, { size: '155', dose: 15, grinder: 'fellow-ode-gen2' });
@@ -68,4 +70,50 @@ for (const dose of [15, 18, 20, 22, 25, 30, 36]) {
 }
 assert.deepEqual(r30.steps.map((step) => [step.timeSeconds, step.waterTotal]), [[0, 90], [45, 192], [70, 288], [95, 384], [120, 480]]);
 assert.equal(r155Extended.steps.length - 1, 3);
+
+// 10g and 11g are drained by 2:00 on both sizes, whatever the bean; 12g and up
+// keep 2:45 (Tal, 2026-12-25). Only the 155 at 10g has a published recipe.
+const finish = (recipe) => [recipe.totalBrewTime, recipe.totalBrewTimeSeconds, recipe.guideTargetSeconds, recipe.drawdownTarget];
+// What the app saved for the same recipe before this change.
+const savedBefore = (recipe) => ({ ...recipe, totalBrewTime: '2:45', totalBrewTimeSeconds: 165, guideTargetSeconds: 165, drawdownTarget: '2:20-3:05', tips: `Aim for 2:20 to 3:05. ${WAVE_TIP}` });
+for (const size of ['155', '185']) {
+  const at = (dose, intent = {}) => generateKalitaRecipe(intent, { size, dose });
+  for (const dose of [10, 11]) {
+    for (const contactTimeAdjustmentSeconds of [-15, 0, 30]) {
+      assert.deepEqual(finish(at(dose, { contactTimeAdjustmentSeconds })), ['2:00', 120, 120, 'by 2:00'], `${size} ${dose}g`);
+    }
+    const recipe = at(dose);
+    const estimated = size === '185' || dose === 11;
+    assert.equal(kalitaDrainedBy(recipe), true);
+    assert.equal(kalitaFinishEstimated(recipe), estimated);
+    assert.equal(recipe.tips, `Aim to finish by 2:00${estimated ? ` (our estimate for ${dose}g on a Wave ${size})` : ''}. ${WAVE_TIP}`);
+    assert.deepEqual(recipe.steps.map((step) => step.timeSeconds), [0, 40, 75], 'the pours stay');
+    assert.deepEqual(recipe.grindSize, at(12).grindSize, 'the grind stays');
+    // A recipe saved before this change takes the new time and keeps the rest.
+    const saved = { ...savedBefore(recipe), grindSize: { ...recipe.grindSize, setting: '5.2' } };
+    assert.deepEqual(withKalitaDoseFinish(saved), { ...recipe, grindSize: saved.grindSize });
+    assert.deepEqual(withKalitaDoseFinish(recipe), recipe);
+    assert.equal(createRecipePreview({ recipe: saved, dose }).totalBrewTimeSeconds, 120);
+    assert.equal(withKalitaDoseFinish({ ...saved, tips: 'My notes.' }).tips, 'My notes.');
+    // Resizing, in the sheet and through Ruphus, crosses 12g both ways.
+    for (const resized of [scaleRecipeForDose(at(12), dose), createRecipePreview({ recipe: at(12), dose }), createRecipePreview({ recipe: at(15), dose })]) {
+      assert.deepEqual([finish(resized), resized.tips], [finish(recipe), recipe.tips]);
+    }
+    for (const resized of [scaleRecipeForDose(recipe, 12), createRecipePreview({ recipe, dose: 12 })]) {
+      assert.deepEqual([finish(resized), resized.tips], [finish(at(12)), at(12).tips]);
+    }
+  }
+  for (const dose of [12, 13, 14]) {
+    const recipe = at(dose);
+    assert.deepEqual(finish(recipe), ['2:45', 165, 165, '2:20-3:05'], `${size} ${dose}g`);
+    assert.equal(withKalitaDoseFinish(recipe), recipe, 'a saved recipe is untouched');
+    assert.equal(kalitaDrainedBy(recipe) || kalitaFinishEstimated(recipe), false);
+  }
+  // Pours someone moved, shop cards and iced recipes keep their own time.
+  const old = savedBefore(at(10));
+  for (const other of [
+    { ...old, steps: old.steps.map((step, index) => (index === 2 ? { ...step, timeSeconds: 100 } : step)) },
+    { ...old, sourceProjection: {} }, { ...old, mode: 'iced', isIced: true }, { ...old, device: 'v60' }, null,
+  ]) assert.equal(withKalitaDoseFinish(other), other);
+}
 console.log('kalita adapter passed');

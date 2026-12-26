@@ -8,6 +8,7 @@ import { chromium } from 'playwright';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 import { generateV60Recipe, generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 import { buildSourceContextHash } from '../src/lib/sourceInsights.js';
+import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
 import { generateSd1Recipe } from '../src/lib/sd1Generation.js';
 import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
 
@@ -366,6 +367,37 @@ test('recipe saves', async (t) => {
       await page.evaluate(() => { void window.__regenerate(); });
       await until(() => !saved().handBrewRecipes.v60.reasonCodes.includes('EXPLICIT_TECHNIQUE_SELECTION'), 'regenerated');
     })));
+
+    // Tal, 2026-12-25: a hot Kalita at 10g or 11g is drained by 2:00.
+    await t.test('a saved 10g Kalita recipe opens with the new time, keeps its grind, and is not rebuilt', async (sub) => {
+      const { page, saved, dose } = await seedOpen(sub, 'kalita', (sourceContextHash) => {
+        const generated = generateKalitaRecipe({}, { size: '185', dose: 10, grinder });
+        const recipe = { ...generated, grinder, sourceContextHash, userCoffeeGrams: 10, generatedAt: '2026-12-25T00:00:00.000Z',
+          grindSize: { ...generated.grindSize, setting: '5.2' }, totalBrewTime: '2:45', totalBrewTimeSeconds: 165, guideTargetSeconds: 165, tips: generated.tips.replace(/^.*?\. /, 'Aim for 2:20 to 3:05. ') };
+        return { handBrewRecipe: recipe, handBrewRecipes: { kalita: recipe } };
+      });
+      assert.equal(saved().handBrewRecipes.kalita.generatedAt, '2026-12-25T00:00:00.000Z', 'not rebuilt');
+      await page.getByText(/^Drained by 2:00/).waitFor();
+      await page.getByText('This time is our estimate for 10g on a Wave 185. We found no published recipe for it.').waitFor();
+      await page.getByText(/Aim to finish by 2:00 \(our estimate for 10g on a Wave 185\)/).waitFor();
+      await page.getByText('5.2', { exact: false }).first().waitFor();
+      assert.equal(await page.getByText(/2:45|3:05/).count(), 0);
+      if (process.env.SHEET_SHOTS) {
+        await page.getByText(/^Drained by 2:00/).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${process.env.SHEET_SHOTS}/kalita-10g-sheet.png` });
+      }
+      await dose(12);
+      await page.getByText(/^Expected drawdown: 2:45/).waitFor();
+      assert.equal(await page.getByText(/our estimate/).count(), 0);
+      await dose(11);
+      await page.getByText(/^Drained by 2:00/).waitFor();
+      // The test preferences name no size, so a new dose comes back as a 155.
+      await page.getByText(/our estimate for 11g on a Wave 155\. /).waitFor();
+      if (process.env.SHEET_SHOTS) await page.screenshot({ path: `${process.env.SHEET_SHOTS}/kalita-11g-sheet.png` });
+      await page.getByRole('button', { name: 'Start brew timer' }).click();
+      await page.getByText('Lift when the flow slows to drips · by 2:00').first().waitFor({ timeout: 12000 });
+      if (process.env.SHEET_SHOTS) await page.screenshot({ path: `${process.env.SHEET_SHOTS}/kalita-11g-timer.png` });
+    });
 
     await t.test('a saved iced card survives opening and resizing the hot recipe', async (sub) => {
       const iced = { ...generateManualSourceTechniqueOption('yamatoya-wave-155-iced-2024', {}, { device: 'kalita', variant: 'wave', size: '155', mode: 'iced', grinder }).recipe, grinder };

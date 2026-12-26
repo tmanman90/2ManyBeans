@@ -23,6 +23,17 @@ The 8 g Switch videos are not THE COFFEESHOP's 15 g hybrid at a smaller dose. Th
 | Kurasu, https://jp.kurasu.kyoto/blogs/kurasu-journal/hario-v60-recipe | Classic V60 01 | 12 g / 200 g, about 90 C, coarse | Dripper off at 2:00-2:30 |
 | James Hoffmann, https://www.youtube.com/watch?v=1oB1oDrDkHM | Classic V60 | one cup | His one-cup technique. The page opened; the video was not rewatched |
 
+## Hot Kalita at 10 and 11 g
+
+The generated Kalita recipe said 2:45 at these doses, with no source. Tal chose "drained by 2:00" on both sizes on 2026-12-25. The pours and the grind stay the same, and 12 g and up keeps 2:45.
+
+| Source | Brewer | Dose / water | What it gives |
+|---|---|---|---|
+| REC COFFEE, https://rec-coffee.com/pages/kalita-wave | Wave, size not stated | 10 g / 150 ml | Fully drained within 2:00 |
+| Ttalkkak-bari, https://tkbr.co.kr/m/product.html?branduid=298549 | Wave 155 | 10 g | Pouring ends at 1:10, dripper off at 1:30 |
+
+**No source times 11 g, or a 185 at 10 g.** The app calls those times its own estimate.
+
 ## "Grind slightly finer" at 10 and 11 g
 
 The app used to tell everyone to grind finer below 12 g. No source says that. Kurasu says it only after tasting: go a little finer when the cup feels too light or watery, and coarser when it feels heavy or gritty. If the texture is fine but the cup is weak, Kurasu adds coffee instead.

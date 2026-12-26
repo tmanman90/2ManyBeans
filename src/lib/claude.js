@@ -14,6 +14,7 @@ import {
 } from './coffeeKnowledge';
 import { SHOP_RECIPE_KNOWLEDGE } from './shopRecipeKnowledge';
 import { GRINDER_LABELS } from './brewMethods';
+import { withKalitaDoseFinish } from './kalitaAdapter.js';
 import { summarizeSourceInsights } from './sourceInsights';
 import { ruphusApiUrl } from './apiBase';
 import { fetchWithRetry } from './fetchWithRetry';
@@ -219,7 +220,7 @@ function formatAidenRecipeLine(bean) {
 // from v2 per the deepen-plan simplicity review.
 function formatHandBrewRecipeLine(bean, brewMethod) {
   // The SD1 recipe is never mirrored into the flat handBrewRecipe field.
-  const r = brewMethod === 'sd1' ? bean?.handBrewRecipes?.sd1 : bean?.handBrewRecipe;
+  const r = brewMethod === 'sd1' ? bean?.handBrewRecipes?.sd1 : withKalitaDoseFinish(bean?.handBrewRecipe);
   if (!r) return null;
 
   const title = sanitize(r.title, 60);

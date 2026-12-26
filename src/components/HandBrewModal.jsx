@@ -15,6 +15,7 @@ import { GRINDER_LABELS } from '../lib/brewMethods';
 import { timerRecipeForMode } from '../lib/brewTimerRecipe';
 import { transformToFlashBrew } from '../lib/flashBrewTransform';
 import { isDeterministicV60Hot } from '../lib/v60Generation';
+import { kalitaDrainedBy, kalitaFinishEstimated } from '../lib/kalitaAdapter';
 import { estimatedFinishFrom, mameyaHomeVariation, usesShopDoseSchedule } from '../lib/v60Adapter';
 import { isDeterministicKalitaHot } from '../lib/kalitaIcedAdapter';
 import { kalitaDoseBounds } from '../data/kalitaConfiguration';
@@ -1211,9 +1212,12 @@ export const HandBrewModal = ({
             }}>
               {displayRecipe.sourceFinishLabel || (drainsUntilDone(displayRecipe.steps?.at(-1)) ? 'Finish when the coffee has drained.' : liftWindowLabel
                 ? <>{bedLift ? 'Lift at a thin layer of water, usually around ' : 'Lift the dripper: '}<strong style={{ color: C.text, fontFamily: fonts.heading }}>{liftWindowLabel}</strong></>
-                : <>Expected drawdown: <strong style={{ color: C.text, fontFamily: fonts.heading }}>{hotGuideRange}</strong></>)}
+                : <>{kalitaDrainedBy(displayRecipe) ? 'Drained by ' : 'Expected drawdown: '}<strong style={{ color: C.text, fontFamily: fonts.heading }}>{hotGuideRange}</strong></>)}
               {estimatedFrom && <div style={{ ...type.caption, color: C.textMuted, marginTop: 4 }}>
                 This time is our estimate for {displayRecipe.coffeeGrams}g. The card is written for {estimatedFrom}g.
+              </div>}
+              {kalitaFinishEstimated(displayRecipe) && <div style={{ ...type.caption, color: C.textMuted, marginTop: 4 }}>
+                This time is our estimate for {displayRecipe.coffeeGrams}g on a Wave {displayRecipe.kalitaSize}. We found no published recipe for it.
               </div>}
             </div>
           )}
