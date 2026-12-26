@@ -22,37 +22,27 @@ If Vercel refuses the upload for having over 15,000 files (`.worktrees/` and unt
 Report the preview URL back to Tal. He can open it on his phone's Safari.
 
 ### 2. Build and push iOS OTA to the DEV APP (Capgo)
-IMPORTANT: The dev app is a SEPARATE app from production. Tal's phone has the
-"2manybeans Dev" app whose bundle id is `com.talmeltzer.coffeehub.dev` — a
-distinct Capgo app from production's `com.talmeltzer.coffeehub`. You MUST:
-- build with the dev variant (`npm run build:ios:dev`, sets `TMB_APP_VARIANT=dev`),
-  because the web build itself differs by variant (see vite.config.js), and
-- upload to the Capgo app `com.talmeltzer.coffeehub.dev`.
-Uploading to `com.talmeltzer.coffeehub` will NOT reach the dev app.
+The dev app is a SEPARATE app from production: "2manybeans Dev", `com.talmeltzer.coffeehub.dev`, its own Capgo app and `dev` channel. Nothing sent there can reach `com.talmeltzer.coffeehub`. It takes Capgo updates from TestFlight build 46 on (2026-11-22). Only native changes (a plugin, `Info.plist`, Swift, `capacitor.config.ts`) need a new Dev TestFlight build.
 
-Dev deploys do not bump the package version, but they must use a unique dev bundle label so repeated dev deploys do not collide in Capgo:
+**a. Dev server.** The dev app calls `https://twomanybeans-swaps-api.vercel.app` (Vercel project `twomanybeans-swaps-dev`), not production. If `api/` or anything it imports from `src/` changed since that server was last deployed, update it first, or new app code talks to an old server. Check its age with `npx vercel inspect twomanybeans-swaps-api.vercel.app`. Write down the deployment URL it shows: that is the rollback.
+1. `git archive` the commit into an empty folder, with `.vercel/project.json` set to that project (ids in `docs/plans/2026-11-25-001-agent-sealed-shelf-handoff.md`).
+2. `npx vercel deploy --yes` there. Never `--prod`.
+3. `POST /api/openai` on the new URL with `Authorization: Bearer x.y.z` must answer `401 {"error":"Invalid or expired token"}`. An HTML page means it is still building. A 500 means stop.
+4. `npx vercel alias set <new-url> twomanybeans-swaps-api.vercel.app --scope tmanman90s-projects`
 
-The dev build needs `VITE_RUPHUS_API_BASE`: the dev app's fixed backend address, `https://twomanybeans-swaps-api.vercel.app` (project `twomanybeans-swaps-dev`; a public URL, not a secret). The local env file does not hold it, so pass it in the shell. Never point it at a `2manybeans` preview: those sit behind Vercel login (302), and a different backend breaks sign-in (lessons.md, "Dev backend auth"). Keep every step joined with `&&`: if the build fails, nothing may upload (a failed build once uploaded a stale production `dist` to the dev channel, 2026-12-12).
-
+**b. App bundle.** From a clean checkout of the commit, linked to `twomanybeans-swaps-dev` as above, so the Firebase values match the dev server:
 ```bash
-cd "/Users/talmeltzer/Documents/VIBE CODING/Coffee-App-Build" && VERSION=$(node -p "require('./package.json').version") && DEV_BUNDLE="${VERSION}-devapp.$(date -u +%Y%m%d%H%M%S)" && rm -rf dist && VITE_RUPHUS_API_BASE=https://twomanybeans-swaps-api.vercel.app npm run build:ios:dev && npx @capgo/cli@latest bundle upload com.talmeltzer.coffeehub.dev --path ./dist --channel dev --bundle "$DEV_BUNDLE" 2>&1
+npx vercel env pull .vercel/dev-build-values --environment=preview --yes && grep -E '^VITE_[A-Z0-9_]+=' .vercel/dev-build-values > .vercel/dev-vite-values && set -a && . .vercel/dev-vite-values && set +a && rm -f .vercel/dev-build-values .vercel/dev-vite-values && export VITE_RUPHUS_API_BASE=https://twomanybeans-swaps-api.vercel.app && rm -rf dist && npm run ship:dev:ios
 ```
+Never replace `ship:dev:ios` with a raw Capgo upload. It locks the app ID and channel, names the bundle, stops on a failed build or a native mismatch, and checks the channel at the end. Never point the app at a `2manybeans` preview: those sit behind Vercel login, and a different backend breaks sign-in (lessons.md, "Dev backend auth").
 
-To ship a branch that is checked out in another worktree, run this from the main checkout after `git checkout --detach <commit>` (the env files live there), then `git checkout main`. Right after a production ship, the social-login plugin files are in their production shape. If Capgo calls the dev channel incompatible, first run the podspec restore and `node scripts/patch-social-login.mjs` steps from `scripts/ship-dev-ios.mjs`.
-Report the bundle version and upload status.
-
-Confirm the dev channel pointer:
-
-```bash
-cd "/Users/talmeltzer/Documents/VIBE CODING/Coffee-App-Build" && npx @capgo/cli@latest channel currentBundle dev com.talmeltzer.coffeehub.dev
-```
+The phone downloads the bundle while the dev app is open and switches to it when the app goes to the background: open it, wait about 30 seconds, go to the Home Screen, open it again.
 
 ### 3. Summary
 After both complete, report:
 - Web preview: <preview URL from Vercel>
 - iOS: OTA bundle pushed to Capgo `dev` channel
-- Reminder: Only devices assigned to the `dev` channel will pull this bundle. Production users are unaffected.
-- If Tal's phone isn't on the `dev` channel yet, tell him: "Go to https://web.capgo.app → Devices → find your iPhone → set channel to `dev`. One-time setup."
+- Reminder: Only the 2manybeans Dev app pulls this bundle. Production users are unaffected.
 
 ### Error handling
 - If Vercel deploy fails, still attempt Capgo push (and vice versa)

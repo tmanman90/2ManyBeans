@@ -51,7 +51,7 @@ Merging to main deploys nothing on this repo. Users only get a change when someo
   - "ship web": a Studio thread deploys main to Vercel production (`npx vercel --prod`) and reports the URL.
   - "ship app": a Studio thread runs `npm run ship:prod:ios` (Capgo production channel) and reports the bundle version. The script refuses unless the package version is above the live Capgo bundle, so bump the patch version first (check with `npx @capgo/cli@latest channel currentBundle production com.talmeltzer.coffeehub`). It also needs the Firebase build values in the shell: run `npx vercel env pull .vercel/prod-build-values --environment=production --yes`, load that file into the shell, ship, then delete the file. Never print its contents.
   - "ship" or "ship it": both.
-  - "dev build": a Studio thread runs `npm run ship:dev:ios`.
+  - "dev build": a Studio thread follows step 2 of `.claude/skills/deploy-preview.md`: it updates the dev server if `api/` changed, then runs `npm run ship:dev:ios`. The update reaches the 2manybeans Dev app through Capgo (build 46 or newer). Only native changes need a new Dev TestFlight build.
 - Ship threads run in the Studio's main checkout (`~/Developer/Coffee-App`): `git switch main`, `git pull --ff-only`, `npm ci` if the lockfile changed, then the command. If that checkout has local changes, stop and say so; never discard them.
 - "fix X and ship it" means all of it in one go: build, test, check, merge, ship, report.
 
