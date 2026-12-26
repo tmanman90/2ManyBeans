@@ -165,6 +165,19 @@ const selectStyle = {
   width: 'auto', minWidth: 44, minHeight: 44, boxSizing: 'border-box',
 };
 
+// The shared request errors are worded for the chat, so this form uses its own.
+function fellowConnectError(err) {
+  if (navigator.onLine === false || err.name === 'TypeError' || err.cause?.code === 'auth/network-request-failed') {
+    return "We couldn't reach Fellow. Check your connection, then try again.";
+  }
+  if (err.serverError === 'Invalid Fellow email or password') {
+    return "Fellow didn't accept that email or password. Check them, then try again.";
+  }
+  if (err.code === 'auth_temporarily_limited') return 'Too many tries. Please wait a little, then try again.';
+  if (err.code === 'auth_session_unavailable') return 'Your 2ManyBeans sign-in could not be verified. Please try again.';
+  return "We couldn't connect your Fellow account. Check the email and password, or try again later.";
+}
+
 export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans, refetchBeans }) => {
   const { preferences, updatePreferences } = usePreferences();
   const { logOut } = useAuthContext();
@@ -284,8 +297,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setFellowEmailInput('');
       setFellowPasswordInput('');
     } catch (err) {
-      // A TypeError is a failed connection, in the phone's own words.
-      setFellowError(err.name === 'TypeError' ? "We couldn't reach Fellow. Check your connection, then try again." : err.message || 'Connection failed');
+      setFellowError(fellowConnectError(err));
     }
     setFellowLoading(false);
   };

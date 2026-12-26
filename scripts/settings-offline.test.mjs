@@ -26,7 +26,7 @@ const entry = `
 const mocks = {
   'firebase/firestore': `const none = () => ({});
     window.__writes = [];
-    const profile = { displayName: 'Sample', preferences: { grinder: 'other', grinderCustomName: 'Old name', brewMethod: 'v60', grindSizeDisplay: 'default', temperatureUnit: 'C', canisterCount: 3 } };
+    const profile = { displayName: 'Sample', preferences: { grinder: 'other', grinderCustomName: 'Old name', brewMethod: location.hash.slice(1) || 'v60', grindSizeDisplay: 'default', temperatureUnit: 'C', canisterCount: 3 } };
     const snap = { id: 'user-1', exists: () => true, data: () => profile };
     export const getDoc = async () => snap;
     export const onSnapshot = (ref, next) => { next(snap); return () => {}; };
@@ -37,7 +37,7 @@ const mocks = {
     export const serverTimestamp = () => 'now';
     export { none as doc, none as setDoc, none as deleteField };`,
   '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search !== "?web", getPlatform: () => "ios", isPluginAvailable: () => false }; export const registerPlugin = () => new Proxy({}, { get: () => async () => ({ remove() {} }) }); export class WebPlugin {} export const buildRequestInit = () => ({}); export class CapacitorException extends Error {}',
-  'firebase.js': 'export const db = {}; export const auth = {};',
+  'firebase.js': 'export const db = {}; export const auth = { currentUser: { getIdToken: async () => { if (window.__tokenError) throw Object.assign(new Error("Token"), { code: window.__tokenError }); return "placeholder"; } } };',
   'offlineCache.js': 'export const cacheRead = async () => null; export const cacheWrite = async () => {};',
   'AuthContext.jsx': 'export const useAuthContext = () => ({ logOut: async () => {} });',
   'usePaywall.jsx': 'export const usePaywall = () => ({ openPaywall() {} });',
@@ -140,6 +140,31 @@ test('a Settings change made offline', async (t) => {
       assert.equal(await page.getByLabel('Espresso machine name').inputValue(), 'My machine');
       await page.close();
     });
+    const refused = (status, error) => (route) => route.fulfill({ status, headers: { 'access-control-allow-origin': '*' }, json: { error } });
+    const connection = "We couldn't reach Fellow. Check your connection, then try again.";
+    const fellow = [
+      ['offline with an expired sign-in', { offline: true, tokenError: 'auth/network-request-failed' }, connection],
+      ['a weak signal with an expired sign-in', { tokenError: 'auth/network-request-failed' }, connection],
+      ['a request that never arrives', { answer: (route) => route.abort() }, connection],
+      ['a wrong Fellow password', { answer: refused(401, 'Invalid Fellow email or password') }, "Fellow didn't accept that email or password. Check them, then try again."],
+      ['a sign-in that cannot be checked', { tokenError: 'auth/internal-error' }, 'Your 2ManyBeans sign-in could not be verified. Please try again.'],
+      ['too many sign-in checks', { tokenError: 'auth/too-many-requests' }, 'Too many tries. Please wait a little, then try again.'],
+      ['Fellow being down', { answer: refused(502, 'Could not reach Fellow servers') }, "We couldn't connect your Fellow account. Check the email and password, or try again later."],
+    ];
+    await Promise.all(fellow.map(([name, { offline = false, tokenError, answer }, words]) => t.test(`connecting Fellow: ${name}`, async () => {
+      const { page, setOffline } = await open('#aiden');
+      await setOffline(offline);
+      await page.evaluate((code) => { window.__tokenError = code; }, tokenError);
+      if (answer) await page.route('**/api/fellow?action=connect', answer);
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await page.getByPlaceholder('Fellow email').fill('sample@example.com');
+      await page.getByPlaceholder('Password').fill('placeholder');
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await page.getByText(words, { exact: true }).waitFor();
+      assert.equal(await page.getByPlaceholder('Fellow email').inputValue(), 'sample@example.com');
+      assert.equal(await page.getByPlaceholder('Password').inputValue(), 'placeholder');
+      await page.close();
+    })));
     await t.test('the website keeps the change and sends it later', async () => {
       const { page, writes } = await open('?web');
       await picker(page, 'F').first().selectOption('F');
