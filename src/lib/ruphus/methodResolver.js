@@ -86,8 +86,20 @@ export function equipmentClarificationAnswer(userText, conversation = []) {
   return null;
 }
 
+// “Wave 185” can name the brewer, while “Origami with Wave 155 paper”
+// describes a filter. A water weight must not switch the selected brewer.
+const WAVE_BREWER = /\b(?:kalita(?:\s+wave)?|wave)\s*(155|185)\b(?!\s*(?:g|grams?|ml|papers?|filters?)\b)/gi;
+
+export function explicitKalitaSizeFromText(value) {
+  const source = String(value || '');
+  const sizes = [...source.matchAll(WAVE_BREWER)]
+    .filter(match => !negatedMethodPrefix(source.slice(Math.max(0, match.index - 64), match.index)))
+    .map(match => match[1]);
+  return new Set(sizes).size === 1 ? sizes[0] : null;
+}
+
 function methodText(value) {
-  const text = String(value || '');
+  const text = String(value || '').replace(WAVE_BREWER, 'Kalita $1');
   return /\b(?:mameya|suprima)\b/i.test(text) ? text.replace(/\bs-?1\b/gi, 'SD1') : text;
 }
 

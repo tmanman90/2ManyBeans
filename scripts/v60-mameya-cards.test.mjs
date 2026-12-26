@@ -5,9 +5,8 @@ import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
 import { buildTimerSteps, pullTarget, pullWindowSeconds, recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
 import { getV60TechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 
-// Koffee Mameya's per-bean V60 cards (2020-2024): 90C, 1:15, equal pours,
-// 5 for light roasts (2022 card photo: 14g, 210ml, 5 pours, 140 sec) and 6
-// for medium and dark (2021 card: 14g, 210ml, 6 pours, 180 s).
+// These two historical cards informed the V60 reconstructions. The 2021
+// card doesn't identify the brewer. Other cards have different splits.
 const five = generateV60RecipeForTechnique('mameya-card-five', {}, { dose: 14, grinder: 'fellow-ode-gen2' });
 assert.equal(validateV60Candidate(five).valid, true, validateV60Candidate(five).errors.join(', '));
 assert.deepEqual(five.steps.map((step) => [step.timeSeconds, step.waterTotal]), [[0, 42], [30, 84], [55, 126], [80, 168], [105, 210], [135, 210]]);
@@ -19,10 +18,10 @@ assert.match(five.steps[1].action, /circles across the bed so the stream stirs t
 assert.ok(five.steps.slice(2, 5).every((step) => /thin, quiet stream on the center only/.test(step.action)));
 assert.equal(five.steps[5].action, 'Finish by 2:20: lift the dripper off the server, even if it is still dripping.');
 assert.ok(five.steps.every((step) => !/spoon|swirl the|weigh/i.test(step.action)), 'no spoon, no swirl, no scale reading');
-// The pours after the bloom are not timed on any card: the recipe says the
-// spacing is the app's.
+// Other cards time later pours. The 2022 Hario and 2021 Haile Selassie cards do not.
 assert.equal(five.sourceLineage.status, 'adapted');
-assert.deepEqual(five.sourceLineage.changedFields, ['cadence']);
+assert.deepEqual(five.sourceLineage.changedFields, ['cadence', 'brewer', 'geometry', 'agitation', 'guide']);
+assert.match(five.sourceLineage.adaptation, /Hario.*owner.*V60.*early lift are app choices/);
 assert.match(five.sourceLineage.adaptation, /the app spaces them 25 seconds apart/);
 assert.equal(buildTimerSteps(five).length, 6);
 
@@ -31,6 +30,8 @@ assert.equal(validateV60Candidate(six).valid, true);
 assert.deepEqual(six.steps.map((step) => step.waterTotal), [35, 70, 105, 140, 175, 210, 210]);
 assert.deepEqual(six.steps.map((step) => step.timeSeconds), [0, 30, 55, 80, 105, 130, 175]);
 assert.equal(six.totalBrewTime, '3:00');
+assert.match(six.sourceLineage.adaptation, /Haile Selassie.*names no brewer.*app chose the V60 02/);
+assert.equal(six.sourceLineage.parameterSources.guide, five.sourceLineage.parameterSources.geometry);
 assert.ok(six.grindSize.microns > five.grindSize.microns, 'medium (中挽) is coarser than medium-fine (中細挽き)');
 
 // Other doses keep the pour count and clock and end a little later.

@@ -100,6 +100,9 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
   const remainingMs = seconds * 1000 - elapsedMs;
   // With a scale, follow the water actually poured. Otherwise use the recipe clock.
   const done = scaleReached ?? (remainingMs <= 0);
+  if (stage.drawdownCue) {
+    return done ? { name: 'Drawdown', action: stage.drawdownCue.instruction } : { remainingMs };
+  }
   if (recipe.technique === KASUYA_HYBRID) {
     if (!done) return { remainingMs };
     const next = recipe.steps[timerStep.index + 1];
@@ -124,6 +127,11 @@ export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null)
   if (stage?.pourPath && stage.kind === 'pour') {
     if (!done) return { remainingMs };
     if (stage.id === 'first') return { name: 'Wait', action: 'Let it bloom. Next, pour in steady circles inside the paper.' };
+    if (recipe.sourceProjection?.sourceExecution?.waveSchedule === 'glitch-four') {
+      return { name: 'Wait', action: stage.id === 'second'
+        ? 'Pause. Repeat the steady circles on the third pour.'
+        : 'Pause. For the last pour, move from small circles to a gentle center stream.' };
+    }
     if (stage.id === 'second') return { name: 'Wait', action: 'Let it drain. Next, start in small circles and finish with a straight center pour.' };
     const lift = glitchLiftWindow(recipe.sourceProjection);
     return {
@@ -221,6 +229,7 @@ function withPourFlow(step, previousWater) {
 function buildSourceTimerSteps(recipe) {
   if (sourceTimerMode(recipe) !== 'automatic') return null;
   const stages = sourceTimerDisplayStages(recipe);
+  const drainCue = recipe.sourceProjection.sourceExecution?.drainCue;
   const bedCue = glitchBedCue(recipe.sourceProjection);
   const total = sourceTimerTotalSeconds(recipe);
   const out = [];
@@ -251,6 +260,8 @@ function buildSourceTimerSteps(recipe) {
           : stage.kind === 'pour' ? 'Pour' : stage.kind === 'valve' ? 'Valve' : 'Step',
         action: stage.label,
         ...(water ? { water, waterTotal: water.value, waterUnit: water.unit } : {}),
+        ...(drainCue && index === stages.length - 1 ? { drawdownCue: drainCue } : {}),
+        ...(drainCue && index > 0 ? { waitForPour: true } : {}),
         ...(stage.id === 'center' && recipe.sourceProjection.sourceId?.startsWith('leaves-pinn-wave-') ? { waitForPour: true } : {}),
         ...(bedCue && stage.kind === 'finish' ? { liftCue: GLITCH_BED_CUE } : {}),
         ...(bedCue && stage.id === 'third' ? { liftAfterPourSeconds: GLITCH_WAVE_LIFT.afterPour[0] } : {}),

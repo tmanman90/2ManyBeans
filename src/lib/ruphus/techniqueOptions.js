@@ -13,7 +13,7 @@ import {
 } from '../v60Adapter.js';
 import { kalitaGrindAdjustmentMicrons, kalitaGrindBaselineMicrons } from '../kalitaAdapter.js';
 import { descriptorForMicrons } from '../brewMethods.js';
-import { KALITA_SOURCES } from '../../data/manualSources/kalita.js';
+import { KALITA_SOURCES, PREVIOUS_WAVE_SOURCES, glitchWaveForDose } from '../../data/manualSources/kalita.js';
 import { SWITCH_SOURCES } from '../../data/manualSources/switch.js';
 import { V60_SOURCES as MANUAL_V60_SOURCES } from '../../data/manualSources/v60.js';
 import { SD1_SOURCES } from '../../data/manualSources/sd1.js';
@@ -124,12 +124,12 @@ const DIFFERENCES = Object.freeze({
   'mameya-card-five-v1': [
     'For a light roast, try five gentle pours. The 14g card uses 210g at 90°C over about 2:20.',
     'The second pour circles to stir the grounds a little; the rest are a thin, quiet stream on the center. No spoon, no swirl.',
-    'Medium-fine grind. The cards do not time each pour after the bloom; the app spaces them 25 seconds apart.',
+    'Medium-fine grind. A customer identified the V60. The app sets size 02, 25-second spacing after bloom and the early lift.',
   ],
   'mameya-card-six-v1': [
     'For a fuller cup, this adaptation splits the water into six gentle pours. The 14g card uses 210g at 90°C over about 3:00.',
     'The second pour circles to stir the grounds a little; the rest are a thin, quiet stream on the center. No spoon, no swirl.',
-    'Medium grind. The equal split, bloom and spacing are app choices. Follow the timer for this dose.',
+    'Medium grind. The Haile Selassie card names no brewer. The app chose V60 02, the bloom, spacing and early lift.',
   ],
 });
 
@@ -392,7 +392,9 @@ function manualSourceConfiguration(record, configuration = {}) {
 function sourceRecord(id, revision = null) {
   if (!id || typeof id !== 'string') return null;
   const record = MANUAL_SOURCE_BY_ID.get(id) || null;
-  if (!record || (revision != null && Number(record.revision) !== Number(revision))) return null;
+  if (revision != null && record?.revision !== Number(revision)) {
+    return PREVIOUS_WAVE_SOURCES.find(source => source.id === id && source.revision === Number(revision)) || null;
+  }
   return record;
 }
 
@@ -454,7 +456,12 @@ function manualSourceGrindAdjustment(record, intent) {
 // The SD1 sources call their grind medium-fine; the app's micron bands would
 // name the same 750 microns differently. Keep the sources' words, the microns
 // and the grinder setting.
-export function withSourceGrindWords(grindSize, equipment) {
+export function withSourceGrindWords(grindSize, equipment, projection) {
+  if (grindSize && projection?.sourceExecution?.waveSchedule === 'mameya-six'
+    && projection.adaptation?.controls?.grindMicrons == null) {
+    // The lesson describes the grounds. The Wave dial is our estimate.
+    return { ...grindSize, description: 'Medium-fine in the lesson · dial estimated by the app' };
+  }
   return grindSize && equipment?.brewer === 'sd1' ? { ...grindSize, description: SD1_CONFIGURATION.grindDescription } : grindSize;
 }
 
@@ -551,6 +558,7 @@ function retimeLabel(label, swaps) {
 function scaledSourceTiming(projection) {
   const snapshot = projection.sourceSnapshot;
   const execution = projection.sourceExecution;
+  if (execution.waveSchedule) return { stages: execution.stages, finish: null, changes: [] };
   const factor = projection.adaptation?.factor;
   const sourceDose = projection.adaptation?.sourceDose;
   const dose = projection.coffeeGrams;
@@ -684,13 +692,14 @@ export function applyManualSourceDosePolicy(projection) {
   const longerPours = !untimed && timing.changes.some((change) => /\.durationSeconds$/.test(change.path));
   const movedFinish = timing.finish?.cue === 'clock' && timing.changes.some((change) => change.path === 'finish');
   const lift = glitchLiftWindow(projection);
-  const adaptedClock = projection.sourceId.startsWith('leaves-pinn-wave-') || projection.sourceId === 'japan-switch-03-hybrid';
+  const waveSchedule = projection.sourceExecution.waveSchedule;
+  const adaptedClock = waveSchedule || projection.sourceId.startsWith('leaves-pinn-wave-') || projection.sourceId === 'japan-switch-03-hybrid';
   const adaptation = {
     ...projection.adaptation,
     timing: 'app-source-checkpoints',
     timingPolicy: MANUAL_SOURCE_DOSE_POLICY_VERSION,
     changes: [
-      ...(projection.adaptation.changes || []).filter(change => !/\.durationSeconds$/.test(change.path || change.field || '')),
+      ...(projection.adaptation.changes || []).filter(change => waveSchedule || !/\.durationSeconds$/.test(change.path || change.field || '')),
       ...timing.changes,
     ],
     notes: [
@@ -764,7 +773,9 @@ export function projectManualSourceForApp(sourceIdOrRequest, configuration = {})
     // still require callers to opt into adaptation explicitly.
     ...(requestedDose != null ? { allowDoseAdaptation: requestedConfiguration.allowDoseAdaptation !== false } : {}),
   };
-  const projection = projectManualSource(record, projectConfiguration);
+  const anchor = record.revision === 2 && record.id.startsWith('glitch-origami-wave-')
+    ? glitchWaveForDose(record, requestedDose ?? record.coffeeGrams) : record;
+  const projection = projectManualSource(anchor, projectConfiguration);
   return projection.adaptation.status === 'scaled' ? applyManualSourceDosePolicy(projection) : projection;
 }
 
@@ -911,7 +922,8 @@ function sourceEquipmentName(equipment = {}) {
   return `${name} ${equipment.size || ''}`.trim();
 }
 
-function sourceOption(record, projection) {
+function sourceOption(projection) {
+  const record = projection.sourceSnapshot;
   const sourceDose = sourceDoseNumber(record);
   const bounds = adaptedDoseBounds(record);
   const water = projection.water;
@@ -1009,7 +1021,7 @@ export function listManualSourceTechniqueOptions(first = {}, second = {}, third 
         continue;
       }
     }
-    const option = sourceOption(resolved, projection);
+    const option = sourceOption(projection);
     if (unavailableReason) {
       option.executable = false;
       option.timerReady = false;
@@ -1033,8 +1045,8 @@ export function getManualSourceTechniqueOption(idOrRequest, configuration = {}) 
   const record = sourceRecord(id, revision);
   if (!record) return null;
   try {
-    const projection = projectManualSourceForApp(id, { ...(isObject(idOrRequest) ? idOrRequest.configuration || {} : {}), ...configuration });
-    return sourceOption(record, projection);
+    const projection = projectManualSourceForApp(id, { ...(isObject(idOrRequest) ? idOrRequest.configuration || {} : {}), ...configuration, ...(revision != null ? { sourceRevision: revision } : {}) });
+    return sourceOption(projection);
   } catch {
     return null;
   }
@@ -1056,13 +1068,13 @@ export function generateManualSourceTechniqueOption(idOrRequest, intent = {}, co
     ...mergedConfiguration,
     ...(request.sourceRevision != null ? { sourceRevision: request.sourceRevision } : {}),
   });
-  const record = sourceRecord(sourceId, request.sourceRevision ?? null);
-  const option = sourceOption(record, projection);
+  const record = projection.sourceSnapshot;
+  const option = sourceOption(projection);
   if (!option.executable) throw sourceProjectionError('source-not-timer-ready', `Source ${sourceId} is readable but not ready for a guided recipe.`, { option });
   const grindEnvelope = personalizedManualSourceGrind(record, intent, mergedConfiguration);
   const recipe = recipeFromManualSourceProjection(projection, { techniqueId: option.familyId, techniqueLabel: option.name });
   if (grindEnvelope) {
-    recipe.grindSize = withSourceGrindWords(grindEnvelope.grindSize, record.equipment);
+    recipe.grindSize = withSourceGrindWords(grindEnvelope.grindSize, record.equipment, projection);
     recipe.sourceLineage = { ...recipe.sourceLineage, grindAdaptation: grindEnvelope.grindAdaptation };
   }
   return {

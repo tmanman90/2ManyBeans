@@ -12,8 +12,8 @@ import { SHOP_COACHING } from './ruphus/shopCoaching.js';
 
 const V60_SHOP_RECIPES = [
   ['Koffee Mameya (Tokyo), three-pour V60, from the cards the staff wrote for Tal and his counter videos; Mameya brews delicate light washed coffees this way', 'mameya-three-pour'],
-  ['Koffee Mameya, five-pour bean-card method for light roasts (their per-bean cards, 2020-2024)', 'mameya-card-five'],
-  ['Koffee Mameya, six-pour bean-card method for medium and dark roasts (their per-bean cards)', 'mameya-card-six'],
+  ['Koffee Mameya, V60 reconstruction of a customer’s 2022 Hario card. The app sets the spacing and lift', 'mameya-card-five'],
+  ['Koffee Mameya, V60 reconstruction from the 2021 Haile Selassie card. The app chose the brewer, spacing and lift', 'mameya-card-six'],
   ['Leaves Coffee (Tokyo), their V60 card, packed with every bag', 'leaves-v60-card'],
   ['Glitch Coffee (Tokyo), their own HARIO V60 recipe from their web brew guide', 'glitch-v60-guide'],
   ['Glitch Coffee, their printed Origami card run on a V60 02 (the card is written for an Origami Dripper S with a Kalita Wave 155 filter)', 'glitch-card'],
@@ -58,16 +58,16 @@ function sd1Recipe(id, label) {
 export const SHOP_RECIPE_KNOWLEDGE = `SHOP RECIPES (app guides and their sources):
 ${SHOP_COACHING}
 ${V60_SHOP_RECIPES.map(v60Recipe).join('\n')}
-${kalitaRecipe('glitch-origami-wave-155-2026', 'Glitch Coffee Origami S card adapted to the Wave 155 dripper')} The Wave 185 adaptation starts with the same schedule and uses 185 paper.
+${kalitaRecipe('glitch-origami-wave-155-2026', 'Glitch Coffee Origami S card adapted to the Wave 155 dripper')} This is the 15g version. On either Wave, follow the four-pour reply above for 20g and use paper that fits the dripper.
 ${KALITA_SOURCES.filter(record => record.id.startsWith('leaves-pinn-wave-')).map(adaptedRecipe).join('\n')}
 ${adaptedRecipe(SWITCH_SOURCES.find(record => record.id === 'japan-switch-03-hybrid'))}
-${KALITA_SOURCES.filter(record => record.id.startsWith('mameya-wave-') && record.guideNote).map(record => kalitaRecipe(record.id, record.title) + ' Start each pour 30 seconds apart.').join('\n')}
+${KALITA_SOURCES.filter(record => record.id.startsWith('mameya-wave-') && record.guideNote).map(adaptedRecipe).join('\n')}
 ${sd1Recipe('mameya-sd1-kakeru-10', 'Koffee Mameya (Tokyo) on the Suprima SD1, as brewed at their Kakeru counter (Mameya does not publish pour times; these are THE COFFEESHOP\'s for the same recipe)')}
 ${sd1Recipe('thecoffeeshop-sd1-10', 'THE COFFEESHOP (Tokyo) on the Suprima SD1, from their 2026-01-20 article')}
 Rules for these recipes:
 - When the user asks for one of these shops' recipes, or a recipe like or close to theirs, give that recipe with these exact numbers and steps for the brewer they use. Never write a "style" version of your own.
 - Include the app's Glitch Wave pour directions and the water-level lift cue for 10g to 12g on the Wave when applicable. Otherwise add nothing to them. The only stir is the one in Glitch's V60 recipe (stir 5 times after the first pour). For early pulls, never add a swirl, a stir, a bloom rest or a "let it drain" step. Follow the specific guide. The Wave six-pour adaptation finishes with a natural drain.
-- Every step runs on the clock: the user has one scale under the server and dripper, so never ask them to read the coffee in the server during the brew. Weighing the cup afterwards is only an optional tip, never a step.
+- Start on first water and follow the finish cue. For GLITCH four pours and Mameya six pours on Wave, finish by sight. Remember the user has one scale under the server and dripper, so never ask them to read the coffee in the server during the brew. Weighing the cup afterwards is only an optional tip, never a step.
 - For another dose, follow the generated recipe. Larger pours take longer. Never quote the base card finish as a scaled finish.
 - A coffee roasted by Glitch gets Glitch's V60 recipe and one roasted by Leaves gets the Leaves card. For Koffee Mameya coffees on V60 use three pours unless the roast is medium or darker, when the six-pour card is preferred. The earlier five-pour card is an alternative.
 - Koffee Mameya also brews some coffees, for more body, on a different dripper: the Suprima SD1, a slow, semi-immersion cone (four 40g pours over about 4 minutes, above). The SD1 recipes only work in an SD1: never run them on a V60 or a Kalita, and never run a V60 or Kalita recipe on an SD1. On the SD1 the app picks Koffee Mameya's recipe; THE COFFEESHOP's is the alternative.

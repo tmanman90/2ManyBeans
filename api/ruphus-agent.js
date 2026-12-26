@@ -8,7 +8,8 @@ import { createOpenAIProvider, RUPHUS_OPENAI_MODEL, ruphusOutputLimit } from './
 import { persistProposal } from './_lib/ruphusRepository.js';
 import { RUPHUS_SYSTEM_PROMPT } from './_lib/ruphusPrompt.js';
 import { resolveLegacyRecipe, validateExecutableRecipe } from '../src/lib/ruphus/legacyRecipeResolver.js';
-import { SLOT_KEYS } from '../src/lib/ruphus/contracts.js';
+import { hasManualSourceProjection, recipeSourceHash, SLOT_KEYS } from '../src/lib/ruphus/contracts.js';
+import { hydrateSavedSourceDose } from '../src/lib/savedSourceDose.js';
 import { slotForDevice } from '../src/lib/brewSlots.js';
 import { recentProposalReviews } from '../src/lib/ruphus/proposalContinuity.js';
 import { isAgentAccessAllowed, isMutationAllowed, normalizeTelemetryUsage, persistRuphusTrace } from './_lib/ruphusRollout.js';
@@ -288,7 +289,7 @@ function firestoreReaders(db) {
   // slot), while carrying a server-only validity state for evidence/tools to
   // fail closed. Missing or mismatched refs remain the only reader-level
   // `{ code }` failures.
-  const withRecipeValidity = (recipe, slotKey) => {
+  const withRecipeValidity = (recipe, slotKey, bean) => {
     // Reader provenance markers are trusted selection metadata, not part of
     // the canonical executable snapshot. Validate the bare snapshot first so
     // strict espresso validation cannot reject a valid revision merely because
@@ -302,6 +303,27 @@ function firestoreReaders(db) {
       delete validationInput.validationStatus;
     }
     const validation = validateExecutableRecipe(validationInput, slotKey);
+    // set_dose writes a serving preference to the bean without replacing
+    // the source revision. Rebuild the same card as Brew for active reads
+    // only. Proposals remain bound to the original selection and hash.
+    if (validation.valid && hasManualSourceProjection(recipe)) {
+      const { selectedPath, selectedHash } = recipe;
+      let dose = recipe.userCoffeeGrams;
+      if (selectedPath?.startsWith('recipeRevisions/')) {
+        if (selectedPath !== `recipeRevisions/${bean.activeRevisionIds?.[slotKey]}`) return recipe;
+        const live = resolveLegacyRecipe(bean, slotKey);
+        if (!live.ok || recipeSourceHash(live.recipe, slotKey) !== selectedHash) return recipe;
+        dose = live.recipe.userCoffeeGrams;
+      }
+      if (dose != null && dose !== recipe.coffeeGrams) {
+        try {
+          const shown = hydrateSavedSourceDose({ ...recipe, userCoffeeGrams: dose });
+          return { ...shown, selectedPath, selectedHash, slotKey };
+        } catch {
+          return { ...recipe, validationStatus: 'invalid' };
+        }
+      }
+    }
     // Espresso snapshots have a stricter versioned contract than legacy
     // brewer records. Any espresso validation error is a hard read failure;
     // it must never become a writable proposal target through a partial
@@ -342,14 +364,14 @@ function firestoreReaders(db) {
         if (!revision?.exists || revision.data()?.coffeeId !== coffeeId || revision.data()?.slotKey !== requested) return { code: launchItem ? 'launch_item_not_found' : 'active_revision_not_found' };
         const data = revision.data() || {};
         const recipe = { ...(data.snapshot || {}), selectedPath: `recipeRevisions/${revisionId}`, selectedHash: data.snapshotHash || null, slotKey: requested };
-        return withRecipeValidity(recipe, requested);
+        return withRecipeValidity(recipe, requested, bean);
       }
       if (!requested) {
         const activeEntries = await Promise.all(Object.entries(bean.activeRevisionIds || {}).filter(([candidate, id]) => SLOT_KEYS.includes(candidate) && typeof id === 'string' && id).map(async ([candidate, id]) => {
           const revision = await db.collection('users').doc(uid).collection('recipeRevisions').doc(id).get();
           const data = revision?.exists ? revision.data() || {} : null;
           if (!data || data.coffeeId !== coffeeId || data.slotKey !== candidate) return { unavailable: { slotKey: candidate, state: 'unavailable', code: 'active_revision_not_found' } };
-          const recipe = withRecipeValidity({ ...(data.snapshot || {}), selectedPath: `recipeRevisions/${id}`, selectedHash: data.snapshotHash || null, slotKey: candidate }, candidate);
+          const recipe = withRecipeValidity({ ...(data.snapshot || {}), selectedPath: `recipeRevisions/${id}`, selectedHash: data.snapshotHash || null, slotKey: candidate }, candidate, bean);
           return recipe.validationStatus === 'invalid' ? { invalid: invalidRecipeMarker(candidate) } : { recipe };
         }));
         // A revision for one brewer must not hide legacy recipes for the
@@ -358,7 +380,7 @@ function firestoreReaders(db) {
         const legacy = SLOT_KEYS.filter(candidate => !revisedSlots.has(candidate)).map(candidate => {
           const result = resolveLegacyRecipe(bean, candidate);
           if (result.ok) {
-            const recipe = withRecipeValidity({ ...result.recipe, selectedPath: result.source, selectedHash: result.hash, slotKey: candidate }, candidate);
+            const recipe = withRecipeValidity({ ...result.recipe, selectedPath: result.source, selectedHash: result.hash, slotKey: candidate }, candidate, bean);
             return recipe.validationStatus === 'invalid' ? { invalid: invalidRecipeMarker(candidate) } : { recipe };
           }
           if (result.code === 'legacy_recipe_ambiguous') return { invalid: { slotKey: candidate, state: 'invalid', code: result.code } };
@@ -374,7 +396,7 @@ function firestoreReaders(db) {
       if (requested) {
         const result = resolveLegacyRecipe(bean, requested);
         if (!result.ok) return { code: result.code };
-        return withRecipeValidity({ ...result.recipe, selectedPath: result.source, selectedHash: result.hash, slotKey: requested }, requested);
+        return withRecipeValidity({ ...result.recipe, selectedPath: result.source, selectedHash: result.hash, slotKey: requested }, requested, bean);
       }
       return SLOT_KEYS.map((candidate) => { const result = resolveLegacyRecipe(bean, candidate); return result.ok ? { ...result.recipe, selectedPath: result.source, selectedHash: result.hash, slotKey: candidate } : null; }).filter(Boolean);
     },

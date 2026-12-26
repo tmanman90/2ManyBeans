@@ -15,7 +15,7 @@ assert.match(hook, /delete persistedRecipe\.shadowCandidate/);
 assert.match(hook, /generationStatus: 'fallback'/);
 assert.match(hook, /activeRequestRef\.current === rid/);
 assert.match(hook, /handleKalitaSizeChange/);
-assert.match(hook, /doseOverride: nextSize === '155' \? 15 : 20/);
+assert.match(hook, /kalitaDefaultDose\(nextSize\)/);
 assert.match(hook, /kalitaCacheEligible/);
 assert.match(modal, /KalitaSizeSwitch/);
 assert.match(modal, /aria-label=\{`Use Kalita Wave \$\{size\}`\}/);

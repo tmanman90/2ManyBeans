@@ -398,7 +398,7 @@ test('source clock keeps absolute checkpoints and waits anchored to confirmed ev
   assert.equal(steepReady.status, 'ready');
 });
 
-test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scales with the dose', () => {
+test('Glitch on Wave 155 preserves the printed card and switches to the direct 20g reply', () => {
   // The BREW GUIDE card packed with Glitch beans (photographed 2026-12-09):
   // 15.0g, 240g at 86-92C, Origami Dripper S with a Kalita Wave 155 filter;
   // 0:00-0:10 40g, 0:35-0:50 to 140g, 1:20-1:35 to 240g, 2:20-2:30 finish
@@ -430,33 +430,31 @@ test('Glitch card: exact printed numbers, run on the Kalita Wave 155, yield scal
   assert.equal(smaller.water.value, 192);
   assert.equal(smaller.stages.at(-1).label, record.stages.at(-1).label);
 
-  // The app's dose guide (2026-12-10). At 20g each pour carries a third more
-  // water, so it keeps the card's speed and runs longer (133g in 15 s would be
-  // about 9 g/s), and Glitch's pull on the clock moves 2 s per gram, since a
-  // deeper bed drains slower. Start times stay the card's.
+  // GLITCH's 20g Origami S reply supersedes scaling 15g by a third.
   const app = (dose) => projectManualSourceForApp(record.id, { ...configuration, dose });
   const twenty = app(20);
   assert.equal(twenty.timerReady, true);
-  assert.deepEqual(twenty.sourceExecution.stages.map((stage) => [stage.trigger.seconds, stage.durationSeconds]), [[0, 13], [35, 20], [80, 20], [150, null]]);
-  assert.deepEqual(twenty.finish, { minSeconds: 150, maxSeconds: 160, cue: 'clock', movesWithDose: true });
-  assert.deepEqual(manualSourceDisplay(twenty).stages.map((stage) => stage.label), [
-    '0:00–0:13 first pour to 53g. Wet the whole bed in low, small circles. No stir.',
-    '0:35–0:55 second pour, 134g, to 187g. Pour in steady circles, staying just inside the paper.',
-    '1:20–1:40 third pour, 133g, to 320g. Start with small circles, then pour straight down the center.',
-    'Finish at 2:30–2:40: lift the dripper off on the clock, even if coffee is still on the bed',
-  ]);
+  assert.equal(twenty.sourceSnapshot.coffeeGrams, 20);
+  assert.equal(twenty.sourceExecution.water.yieldGrams, null);
+  assert.deepEqual(twenty.stages.map(s => [s.trigger.seconds, s.durationSeconds, s.water.value]),
+    [[0, 13, 50], [30, 15, 140], [60, 15, 230], [90, 15, 320]]);
   const twentyRecipe = recipeFromManualSourceProjection(twenty);
-  assert.deepEqual(twentyRecipe.guideRangeSeconds, [150, 160]);
-  assert.equal(recipeEndsWithPull(twentyRecipe), true, 'the timer says lift the dripper, not finish on drawdown');
-  // The recipe sheet says lift, not "confirm the bed has drained", and its
-  // note matches what changed.
-  const sheet = manualSourceRecipeView(twentyRecipe, { dose: 20 });
-  assert.equal(sheet.sourceFinishLabel, 'Lift the dripper off at 2:30–2:40 from first water, even if coffee is still on the bed.');
-  assert.match(sheet.reasoning, /pour speed, so the bigger pours run a few seconds longer\. Lift on the clock/);
-  assert.doesNotMatch(`${sheet.sourceFinishLabel} ${sheet.reasoning}`, /drained/);
-  assert.match(twenty.adaptation.disclosure, /bigger pours keep the source's pour speed/);
+  assert.equal(twenty.finish, null);
+  assert.equal(twentyRecipe.guideRangeSeconds, undefined);
+  assert.equal(recipeEndsWithPull(twentyRecipe), false);
+  const sheet = manualSourceRecipeView(twentyRecipe);
+  assert.match(sheet.sourceFinishLabel, /Lift.*drops.*gaps/);
+  assert.match(sheet.reasoning, /GLITCH.*four pours.*Origami S/);
+  assert.match(sheet.tips, /earlier.*lighter.*longer.*body/);
+  assert.match(sheet.steps[2].action, /steady circles/);
+  assert.match(sheet.steps[3].action, /straight down the center/);
+  assert.doesNotMatch(JSON.stringify(sheet.steps), /2:30|2:40|190g|185g/);
+  const legacy = projectManualSourceForApp(record.id, { ...configuration, dose: 20, sourceRevision: 1 });
+  assert.deepEqual(legacy.stages.map(s => [s.trigger.seconds, s.durationSeconds]), [[0, 13], [35, 20], [80, 20], [150, null]]);
+  assert.deepEqual(legacy.finish, { minSeconds: 150, maxSeconds: 160, cue: 'clock', movesWithDose: true });
+  assert.match(manualSourceRecipeView(recipeFromManualSourceProjection(legacy)).sourceFinishLabel, /2:30–2:40/);
   // A smaller dose keeps the pour times and pulls a little earlier.
-  for (const [dose, min, max] of [[12.5, 107, 111], [13, 113, 119], [14, 127, 134], [14.5, 133, 142]]) {
+  for (const [dose, min, max] of [[12.1, 110, 115], [12.5, 112, 117], [13, 113, 119], [14, 127, 134], [14.5, 133, 142]]) {
     const adjusted = app(dose);
     const recipe = recipeFromManualSourceProjection(adjusted);
     assert.deepEqual(recipe.guideRangeSeconds, [min, max]);

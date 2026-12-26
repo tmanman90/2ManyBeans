@@ -71,6 +71,7 @@ function StagePreview({ timerSteps, targets }) {
       </div>
       <p style={{ color: C.textMuted, fontSize: 14, lineHeight: 1.45, minHeight: 82, margin: '10px auto', maxWidth: 320, fontWeight: 500 }}>
         {text(step.action)}
+        {step.drawdownCue && ` ${step.drawdownCue.instruction}`}
         {step.coolingTarget && ` Allow ${durationSeconds}s.`}
       </p>
       <PourChips targets={targets} current={current} onSelect={setIndex} />

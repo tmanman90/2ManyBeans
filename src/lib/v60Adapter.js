@@ -448,7 +448,7 @@ function techniqueShape(technique, dose, water, source, intent = {}) {
     ];
   }
   if (technique.id === 'mameya-card-five' || technique.id === 'mameya-card-six') {
-    // Mameya's per-bean cards: equal pours (5 light, 6 dark), the first a
+    // Our two older V60 reconstructions use equal pours and start with a
     // 30 s bloom. A bigger dose keeps the pour count and clock with bigger
     // pours, and finishes later by shopLiftSeconds (five pours at 20g: 2:30).
     const plan = source.equalPours;
@@ -539,9 +539,9 @@ function reasonForTechnique(technique, config, guide) {
       ? 'Glitch’s V60 guide starts with five spoon strokes to wet the bed. Pour twice more, then lift before it drains.'
       : 'This coffee is from Leaves. Use their V60 guide with a quick second spiral and a steady center finish.';
     case 'MAMEYA_OWN_COFFEE_THREE_POUR': return 'This coffee is from Koffee Mameya. Start with three gentle V60 pours 35 seconds apart and lift early for a clean, light cup.';
-    case 'MAMEYA_CARD_LIGHT_PROFILE': return `Try five pours based on Mameya’s earlier bean cards. The app sets the spacing. Lift by ${timeLabel(guide)}.`;
+    case 'MAMEYA_CARD_LIGHT_PROFILE': return `Try the five equal pours reported by a Mameya customer. On this V60 adaptation, lift by ${timeLabel(guide)}.`;
     case 'MAMEYA_OWN_COFFEE_SIX_POUR':
-    case 'MAMEYA_CARD_DARK_PROFILE': return `${technique.reasonCode === 'MAMEYA_OWN_COFFEE_SIX_POUR' ? 'This coffee is from Koffee Mameya. ' : ''}For medium and darker roasts, try six pours for a fuller cup. The app sets the spacing for Mameya’s method. Lift by ${timeLabel(guide)}.`;
+    case 'MAMEYA_CARD_DARK_PROFILE': return `${technique.reasonCode === 'MAMEYA_OWN_COFFEE_SIX_POUR' ? 'This coffee is from Koffee Mameya. ' : ''}For medium and darker roasts, try six equal pours for a fuller cup. On this V60 adaptation, lift by ${timeLabel(guide)}.`;
     case 'LEAVES_V60_CARD_PROFILE': return `Leaves’ V60 guide uses three quick pours. Finish in the center without stirring, then lift by ${timeLabel(guide)} for clarity.`;
     case 'MAMEYA_EARLY_PULL_PROFILE': return 'Koffee Mameya style: three gentle spiral pours 35 seconds apart with no stirring, and the dripper comes off early for a clean, light cup.';
     case 'LOW_ENERGY_GENTLE_PROFILE': return 'This coffee suits a calm continuous pour that keeps the slurry stable and extraction even.';
@@ -602,8 +602,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
   const exactSourceDose = sourceSupportsV60 && (config.dose === source.doseGrams || !!reference);
   const scaled = sourceSupportsV60 && !exactSourceDose;
   const adaptedTechnique = technique.id === 'gentle-main-pour' && intent.finesRisk === 'high';
-  // A card can give the pours but not when each one starts (Mameya's cards);
-  // then the spacing is the app's, and the recipe says so.
+  // Only the two specific historical references we reconstruct lack starts.
   const cadenceInferred = typeof source.inferredCadence === 'string';
   const sourceCadenceExact = technique.sourceRecipe ? true : source.executableCadence === true && !cadenceInferred;
   const temperatureAdapted = Number.isFinite(source.temperatureC) && temperature !== source.temperatureC;
@@ -639,7 +638,7 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     Math.ceil(Math.max(rawGuideRange[1], guide + minimumGuideSpread) / 5) * 5,
   ];
   const scalingFields = scaled ? ['dose', 'water', 'bloom', 'cadence', 'guide'] : [];
-  const cadenceFields = !sourceCadenceExact ? ['cadence'] : [];
+  const cadenceFields = cadenceInferred ? ['cadence', 'brewer', 'geometry', 'agitation', 'guide'] : !sourceCadenceExact ? ['cadence'] : [];
   const status = !sourceSupportsV60 || adaptedTechnique || ratioAdapted || grindAdapted || temperatureAssumed || brewerAdapted || (exactSourceDose && (!sourceCadenceExact || temperatureAdapted || guideAdapted))
     ? 'adapted'
     : exactSourceDose ? 'original' : 'scaled';
@@ -654,15 +653,17 @@ function buildRecipe(intent, config, technique, { fallback = false, preserveInte
     method: 'v60', mode: 'hot', configurationKey: V60_CONFIGURATION_KEY, technique: technique.id, structuredSource: Boolean(technique.sourceRecipe),
     ...(technique.sourceRecipe ? { canonicalUrls: [technique.sourceRecipe.canonicalUrl] } : {}),
     sourceIds, sourceRegistryVersion: V60_SOURCE_REGISTRY_VERSION, status,
-    adaptation: glitchGuide
+    adaptation: cadenceInferred
+      ? `${source.inferredCadence}${scaled ? ` Scaled to ${config.dose}g.` : ''}`
+      : glitchGuide
       ? 'Adapted from Glitch’s 15.5 g V60 01 guide, including five stirs. The pour paths and timed lift are home adjustments for the V60 02.'
       : mameya && tunedLift
         ? config.dose === source.doseGrams && reference ? adaptation : reference
           ? 'Koffee Mameya confirmed the 20 g V60 02 timing. The temperature and pour path come from the cards and counter videos.'
           : 'The app adapts Mameya’s 12 g and 20 g V60 02 recipes to this brew.'
       : tunedLift ? `Adapted from Leaves’ V60 01 card at ${source.doseGrams} g. The ${config.dose} g V60 02 pour timing and lift window are home adjustments.` : adaptation,
-    changedFields: [...scalingFields, ...cadenceFields, glitchGuide && 'geometry', !scaled && guideAdapted && 'guide', (temperatureAdapted || temperatureAssumed) && 'temperature', ratioAdapted && 'ratio', grindAdapted && 'grind', (!sourceSupportsV60 || brewerAdapted) && 'brewer', !sourceSupportsV60 && 'dose', !sourceSupportsV60 && 'ratio', !sourceSupportsV60 && 'temperature', (!sourceSupportsV60 || !source.grind) && 'grind', !sourceSupportsV60 && 'geometry', !sourceSupportsV60 && 'cadence', !sourceSupportsV60 && 'agitation', adaptedTechnique && 'agitation'].filter(Boolean),
-    parameterSources: { ratio: ratioAdapted || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], dose: exactSourceDose ? sourceIds[0] : 'user-configuration', temperature: temperatureAdapted || temperatureAssumed || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], grind: grindAdapted || !sourceSupportsV60 || !source.grind ? V60_ADAPTATION_RULE_ID : sourceIds[0], geometry: glitchGuide ? V60_ADAPTATION_RULE_ID : sourceSupportsV60 ? sourceIds[0] : parameterRule, agitation: adaptedTechnique || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], water: scaled ? V60_SCALING_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule), bloom: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], cadence: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], guide: scaled ? V60_SCALING_RULE_ID : guideAdapted ? V60_ADAPTATION_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule) },
+    changedFields: [...new Set([...scalingFields, ...cadenceFields, glitchGuide && 'geometry', !cadenceInferred && !scaled && guideAdapted && 'guide', (temperatureAdapted || temperatureAssumed) && 'temperature', ratioAdapted && 'ratio', grindAdapted && 'grind', (!sourceSupportsV60 || brewerAdapted) && 'brewer', !sourceSupportsV60 && 'dose', !sourceSupportsV60 && 'ratio', !sourceSupportsV60 && 'temperature', (!sourceSupportsV60 || !source.grind) && 'grind', !sourceSupportsV60 && 'geometry', !sourceSupportsV60 && 'cadence', !sourceSupportsV60 && 'agitation', adaptedTechnique && 'agitation'].filter(Boolean))],
+    parameterSources: { ratio: ratioAdapted || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], dose: exactSourceDose ? sourceIds[0] : 'user-configuration', temperature: temperatureAdapted || temperatureAssumed || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], grind: grindAdapted || !sourceSupportsV60 || !source.grind ? V60_ADAPTATION_RULE_ID : sourceIds[0], geometry: glitchGuide || cadenceInferred ? V60_ADAPTATION_RULE_ID : sourceSupportsV60 ? sourceIds[0] : parameterRule, agitation: cadenceInferred || adaptedTechnique || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : sourceIds[0], water: scaled ? V60_SCALING_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule), bloom: !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], cadence: cadenceInferred || !sourceSupportsV60 ? V60_ADAPTATION_RULE_ID : scaled || !sourceCadenceExact ? V60_SCALING_RULE_ID : sourceIds[0], guide: cadenceInferred ? V60_ADAPTATION_RULE_ID : scaled ? V60_SCALING_RULE_ID : guideAdapted ? V60_ADAPTATION_RULE_ID : (sourceSupportsV60 ? sourceIds[0] : parameterRule) },
   };
   return {
     method: 'pour-over', device: 'v60', mode: 'hot', isIced: false, configurationKey: V60_CONFIGURATION_KEY,

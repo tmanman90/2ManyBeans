@@ -2,6 +2,14 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2026-12-26 Match the Wave card across Brew and Ruphus
+
+The active GLITCH recipe can store a 15 g source and a 20 g serving. That changes the number of pours. Rebuild the serving from the same revision before quoting weights, pacing or lift guidance. Confirm the bean, slot and revision still match. Historical revisions keep their own dose.
+
+The recipe hash deliberately excludes the serving dose. Bind the live dose alongside the matching revision when Ruphus prepares a proposal or preview. Test a fresh save after a resize, then change the serving again and verify the prior review expires.
+
+Test the dose control on a new bean as well. A first draft already uses the requested dose and has no saved base to resize. Exercise the round trip from three pours to four and back through the sheet, timer, save, relaunch and chat.
+
 ## 2026-12-23 Keep Ruphus hand brew saves on reopen
 
 A saved Mameya proposal reverted to a generated recipe on the next open. Test the entire path from proposal through dose preview, apply, and cache lookup. Use the prepared proposal ID for the receipt. Keep the grinder, serving dose and source hash on the reviewed snapshot. Check both sides of a Capgo and Vercel version change against the same timer steps.

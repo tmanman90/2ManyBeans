@@ -556,11 +556,12 @@ const BrewTimerShell = ({
   // step. The lift then keeps the recipe's own wait after that.
   const [pourDoneMs, setPourDoneMs] = useState(null);
   const liftGap = isConfirmedSource ? null : liftGapSeconds(recipe, timerSteps);
-  const lastPourIndex = liftGap ? timerSteps.length - 2 : null;
+  const drainCue = timerSteps?.at(-1)?.step?.drawdownCue;
+  const lastPourIndex = liftGap ? timerSteps.length - 2 : drainCue ? timerSteps.length - 1 : null;
   const brewing = phase === 'running' || phase === 'paused';
   if (pourDoneMs != null && (!brewing || stepIndex < lastPourIndex)) setPourDoneMs(null);
-  const canMarkPourDone = brewing && !scaleLive && liftGap != null && stepIndex >= lastPourIndex && pourDoneMs == null;
-  const liftEndMs = !scaleLive ? pourDoneMs != null && stepIndex === lastPourIndex ? pourDoneMs + liftGap * 1000 : null : liftStepEndMs({
+  const canMarkPourDone = brewing && !scaleLive && lastPourIndex != null && stepIndex >= lastPourIndex && pourDoneMs == null;
+  const liftEndMs = !scaleLive ? liftGap != null && pourDoneMs != null && stepIndex === lastPourIndex ? pourDoneMs + liftGap * 1000 : null : liftStepEndMs({
     step: currentStep?.step, stepStartMs: globalElapsedMs - stepElapsedMs, nowMs: globalElapsedMs,
     target: scaleBrew.target, targetAtMs: scaleBrew.lastTargetMs, lastFlowMs: scaleBrew.lastFlowMs,
     grams: scale.grams, connected: scale.status === 'connected',
@@ -628,8 +629,8 @@ const BrewTimerShell = ({
   // Wave recipes without a clock cut finish when the bed drains. Keep
   // the projected time visible without calling for an early lift. Under 12g
   // that time is a limit.
-  const waveDrainHint = recipe?.device === 'kalita' && !recipe.isIced && !finishIsPull && !isConfirmedSource && guideWindowText
-    ? `Lift when the flow slows to drips · ${kalitaDrainedBy(recipe) ? 'by ' : '~'}${guideWindowText}` : null;
+  const waveDrainHint = drainCue?.hint || (recipe?.device === 'kalita' && !recipe.isIced && !finishIsPull && !isConfirmedSource && guideWindowText
+    ? `Lift when the flow slows to drips · ${kalitaDrainedBy(recipe) ? 'by ' : '~'}${guideWindowText}` : null);
   // A drain with no published length: the brewer says when it is done.
   const untilDrained = drainsUntilDone(timerSteps?.at(-1)?.step)
     || (isConfirmedSource && recipe.sourceProjection?.sourceSnapshot?.timedAtSourceDoseOnly === true);
@@ -929,7 +930,7 @@ const BrewTimerShell = ({
   // go back to the pour and count from now.
   const handlePourDone = () => {
     haptic.medium().catch(() => {});
-    if (isFinalStep) {
+    if (isFinalStep && liftGap != null) {
       suppressStepAlert();
       reopenPreviousStep();
     }
@@ -1427,6 +1428,7 @@ const BrewTimerShell = ({
                   ? bedLift ? `lift ~${liftAtText}` : `lift ${instantLift ? 'at' : 'by'} ${formatMMSS(liftDeadlineMs)}`
                   : bedLift && liftNow ? 'lift at a thin layer'
                   : instantLift && liftNow ? 'lift now'
+                  : drainCue && timedCue?.name === 'Drawdown' ? 'watch the flow'
                   : untilDrained && isFinalStep ? 'until it drains'
                   : isFinalStep && guideRangeSeconds
                   ? guideWindowPassed

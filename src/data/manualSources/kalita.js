@@ -1,4 +1,5 @@
 import { kalitaGrindBaselineMicrons } from '../kalitaConfiguration.js';
+import { GLITCH_FOUR_POUR_MIN_DOSE, GLITCH_ORIGAMI_20, MAMEYA_WAVE_155, wavePourStages } from '../waveSchedules.js';
 
 // The 2024 comparison identifies the Wave, ratio, temperature and pour count.
 // Keep our timer separate from both that experiment and the 2021 card.
@@ -144,6 +145,111 @@ const glitch155 = {
   },
 };
 
+// Keep the prior records available by explicit revision for saved cards and
+// pending proposals. Only the current guides appear in the technique picker.
+const glitch185 = {
+  ...glitch155,
+  id: 'glitch-origami-wave-185-guide', title: 'Glitch Origami adapted to Wave 185', author: 'Professor Ruphus',
+  equipment: { ...glitch155.equipment, size: '185', filter: 'wave-185' },
+  preparation: ['Rinse the Wave 185 paper and warm the server. Empty the server and level the bed.'],
+  editorialChoices: [
+    { path: 'equipment.model', original: 'Origami Dripper S', value: 'Wave', reason: 'Transfer the card’s pour sequence and lift to the Wave 185.' },
+    { path: 'equipment.filter', original: 'wave-155', value: 'wave-185', reason: 'Use the larger paper for the Wave 185. Check drainage at lift.' },
+  ],
+  appGrindMicrons: kalitaGrindBaselineMicrons('185'),
+};
+
+export const PREVIOUS_WAVE_SOURCES = [
+  glitch155, glitch185, mameyaWaveGuide('155', 12), mameyaWaveGuide('185', 20),
+];
+
+function mameyaLesson(size) {
+  const filmed = size === '155';
+  const dose = filmed ? MAMEYA_WAVE_155.dose : 20;
+  const water = dose * 16;
+  const guideNote = 'Takamasa Miki of Koffee Mameya Kakeru supervised this dark roast lesson on a Wave 155. '
+    + 'It uses 12.5g, 200g of water and a medium-fine grind. Pour at about 3g/s and drain fully. '
+    + (filmed ? 'Professor Ruphus estimates the grinder setting.' : 'Professor Ruphus adapted the pours and grind for the Wave 185.');
+  return {
+    id: `mameya-wave-${size}-six-pour-guide`, revision: 2,
+    title: `Mameya Wave ${size} six-pour ${filmed ? 'lesson' : 'adaptation'}`, author: 'Professor Ruphus',
+    source: {
+      url: 'https://www.youtube.com/watch?v=u5h4KQaQCEE&t=39s', publishedAt: null, accessedAt: '2026-12-26',
+      verification: 'primary-video', locator: 'Coffee Music Mode, Japanese dark roast lesson. Rani demonstrates six pours on a Wave 155 under Takamasa Miki’s supervision.',
+      relatedUrls: ['https://note.com/bhjapan/n/n86969d29f31b'],
+    },
+    equipment: { brewer: 'kalita', size, model: 'Wave', filter: `wave-${size}`, material: null },
+    mode: 'hot', coffeeGrams: dose,
+    water: { brewGrams: water, bypassGrams: 0, iceGrams: 0, servingIceGrams: null, yieldGrams: null, icePlacement: null },
+    temperature: { value: 90, unit: 'C' },
+    grind: { description: 'medium-fine (中細挽き)', microns: null, native: null },
+    applicability: { roasts: ['dark'], beans: [], notes: 'Try this for a fuller cup with a darker roast.' },
+    editorialChoices: [
+      { path: 'stages', original: 'About 3g/s', value: 'Rounded pour durations', reason: 'Use whole seconds for the timer.' },
+      ...(filmed ? [] : [
+        { path: 'equipment.size', original: '155', value: size, reason: 'Use the larger Wave and matching paper.' },
+        { path: 'coffeeGrams', original: MAMEYA_WAVE_155.dose, value: dose, reason: 'Keep 1:16 and divide the water into six pours.' },
+      ]),
+    ],
+    appGrindMicrons: kalitaGrindBaselineMicrons(size),
+    waveSchedule: 'mameya-six', referenceDose: MAMEYA_WAVE_155.dose, showPourDuration: true, guideNote,
+    coaching: {
+      introduction: `Here’s my adaptation of Mameya’s six pours for your Wave ${size}.`,
+      technique: 'Wet the whole bed with the first pour. Keep all six pours gentle, about 3g/s. Let the last one drain fully.',
+    },
+    clock: { origin: 'first-water' },
+    preparation: [`Rinse the Wave ${size} paper, empty the server and level the bed.`],
+    stages: wavePourStages('mameya-six', water),
+    finish: null, drainCue: { hint: 'Let it drain fully', instruction: MAMEYA_WAVE_155.finish },
+    unknowns: ['No exact drain time, grinder dial setting or larger dose was demonstrated.'],
+    admission: { status: 'ready', blockers: [] },
+  };
+}
+
+const WAVE_COMPARISON = 'https://www.youtube.com/watch?v=SoqkhJC2k_k&t=570s';
+
+// Select one of the two Origami S anchors before projecting the dose. The
+// same technique stays selected when the user crosses the midpoint in either
+// direction. Each snapshot records only the source used for that brew.
+export function glitchWaveForDose(record, dose) {
+  const base = record.equipment.size === '155' ? glitch155 : glitch185;
+  if (dose < GLITCH_FOUR_POUR_MIN_DOSE) return {
+    ...base, revision: 2,
+    source: { ...base.source, relatedUrls: [...base.source.relatedUrls, WAVE_COMPARISON] },
+    unknowns: [
+      ...base.unknowns.slice(0, 2),
+      'A glass Wave and an Origami with Wave paper finished together in one test with a different recipe. Check the flow on your brewer.',
+    ],
+  };
+  const { dose: coffeeGrams, targets, lift, taste } = GLITCH_ORIGAMI_20;
+  const brewGrams = targets.at(-1);
+  return {
+    ...base, revision: 2, coffeeGrams,
+    source: {
+      url: 'https://glitchcoffee.com/', publishedAt: null, accessedAt: '2026-12-26', verification: 'primary-text',
+      locator: 'GLITCH COFFEE & ROASTERS, direct reply about 20g on the Origami S, 26 December 2026. Temperature range from the separate 15g printed card.',
+      relatedUrls: [WAVE_COMPARISON],
+    },
+    water: { ...base.water, brewGrams, yieldGrams: null },
+    waveSchedule: 'glitch-four', showPourDuration: true,
+    stages: wavePourStages('glitch-four', brewGrams),
+    finish: null, drainCue: { hint: 'Lift as the drops spread out', instruction: lift, guidance: taste },
+    editorialChoices: [
+      { path: 'equipment.model', original: 'Origami Dripper S', value: 'Wave', reason: 'Use the GLITCH starts and weights. Watch the flow under the three outlets.' },
+      { path: 'equipment.filter', original: null, value: base.equipment.filter, reason: 'Use the paper that fits the Wave. The 20g reply did not specify a filter.' },
+      { path: 'stages', original: 'Four starts and targets', value: 'Estimated pour durations', reason: 'GLITCH gave no flow rate. Use a slower wetting pour and three steady pours.' },
+      { path: 'temperature', original: null, value: base.temperature, reason: 'Carry over the printed 15g range.' },
+    ],
+    guideNote: 'GLITCH recommends four pours at 20g on the Origami S. Lift as the drops spread out. '
+      + 'The Wave pour speeds and paths are home estimates. Temperature comes from the 15g card.',
+    coaching: {
+      introduction: `Here’s GLITCH’s four-pour Origami S recipe adapted to your Wave ${base.equipment.size}.`,
+      technique: `Wet the whole bed, pour twice in circles and finish gently in the center. ${lift}`,
+    },
+    unknowns: ['The 20g reply gives no grind, temperature, filter, yield, pour duration, exact path or lift time.'],
+  };
+}
+
 export const KALITA_SOURCES = [
   {
     id: 'kurasu-wave-155-2023', revision: 1, title: 'Kurasu Wave 155', author: 'Kurasu',
@@ -212,7 +318,7 @@ export const KALITA_SOURCES = [
     },
     admission: { status: 'ready', blockers: [] },
   },
-  glitch155,
+  glitchWaveForDose(glitch155, 15),
   {
     // Koffee Mameya (Tokyo) on the Kalita Wave, before the shop moved its slow
     // brews to the Suprima SD1 (2024). A December 2021 card, photographed by a
@@ -222,7 +328,7 @@ export const KALITA_SOURCES = [
     // the Kalita Wave for its darker coffees (2019 and 2024 reports) and the
     // V60 for lighter ones. Reference only: the app does not invent the pours.
     // Research: docs/data/mameya-research-2026-12-10.md.
-    id: 'mameya-kalita-wave-2021', revision: 1, title: 'Koffee Mameya Kalita Wave (2021 card)', author: 'Koffee Mameya',
+    id: 'mameya-kalita-wave-2021', revision: 1, title: 'Koffee Mameya Shumava (2021, brewer unknown)', author: 'Koffee Mameya',
     source: {
       url: 'https://useacc.com/2021/12/12/koffee-mameya-harajuku-report/', publishedAt: '2021-12-12', accessedAt: '2026-12-10', verification: 'primary-text',
       locator: 'Photo of the handwritten Mameya card in the report, verbatim: "BREWING RECIPE / Drip / 豆量 14 / お湯の量 210 / 抽出時間 170 / お湯の温度 90 / 挽き目 中挽" (Costa Rica Shumava, Bontain Coffee); the same report shows stainless Kalita Wave drippers at the counter',
@@ -233,7 +339,7 @@ export const KALITA_SOURCES = [
     water: { brewGrams: 210, bypassGrams: 0, iceGrams: 0, servingIceGrams: null, yieldGrams: null, icePlacement: null },
     temperature: { value: 90, unit: 'C' },
     grind: { description: 'medium (中挽)', microns: null, native: null },
-    applicability: { roasts: ['medium', 'dark'], beans: [], notes: 'Mameya put its darker coffees on the Kalita Wave before the SD1; the card names no roast.' },
+    applicability: { roasts: [], beans: ['Shumava'], notes: 'The card identifies neither the brewer nor the roast.' },
     editorialChoices: [
       { path: 'equipment.size', original: null, value: '155', reason: 'The card names no dripper size; 14g sits in the Wave 155 range.' },
     ],
@@ -244,23 +350,13 @@ export const KALITA_SOURCES = [
     ],
     finish: { minSeconds: 170, maxSeconds: 170 },
     unknowns: ['The card names no dripper; the Kalita Wave link comes from the drippers in use at the counter that day.', 'No pour count, pour times, bloom or pour path.', 'Wave 155 or 185 is not stated.'],
-    admission: { status: 'research-only', blockers: ['The 2021 card gives no dripper, pour count or pour times. The separate 2024 Wave adaptation has a timer.'] },
+    admission: { status: 'research-only', blockers: ['The Shumava card gives no dripper, pour count or pour times. The separate Wave lesson has a timer.'] },
   },
-  mameyaWaveGuide('155', 12),
-  mameyaWaveGuide('185', 20),
+  mameyaLesson('155'),
+  mameyaLesson('185'),
   leavesWaveGuide('155'),
   leavesWaveGuide('185'),
-  {
-    ...glitch155,
-    id: 'glitch-origami-wave-185-guide', title: 'Glitch Origami adapted to Wave 185', author: 'Professor Ruphus',
-    equipment: { ...glitch155.equipment, size: '185', filter: 'wave-185' },
-    preparation: ['Rinse the Wave 185 paper and warm the server. Empty the server and level the bed.'],
-    editorialChoices: [
-      { path: 'equipment.model', original: 'Origami Dripper S', value: 'Wave', reason: 'Transfer the card’s pour sequence and lift to the Wave 185.' },
-      { path: 'equipment.filter', original: 'wave-155', value: 'wave-185', reason: 'Use the larger paper for the Wave 185. Check drainage at lift.' },
-    ],
-    appGrindMicrons: kalitaGrindBaselineMicrons('185'),
-  },
+  glitchWaveForDose(glitch185, 20),
   {
     id: 'foundation-wave-155', revision: 1, title: 'Foundation Coffee Roasters Kalita Wave 155', author: 'Foundation Coffee Roasters / Tom Saxon',
     source: { url: 'https://www.foundationroasters.co.uk/brew-guides/blog-post-title-one-tdwes', publishedAt: null, accessedAt: '2026-09-10', verification: 'primary-text', locator: 'How to brew Kalita wave; Equipment; Method steps 1–6; FAQs on filters and size' },

@@ -48,7 +48,7 @@ const STEPPER_BTN_STYLE = {
 // the inner text node). Everything else can be skipped on a single-icon span.
 const STEPPER_GLYPH_STYLE = { pointerEvents: 'none' };
 
-export const DoseStepperCard = ({ dose, onChange, min = 10, max = 40 }) => {
+export const DoseStepperCard = ({ dose, onChange, min = 10, max = 40, referenceDose }) => {
   // Defensive coercion — if upstream ever hands us NaN / undefined / a string,
   // fall back to `min` so the stepper never crashes or emits NaN. In practice
   // `displayRecipe.coffeeGrams` comes from `repairHandBrewRecipe` which
@@ -58,13 +58,18 @@ export const DoseStepperCard = ({ dose, onChange, min = 10, max = 40 }) => {
 
   // Use the current `safeDose` (always fresh thanks to useRepeatPress's
   // latest-ref pattern pulling from the parent's useState on every tick).
-  const handleDecrement = useCallback(() => {
-    onChange(Math.max(min, Math.min(max, safeDose - 1)));
-  }, [onChange, safeDose, min, max]);
-
-  const handleIncrement = useCallback(() => {
-    onChange(Math.max(min, Math.min(max, safeDose + 1)));
-  }, [onChange, safeDose, min, max]);
+  // Include the lesson's fractional dose between adjacent whole grams.
+  // Other steppers retain their existing increments from the current dose.
+  const handleStep = useCallback(direction => {
+    let next = safeDose + direction;
+    if (Number.isFinite(referenceDose) && !Number.isInteger(referenceDose)) {
+      next = direction > 0 ? Math.floor(safeDose) + 1 : Math.ceil(safeDose) - 1;
+      if ((referenceDose - safeDose) * (referenceDose - next) < 0) next = referenceDose;
+    }
+    onChange(Math.max(min, Math.min(max, next)));
+  }, [onChange, safeDose, min, max, referenceDose]);
+  const handleDecrement = useCallback(() => handleStep(-1), [handleStep]);
+  const handleIncrement = useCallback(() => handleStep(1), [handleStep]);
 
   const canDec = useCallback(() => safeDose > min, [safeDose, min]);
   const canInc = useCallback(() => safeDose < max, [safeDose, max]);

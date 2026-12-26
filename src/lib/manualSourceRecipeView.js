@@ -90,6 +90,7 @@ function finishRange(projection) {
 }
 
 function finishLabel(projection, range) {
+  if (projection.sourceExecution?.drainCue) return projection.sourceExecution.drainCue.instruction;
   if (!range) return null;
   const [min, max] = range;
   const clockOrigin = projection?.clock?.origin;
@@ -187,7 +188,7 @@ export function manualSourceRecipeView(recipe, { dose = null, roastLevel = null 
     coffeeGrams: displayedDose,
     waterGrams: water?.unit === 'g' && finite(water.value) ? water.value : undefined,
     waterMilliliters: water?.unit === 'mL' && finite(water.value) ? water.value : undefined,
-    ratio: water?.unit === 'g' && finite(water.value) && finite(displayedDose) ? `1:${(water.value / displayedDose).toFixed(1)}` : null,
+    ratio: water?.unit === 'g' && finite(water.value) && finite(displayedDose) ? `1:${Number((water.value / displayedDose).toFixed(1))}` : null,
     waterTemp: undefined,
     sourceTemperatureLabel: guidance?.setting || temperatureLabel(projection.temperature || execution.temperature || source.temperature),
     sourceTemperatureRange: guidance?.publishedRange,
@@ -208,11 +209,13 @@ export function manualSourceRecipeView(recipe, { dose = null, roastLevel = null 
     generationStatus: undefined,
     reasoning: recipe.reasoning || (source.guideNote && [
       source.guideNote,
+      execution.waveSchedule && projection.adaptation?.status === 'scaled'
+        ? `The app adjusted the pours for ${displayedDose}g.` : null,
       projection.adaptation?.status === 'scaled' && (source.finish?.cue === 'clock' || source.id === 'japan-switch-03-hybrid') ? scaledReasoning(projection) : null,
     ].filter(Boolean).join(' ')) || (projection.adaptation?.disclosure
       ? scaledReasoning(projection)
       : sourceLineage.disclosure || null),
-    tips: recipe.tips || projection.finish?.guidance || null,
+    tips: recipe.tips || execution.drainCue?.guidance || projection.finish?.guidance || null,
     sourceConfiguration,
   };
 }

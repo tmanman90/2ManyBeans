@@ -341,7 +341,7 @@ function createManualSourcePreview({ recipe, dose, ratio, targetRatio, configura
     techniqueLabel: recipe.techniqueLabel || projection.sourceLineage?.title || projection.sourceId,
   });
   const grindEnvelope = sourceGrindEnvelopeForPreview(recipe, targetProjection, configuration);
-  if (grindEnvelope?.grindSize) target.grindSize = withSourceGrindWords(grindEnvelope.grindSize, targetProjection.equipment);
+  if (grindEnvelope?.grindSize) target.grindSize = withSourceGrindWords(grindEnvelope.grindSize, targetProjection.equipment, targetProjection);
   if (grindEnvelope?.grindAdaptation) {
     target.sourceLineage = { ...target.sourceLineage, grindAdaptation: grindEnvelope.grindAdaptation };
   }

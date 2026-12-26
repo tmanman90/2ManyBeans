@@ -19,6 +19,26 @@ function assertOwner(uid) {
   if (typeof uid !== 'string' || !uid.trim()) throw Object.assign(new Error('owner is required'), { code: 'owner_required' });
 }
 
+// set_dose updates the bean without replacing the active revision. The hash
+// intentionally ignores that preference, so bind both the hash and live dose
+// in the same transaction. Never rebase an older review onto a new serving.
+function proposalSource(bean, slotKey, revision, expectedDose) {
+  const live = resolveRecipeSource(bean, slotKey);
+  if (!live.ok) throw Object.assign(new Error(live.code), { code: live.code });
+  if (revision && (live.sourceState !== 'present'
+      || live.hash !== (revision.snapshotHash || recipeSourceHash(revision.snapshot, slotKey)))) {
+    throw Object.assign(new Error('The saved recipe changed during review.'), { code: 'stale' });
+  }
+  if (expectedDose !== undefined && (live.recipe?.userCoffeeGrams ?? null) !== expectedDose) {
+    throw Object.assign(new Error('The serving dose changed during review.'), { code: 'stale' });
+  }
+  return live;
+}
+
+function reviewedDose(proposal) {
+  return proposal.slotKey === 'aiden' ? undefined : (proposal.sourceDose ?? proposal.before?.userCoffeeGrams ?? null);
+}
+
 function buildProposal({ proposalId, uid, coffeeId, slotKey, sessionId, before, after, sourceRevisionId = null, sourceRevisionHash, sourceState = null, sourceDose = null, sourceAidenGrind = null, createdAt, preview = null }) {
   const effectiveSourceState = sourceState || (before == null ? 'absent' : 'present');
   const proposal = {
@@ -49,11 +69,10 @@ export function createMemoryRuphusRepository({ clock = () => Date.now() } = {}) 
     getBean(uid, coffeeId) { assertOwner(uid); const bean = beans.get(key(uid, coffeeId)); if (!bean) throw Object.assign(new Error('coffee not found'), { code: 'not_found' }); return clone(bean); },
     getProposal(uid, proposalId) { assertOwner(uid); const proposal = proposals.get(key(uid, proposalId)); return proposal ? clone(proposal) : null; },
     listProposals(uid, { coffeeId, slotKey, sessionId } = {}) { return [...proposals.values()].filter((p) => p.ownerId === uid && (!coffeeId || p.coffeeId === coffeeId) && (!slotKey || p.slotKey === slotKey) && (!sessionId || p.sessionId === sessionId)).map(clone); },
-    createProposal({ uid, coffeeId, slotKey, sessionId, after, proposalId = id('proposal') }) {
+    createProposal({ uid, coffeeId, slotKey, sessionId, after, proposalId = id('proposal'), expectedDose }) {
       assertOwner(uid);
       const bean = this.getBean(uid, coffeeId);
-      const resolved = resolveRecipeSource(bean, slotKey);
-      if (!resolved.ok) throw Object.assign(new Error(resolved.code), { code: resolved.code });
+      const resolved = proposalSource(bean, slotKey, null, expectedDose);
       const candidate = canonicalCandidate(after, slotKey);
       const validation = validateExecutableRecipe(candidate, slotKey);
       if (!validation.valid) throw Object.assign(new Error(validation.errors.join('; ')), { code: 'invalid_recipe' });
@@ -89,8 +108,7 @@ export function createMemoryRuphusRepository({ clock = () => Date.now() } = {}) 
       const sourceProposal = proposals.get(key(uid, sourceProposalId));
       if (!sourceProposal || sourceProposal.ownerId !== uid || sourceProposal.coffeeId !== coffeeId || sourceProposal.slotKey !== slotKey || sourceProposal.sessionId !== sessionId) throw Object.assign(new Error('proposal is not bound to this coffee, slot, or session'), { code: 'proposal_binding_invalid' });
       if (sourceProposal.status !== 'proposed') throw Object.assign(new Error('proposal is no longer available'), { code: 'stale' });
-      const resolved = resolveRecipeSource(bean, slotKey);
-      if (!resolved.ok) throw Object.assign(new Error(resolved.code), { code: resolved.code });
+      const resolved = proposalSource(bean, slotKey, null, reviewedDose(sourceProposal));
       // The reviewed proposal's `after` is the immutable intent to project;
       // lineage still points at the active canonical recipe.
       const before = resolved.recipe;
@@ -139,14 +157,11 @@ export async function readRecipeForPreview({ db, uid, coffeeId, slotKey, proposa
     const revisionSnap = await adminCollection(db, uid, 'recipeRevisions').doc(revisionId).get();
     if (!revisionSnap?.exists || revisionSnap.data()?.coffeeId !== coffeeId || revisionSnap.data()?.slotKey !== slotKey) throw Object.assign(new Error('active revision is unavailable'), { code: 'active_revision_not_found' });
     const revision = revisionSnap.data() || {};
-    const resolved = resolveRecipeSource(bean, slotKey);
-    if (!resolved.ok || resolved.sourceState !== 'present') throw Object.assign(new Error('proposal source is stale'), { code: 'stale' });
-    const sourceHash = revision.snapshotHash || recipeSourceHash(revision.snapshot, slotKey);
-    if (resolved.hash !== sourceHash || sourceProposal.sourceState === 'absent' || sourceProposal.sourceRevisionId !== revisionId || sourceProposal.sourceHash !== sourceHash) throw Object.assign(new Error('proposal source is stale'), { code: 'stale' });
+    const { hash: sourceHash } = proposalSource(bean, slotKey, revision, reviewedDose(sourceProposal));
+    if (sourceProposal.sourceState === 'absent' || sourceProposal.sourceRevisionId !== revisionId || sourceProposal.sourceHash !== sourceHash) throw Object.assign(new Error('proposal source is stale'), { code: 'stale' });
     return { bean, recipe: clone(sourceProposal.after || {}), sourceProposal, revisionId, sourceHash, sourceState: 'present' };
   }
-  const resolved = resolveRecipeSource(bean, slotKey);
-  if (!resolved.ok) throw Object.assign(new Error(resolved.code), { code: resolved.code });
+  const resolved = proposalSource(bean, slotKey, null, reviewedDose(sourceProposal));
   const sourceHash = resolved.hash;
   const proposalSourceState = sourceProposal.sourceState || 'present';
   if (proposalSourceState !== resolved.sourceState || sourceProposal.sourceRevisionId || sourceProposal.sourceHash !== sourceHash) throw Object.assign(new Error('proposal source is stale'), { code: 'stale' });
@@ -154,7 +169,7 @@ export async function readRecipeForPreview({ db, uid, coffeeId, slotKey, proposa
 }
 
 /** Persist one validated proposal using an Admin SDK transaction. */
-export async function persistProposal({ db, uid, coffeeId, slotKey, sessionId, after, proposalId = id('proposal'), now = nowIso }) {
+export async function persistProposal({ db, uid, coffeeId, slotKey, sessionId, after, proposalId = id('proposal'), now = nowIso, expectedDose }) {
   assertOwner(uid);
   if (!db?.runTransaction || !db?.collection) throw new Error('Firestore database is required');
   const beanRef = db.collection('users').doc(uid).collection('beans').doc(coffeeId);
@@ -173,10 +188,7 @@ export async function persistProposal({ db, uid, coffeeId, slotKey, sessionId, a
     const [pairSnap, sessionSnap] = await Promise.all([tx.get(pairQuery), tx.get(sessionQuery)]);
     const activeRevisionSnap = activeRevisionId ? await tx.get(revisions.doc(activeRevisionId)) : null;
     if (activeRevisionId && (!activeRevisionSnap?.exists || activeRevisionSnap.data()?.coffeeId !== coffeeId || activeRevisionSnap.data()?.slotKey !== slotKey)) throw Object.assign(new Error('active revision is unavailable'), { code: 'active_revision_not_found' });
-    const resolved = activeRevisionSnap?.exists
-      ? { ok: true, sourceState: 'present', recipe: clone(activeRevisionSnap.data()?.snapshot || {}), hash: activeRevisionSnap.data()?.snapshotHash || recipeSourceHash(activeRevisionSnap.data()?.snapshot, slotKey), source: 'recipeRevisions' }
-      : resolveRecipeSource({ ...bean, id: coffeeId }, slotKey);
-    if (!resolved.ok) throw Object.assign(new Error(resolved.code), { code: resolved.code });
+    const resolved = proposalSource({ ...bean, id: coffeeId }, slotKey, activeRevisionSnap?.data(), expectedDose);
     const candidate = canonicalCandidate(after, slotKey);
     const validation = validateExecutableRecipe(candidate, slotKey);
     if (!validation.valid) throw Object.assign(new Error(validation.errors.join('; ')), { code: 'invalid_recipe' });
@@ -229,10 +241,7 @@ export async function persistRecipePreview({ db, uid, coffeeId, slotKey, session
     let activeRevisionId = bean.activeRevisionIds?.[slotKey] || null;
     const activeRevisionSnap = activeRevisionId ? await tx.get(revisions.doc(activeRevisionId)) : null;
     if (activeRevisionId && (!activeRevisionSnap?.exists || activeRevisionSnap.data()?.coffeeId !== coffeeId || activeRevisionSnap.data()?.slotKey !== slotKey)) throw Object.assign(new Error('active revision is unavailable'), { code: 'active_revision_not_found' });
-    const resolved = activeRevisionSnap?.exists
-      ? { ok: true, sourceState: 'present', recipe: clone(activeRevisionSnap.data()?.snapshot || {}), hash: activeRevisionSnap.data()?.snapshotHash || recipeSourceHash(activeRevisionSnap.data()?.snapshot, slotKey), source: 'recipeRevisions' }
-      : resolveRecipeSource(bean, slotKey);
-    if (!resolved.ok) throw Object.assign(new Error(resolved.code), { code: resolved.code });
+    const resolved = proposalSource(bean, slotKey, activeRevisionSnap?.data(), reviewedDose(sourceProposal));
     // Project from the reviewed proposal intent, while retaining the active
     // canonical recipe as the derived proposal's lineage anchor.
     const before = resolved.sourceState === 'absent' ? null : canonicalCandidate(resolved.recipe, slotKey);
