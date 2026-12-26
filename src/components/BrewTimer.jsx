@@ -1272,6 +1272,10 @@ const BrewTimerShell = ({
               fontWeight: 500,
               marginTop: 4,
               letterSpacing: '0.01em',
+              // A long hint wraps, so it stays inside the round line.
+              maxWidth: '70%',
+              textAlign: 'center',
+              textWrap: 'balance',
             }}>
               {(timedLift ? (liftNow ? liftNowText : bedLift ? `Lift ~${liftAtText}` : liftHint) : waveDrainHint) || (!hasGuideWindow
                 ? isConfirmedSource && timer.sourceReadiness?.status === 'awaiting-observation'
