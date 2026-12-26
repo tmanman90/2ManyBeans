@@ -4,6 +4,7 @@ import { C, fonts, type, radius } from '../styles/theme';
 import { Modal } from './Modal';
 import { Btn } from './Btn';
 import { StarRating } from './StarRating';
+import { saveErrorMessage } from '../lib/confirmWrite';
 
 export const QuickRateForm = ({ open, onClose, beanName, onSubmit }) => {
   const [rating, setRating] = useState(0);
@@ -25,7 +26,7 @@ export const QuickRateForm = ({ open, onClose, beanName, onSubmit }) => {
       onClose();
     } catch (err) {
       console.error('Quick rate failed:', err);
-      setError('Failed to save rating. Try again.');
+      setError(saveErrorMessage(err, 'Failed to save rating. Try again.'));
     }
     setSubmitting(false);
   };

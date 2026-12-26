@@ -1,6 +1,6 @@
 // Finish bag rating prompt -- intercepts finish flow for unrated beans
 // Single modal with view swapping: 'prompt' (quick rate) | 'fullReview'
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { assetUrl } from "../lib/assetUrl";
 import { useCelebrationClose } from '../hooks/useCelebrationClose';
 import { ArrowLeft } from 'lucide-react';
@@ -8,6 +8,7 @@ import { C, fonts, type, radius } from '../styles/theme';
 import { haptic } from '../lib/haptics';
 import { today } from '../lib/peakStatus';
 import { convertTastingScores } from '../lib/professorRuphus';
+import { saveErrorMessage } from '../lib/confirmWrite';
 import { Modal } from './Modal';
 import { StarRating } from './StarRating';
 import { TastingForm } from './TastingForm';
@@ -21,12 +22,14 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [celebrating, setCelebrating] = useState(false);
+  const savedTastingId = useRef(null); // the tasting saved by a try whose finish then failed
 
   // Reset state when the modal opens, and end any celebration when it closes,
   // so the next bag never starts on the last one's celebration.
   useEffect(() => {
     setCelebrating(false);
     if (!open) return;
+    savedTastingId.current = null;
     setView('prompt');
     setRating(0);
     setOneWord('');
@@ -47,12 +50,19 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
 
   const beanLabel = bean.roaster ? `${bean.name} -- ${bean.roaster}` : bean.name;
 
+  // A second try updates the tasting the first one saved, so it is never doubled.
+  const saveTasting = async (data) => {
+    if (savedTastingId.current) await onUpdateTasting(savedTastingId.current, data);
+    else savedTastingId.current = await onAddTasting(data);
+    return savedTastingId.current;
+  };
+
   const handleQuickSave = async () => {
     if (saving || rating === 0) return;
     setError(null);
     setSaving(true);
     try {
-      await onAddTasting({
+      await saveTasting({
         beanId: bean.id, date: today(), rating,
         oneWord, aroma: '', firstSip: '', acidity: '',
         sweetness: '', body: '', finish: '', notes: '', changeTomorrow: '',
@@ -62,7 +72,7 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
       setCelebrating(true);
     } catch (err) {
       console.error('Quick save failed:', err);
-      setError('Failed to save rating. Try again.');
+      setError(saveErrorMessage(err, 'Failed to save rating. Try again.'));
       setSaving(false);
     }
   };
@@ -73,7 +83,7 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
     setSaving(true);
     try {
       const data = { ...tastingData, date: today() };
-      const tastingId = await onAddTasting(data);
+      const tastingId = await saveTasting(data);
 
       // Spider chart conversion if meaningful text present
       if (tastingId) {
@@ -92,7 +102,7 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
       setView('prompt');
     } catch (err) {
       console.error('Full review save failed:', err);
-      setError('Failed to save review. Try again.');
+      setError(saveErrorMessage(err, 'Failed to save review. Try again.'));
       setSaving(false);
     }
   };
@@ -106,7 +116,7 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
       onClose();
     } catch (err) {
       console.error('Skip finish failed:', err);
-      setError('Failed to finish bag. Try again.');
+      setError(saveErrorMessage(err, 'Failed to finish bag. Try again.'));
       setSaving(false);
     }
   };

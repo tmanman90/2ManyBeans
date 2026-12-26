@@ -16,6 +16,8 @@ import { AidenModal } from '../components/AidenModal';
 import { HandBrewModal } from '../components/HandBrewModal';
 import { EspressoModal } from '../components/EspressoModal';
 import { Toast } from '../components/Toast';
+import { useToast } from '../hooks/useToast';
+import { saveErrorMessage } from '../lib/confirmWrite';
 import { Btn } from '../components/Btn';
 import { useAidenBrew } from '../hooks/useAidenBrew';
 import { useHandBrew } from '../hooks/useHandBrew';
@@ -579,7 +581,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
   const [streamingSlot, setStreamingSlot] = useState(null);
   const [showJumpLatest, setShowJumpLatest] = useState(false);
   const [savingRecipeKey, setSavingRecipeKey] = useState(null);
-  const [toast, setToast] = useState(null);
+  const { toastProps, setToast, showError } = useToast();
   const [recipePreview, setRecipePreview] = useState(null);
   const [recipePreviewPending, setRecipePreviewPending] = useState(false);
   const [recipePreviewError, setRecipePreviewError] = useState(null);
@@ -605,10 +607,10 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
           setRecipePreviewError(STALE_RECIPE_PREVIEW_MESSAGE);
         }
       }
-      setToast(error.message || 'Action unavailable');
+      showError(error.message || 'Action unavailable');
       return null;
     }
-  }, [mutationEnabled, runRuphusAction]);
+  }, [mutationEnabled, runRuphusAction, showError]);
   // Disable keyboard hook when tab is hidden to prevent double-counting
   // keyboard events and corrupting the shared tab bar hide counter.
   const keyboardHeight = useNativeKeyboard({ enabled: isActive });
@@ -755,7 +757,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     if (artifact?.slotKey === 'espresso') {
       const bean = beans.find((item) => item.id === artifact.coffeeId);
       if (!bean) {
-        setToast('That coffee is no longer in your rotation.');
+        showError('That coffee is no longer in your rotation.');
         return;
       }
       handleBrewEspresso(bean, true);
@@ -764,7 +766,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     if (!artifact || !HAND_BREW_SLOT_KEYS.includes(artifact.slotKey)) return;
     const bean = beans.find((item) => item.id === artifact.coffeeId);
     if (!bean) {
-      setToast('That coffee is no longer in your rotation.');
+      showError('That coffee is no longer in your rotation.');
       return;
     }
     const baseRecipe = artifact.after;
@@ -785,9 +787,9 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       // Viewing a card doesn't change it. Only edits or pending actions need
       // a recovery draft, otherwise "save that" reopens an untouched sheet.
     } catch (error) {
-      setToast(error.message || 'This recipe preview is unavailable.');
+      showError(error.message || 'This recipe preview is unavailable.');
     }
-  }, [beans, uid, preferences?.grinder, handleBrewEspresso]);
+  }, [beans, uid, preferences?.grinder, handleBrewEspresso, showError]);
 
   // Historical cards have no action authority. Inspection keeps the exact
   // delivered artifact (including a source projection) and never enters the
@@ -1094,7 +1096,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       setToast('Saved to bean notes');
     } catch (err) {
       console.error('Save recipe to bean notes failed:', err);
-      setToast('Failed to save. Try again.');
+      showError(saveErrorMessage(err, 'Failed to save. Try again.'));
     } finally {
       setSavingRecipeKey(null);
     }
@@ -1670,7 +1672,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       setScannedBean(null);
     } catch (err) {
       console.error('Save to inventory failed:', err);
-      setToast('Failed to save. Try again.');
+      showError(saveErrorMessage(err, 'Failed to save. Try again.'));
     }
   };
 
@@ -1690,7 +1692,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       onStartTastingSession?.(beanId);
     } catch (err) {
       console.error('Guided tasting handoff failed:', err);
-      setToast('Failed to save. Try again.');
+      showError(saveErrorMessage(err, 'Failed to save. Try again.'));
     } finally {
       setGuidedSaving(false);
       handoffRef.current = false;
@@ -1953,7 +1955,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         onYieldChange={espresso.editEspressoYield}
         onStartTasting={() => onStartTastingSession?.(espresso.espressoBean?.id, null, espresso.espressoRecipe ? espressoTastingContext({ recipe: espresso.espressoRecipe, savedRecipe: espresso.espressoBean?.espressoRecipe, setup: espresso.espressoRecipe.setup, revisionId: espresso.espressoBean?.activeRevisionIds?.espresso }) : null)}
       />
-      <Toast message={toast} open={!!toast} onClose={() => setToast(null)} />
+      <Toast {...toastProps} />
     </div>
   );
 };

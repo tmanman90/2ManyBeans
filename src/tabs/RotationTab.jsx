@@ -23,6 +23,7 @@ import { CelebrationSheet } from '../components/CelebrationSheet';
 import { FinishBagPrompt } from '../components/FinishBagPrompt';
 import { saveErrorMessage } from '../lib/confirmWrite';
 import { Toast } from '../components/Toast';
+import { useToast } from '../hooks/useToast';
 import { QuickRecipeFlow } from '../components/QuickRecipeFlow';
 import { QuickRecipeActionMenu } from '../components/QuickRecipeActionMenu';
 import { EditBeanModal } from '../components/EditBeanModal';
@@ -106,7 +107,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
   }, [espresso.espressoBean, espresso.espressoRecipe, espresso.espressoSetupMismatch, onOpenRuphus]);
   const { openAttempt: openAidenAttempt } = aiden;
   const { openAttempt: openHandAttempt } = handBrew;
-  const [toast, setToast] = useState(null);
+  const { toastProps, setToast, showError } = useToast();
   const activeRuphusAttemptId = ruphusAttempt?.id || null;
   const persistSourceTimerState = useCallback((state) => {
     if (!activeRuphusAttemptId || !state || !onUpdateRuphusAttempt) return;
@@ -184,7 +185,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
       }
     } catch (err) {
       console.error('Freeze failed:', err);
-      setToast(saveErrorMessage(err));
+      showError(saveErrorMessage(err));
     }
   };
   const liveNewBean = newBeanEntry ? beans.find(b => b.id === newBeanEntry.id) : null;
@@ -223,13 +224,13 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
           savedBean = { ...savedBean, ...(result.bean || {}), espressoRecipe: result.bean?.espressoRecipe || rebound };
         } catch (recipeError) {
           console.error('Scanned espresso recipe attach failed:', recipeError);
-          setToast('Bean saved, but its espresso recipe could not be attached. Open the bean and save again.');
+          showError('Bean saved, but its espresso recipe could not be attached. Open the bean and save again.');
         }
       }
       setNewBeanEntry(savedBean);
     } catch (err) {
       console.error('Failed to save bean:', err);
-      setToast(saveErrorMessage(err, 'Failed to save bean'));
+      showError(saveErrorMessage(err, 'Failed to save bean'));
     }
   };
 
@@ -243,7 +244,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
         setCelebratingBean(bean);
       } catch (err) {
         console.error('Finish failed:', err);
-        setToast(saveErrorMessage(err));
+        showError(saveErrorMessage(err));
       }
     } else {
       setFinishPrompt(bean);
@@ -257,7 +258,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
       setToast(`${returnConfirm.name} returned to inventory`);
     } catch (err) {
       console.error('Return failed:', err);
-      setToast(saveErrorMessage(err));
+      showError(saveErrorMessage(err));
     }
     setReturnConfirm(null);
   };
@@ -747,7 +748,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
         onDone={() => { setCelebratingBean(null); setToast('Bag finished!'); }}
         onClose={() => setCelebratingBean(null)}
       />
-      <Toast message={toast} open={!!toast} onClose={() => setToast(null)} />
+      <Toast {...toastProps} />
       <QuickRecipeFlow
         open={quickRecipeOpen}
         onClose={() => setQuickRecipeOpen(false)}

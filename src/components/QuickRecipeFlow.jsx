@@ -24,6 +24,8 @@ import { QuickRateForm } from './QuickRateForm';
 import { Modal } from './Modal';
 import { Btn } from './Btn';
 import { Toast } from './Toast';
+import { useToast } from '../hooks/useToast';
+import { saveErrorMessage } from '../lib/confirmWrite';
 import { QUICK_RECIPE_BREWERS, quickRecipeStartBrewer, quickRecipeMethod, buildQuickRecipeRecord } from '../lib/quickRecipe';
 import { executeRecipeCommand } from '../lib/recipeCommands';
 import { editEspressoRecipe, espressoRecipeFingerprint, validateEspressoRecipe } from '../lib/espressoRecipes';
@@ -53,7 +55,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
   const activeMethod = quickRecipeMethod(brewer);
   const [savedBeanId, setSavedBeanId] = useState(null);
   const [quickRateOpen, setQuickRateOpen] = useState(false);
-  const [toast, setToast] = useState(null);
+  const { toastProps, setToast, showError } = useToast();
   const fileRef = useRef(null);
   const savingRef = useRef(null); // guards against double-tap race on auto-save
   const photosRef = useRef([]);
@@ -90,7 +92,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
       setQuickRateOpen(false);
       setToast(null);
     }
-  }, [clearPhotos, startBrewer, open]);
+  }, [clearPhotos, startBrewer, open, setToast]);
 
   const takeNativePhoto = async () => {
     try {
@@ -272,7 +274,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
       const edited = editEspressoRecipe(espresso.espressoRecipe, espressoPatch);
       if (edited.ok) espressoForSave = edited.recipe;
       else if (espressoPatch.doseGrams != null || espressoPatch.yieldGrams != null) {
-        setToast(edited.errors?.join(' ') || 'Check your espresso targets.');
+        showError(edited.errors?.join(' ') || 'Check your espresso targets.');
         return;
       }
     }
@@ -359,13 +361,12 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
         }
         setSavedBeanId(newId);
         handBrew.attachHandBrewBeanId(newId);
-        setToast(espressoAttachFailed
-          ? 'Bean saved, but its espresso recipe could not be attached. Open the bean and save again.'
-          : `${scanData.name || 'Bean'} saved to your Archive`);
+        if (espressoAttachFailed) showError('Bean saved, but its espresso recipe could not be attached. Open the bean and save again.');
+        else setToast(`${scanData.name || 'Bean'} saved to your Archive`);
         return newId;
       } catch (err) {
         console.error('Auto-save failed:', err);
-        setToast('Failed to save bean');
+        showError(saveErrorMessage(err, 'Failed to save bean'));
         // Clear ref on failure so user can retry
         savingRef.current = null;
         return null;
@@ -601,7 +602,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
           beanName={scanData?.name}
           onSubmit={handleQuickRateSubmit}
         />
-        <Toast message={toast} open={!!toast} onClose={() => setToast(null)} />
+        <Toast {...toastProps} />
       </>
     );
   }
