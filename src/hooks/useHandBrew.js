@@ -35,6 +35,7 @@ import { generateManualSourceTechniqueOption } from '../lib/ruphus/techniqueOpti
 import { hydrateSavedSourceDose, previewSavedSourceDose, savedSourceDosePersistence } from '../lib/savedSourceDose';
 import { isManualBrewMethod } from '../lib/brewMethods';
 import { SLOTLESS_DEVICES } from '../lib/brewSlots.js';
+import { saveErrorMessage } from '../lib/confirmWrite';
 
 export function useHandBrew(updateBean, saveHandBrewTiming) {
   const mountedRef = useRef(true);
@@ -797,7 +798,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       await updatePreferences({ kalitaSize: nextSize });
     } catch (err) {
       console.warn('[handBrew] Kalita size preference failed:', err?.message || err);
-      reportError('Could not save the Wave size. Try again.');
+      reportError(saveErrorMessage(err, 'Could not save the Wave size. Try again.'));
       return;
     }
 
@@ -819,7 +820,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       await updatePreferences({ v60Variant: nextVariant });
     } catch (err) {
       console.warn('[handBrew] V60 variant preference failed:', err?.message || err);
-      reportError('Could not save the V60 variant. Try again.');
+      reportError(saveErrorMessage(err, 'Could not save the V60 variant. Try again.'));
       return;
     }
 
