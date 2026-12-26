@@ -24,8 +24,8 @@ test('the app update seam intercepts protected fields before direct Firestore up
   const source = await readFile(new URL('../src/hooks/useAppData.js', import.meta.url), 'utf8');
   assert.match(source, /if \(!directUpdate && isProtectedRecipeUpdate\(updates\)\)/);
   assert.match(source, /executeRecipeCommand\(/);
-  assert.match(source, /await updateDoc\(beanRef/);
-  assert.ok(source.indexOf('isProtectedRecipeUpdate(updates)') < source.indexOf('await updateDoc(beanRef'));
+  assert.match(source, /updateDoc\(beanRef/);
+  assert.ok(source.indexOf('isProtectedRecipeUpdate(updates)') < source.indexOf('await writeFields('));
 });
 
 test('only a whole recipe for a brewer without a slot skips the command', () => {

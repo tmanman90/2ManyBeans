@@ -57,9 +57,9 @@ const mocks = {
     const docs = (rows) => ({ docs: rows.map((row) => ({ id: row.id, data: () => row })) });
     const read = async (path) => docs(await (await fetch('/docs?' + path)).json());
     export const collection = (db, ...path) => path.join('/');
-    export const getDocs = read;
+    export const getDocsFromServer = read;
     export const onSnapshot = (path, next) => { const push = async () => next(await read(path)); (window.__push ||= []).push(push); push(); return () => {}; };
-    export { none as doc, none as addDoc, none as setDoc, none as updateDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
+    export { none as doc, none as getDocs, none as setDoc, none as updateDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
       none as query, none as where, none as getDoc, none as deleteField, none as runTransaction };`,
   'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "user-1", getIdToken: async () => "placeholder" } });',
   '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search === "?native", getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {} export const buildRequestInit = () => ({}); export class CapacitorException extends Error {}',

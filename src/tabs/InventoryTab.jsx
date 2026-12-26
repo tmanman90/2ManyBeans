@@ -19,6 +19,7 @@ import { AidenModal } from '../components/AidenModal';
 import { HandBrewModal } from '../components/HandBrewModal';
 import { EspressoModal } from '../components/EspressoModal';
 import { FinishBagPrompt } from '../components/FinishBagPrompt';
+import { saveErrorMessage } from '../lib/confirmWrite';
 import { Toast } from '../components/Toast';
 import { ProfessorRuphusSlideUp } from '../components/ProfessorRuphusSlideUp';
 import { useAidenBrew } from '../hooks/useAidenBrew';
@@ -137,7 +138,10 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
       } else {
         await updateBean(bean.id, { frozenAt: today() });
       }
-    } catch (err) { console.error('Freeze failed:', err); }
+    } catch (err) {
+      console.error('Freeze failed:', err);
+      setToast(saveErrorMessage(err));
+    }
   };
 
   // Opens a bean into the first free jar. Jars hold 3 active beans; when all are full
@@ -173,11 +177,16 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
     </div>
   );
 
-  const handleFinishBag = (bean) => {
+  const handleFinishBag = async (bean) => {
     const hasTasting = tastings.some(t => t.beanId === bean.id);
     if (hasTasting) {
-      onFinishBean(bean.id);
-      setToast(`${bean.name} finished!`);
+      try {
+        await onFinishBean(bean.id);
+        setToast(`${bean.name} finished!`);
+      } catch (err) {
+        console.error('Finish failed:', err);
+        setToast(saveErrorMessage(err));
+      }
     } else {
       setFinishPrompt(bean);
     }

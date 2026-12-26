@@ -13,6 +13,9 @@ import { haptic } from '../lib/haptics';
 import { BeanThumb } from '../components/BeanThumb';
 import { BeanDetailCard } from '../components/BeanDetailCard';
 import { TastingDetailCard } from '../components/TastingDetailCard';
+import { saveErrorMessage } from '../lib/confirmWrite';
+import { Toast } from '../components/Toast';
+import { useErrorToast } from '../hooks/useErrorToast';
 import { useBeanDetail } from '../hooks/useBeanDetail';
 import { entryHero } from '../lib/tastingHero';
 import { ProfessorRuphusSlideUp } from '../components/ProfessorRuphusSlideUp';
@@ -312,8 +315,15 @@ export const ArchiveTab = ({ beans, tastings = [], updateBean, deleteBean, getBe
     return tastings.filter(t => ids.has(t.beanId)).length;
   }, [finished, tastings]);
 
-  const handleRestore = (bean) => updateBean(bean.id, { status: 'SEALED', finishDate: null });
-  const handleDelete = (bean) => { if (deleteBean) deleteBean(bean.id); };
+  const { errorMsg, showError, hideError } = useErrorToast();
+  const handleRestore = async (bean) => {
+    try { await updateBean(bean.id, { status: 'SEALED', finishDate: null }); }
+    catch (err) { showError(saveErrorMessage(err)); }
+  };
+  const handleDelete = async (bean) => {
+    try { await deleteBean(bean.id); }
+    catch (err) { showError(saveErrorMessage(err, "Couldn't delete this bean. Please try again.")); }
+  };
 
   // Swipe-nav siblings — the rendered order below: featured cups (only shown when no
   // filters are active) first, then the chronological ledger, flattened across the
@@ -459,6 +469,7 @@ export const ArchiveTab = ({ beans, tastings = [], updateBean, deleteBean, getBe
         </Suspense>
       )}
       <ProfessorRuphusSlideUp {...ruphusProps} />
+      <Toast message={errorMsg} open={!!errorMsg} onClose={hideError} variant="error" />
     </div>
   );
 };

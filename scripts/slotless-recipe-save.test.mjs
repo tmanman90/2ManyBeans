@@ -42,30 +42,35 @@ const entry = `
       userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange} onPersistDose={h.persistDose} />;
   }
   function Edit() {
-    const { beans, updateBean } = useAppData('user-1');
+    const { beans, updateBean, deleteBean } = useAppData('user-1');
     const [open, setOpen] = React.useState(true);
     window.__open = () => setOpen(true);
     return beans[0] ? <EditBeanModal open={open} onClose={() => setOpen(false)} bean={beans[0]} updateBean={updateBean} uid="user-1"
-      isNewBean={location.search === '?new'} deleteBean={async (id) => { window.__deleted = id; }} /> : null;
+      isNewBean={['?new', '?discard'].includes(location.search)} deleteBean={location.search === '?new' ? async (id) => { window.__deleted = id; } : deleteBean} /> : null;
   }
-  createRoot(document.getElementById('root')).render(['?edit', '?new'].includes(location.search) ? <Edit /> : <App />);`;
+  createRoot(document.getElementById('root')).render(['?edit', '?new', '?discard', '?web'].includes(location.search) ? <Edit /> : <App />);`;
 const mocks = {
   'firebase/firestore': `const none = () => ({});
     const read = async (path) => ({ docs: (await (await fetch('/docs?' + path)).json()).map((row) => ({ id: row.id, data: () => row })) });
     export const collection = (db, ...path) => path.join('/');
     export const doc = (db, ...path) => path.at(-1);
     export const getDocs = read;
-    export const onSnapshot = () => () => {};
+    export const getDocsFromServer = read;
+    export const onSnapshot = (path, next) => { read(path).then(next); return () => {}; };
+    // Without a connection Firestore neither accepts nor refuses a write.
+    const answered = () => (navigator.onLine && !window.__noAnswer ? Promise.resolve() : new Promise(() => {}));
+    export const writeBatch = () => ({ delete() {}, commit: answered });
     export const updateDoc = async (id, fields) => {
+      await answered();
       const undefinedField = Object.keys(fields).find((key) => fields[key] === undefined);
       if (undefinedField) throw new Error('Firestore refuses undefined: ' + undefinedField);
       const { ok } = await fetch('/update', { method: 'POST', body: JSON.stringify(fields) });
       if (!ok) throw new Error('Refused');
     };
-    export { none as addDoc, none as setDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
+    export { none as setDoc, none as deleteDoc, none as serverTimestamp,
       none as query, none as where, none as getDoc, none as deleteField, none as runTransaction };`,
   'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "user-1", getIdToken: async () => "placeholder" } });',
-  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => true, getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {} export const buildRequestInit = () => ({}); export class CapacitorException extends Error {}',
+  '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search !== "?web", getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {} export const buildRequestInit = () => ({}); export class CapacitorException extends Error {}',
   'firebase.js': 'export const db = {};',
   'storage.js': 'export const deleteBeanPhoto = async () => {}; export const uploadOriginalPhoto = async () => null;',
   'offlineCache.js': 'export const cacheRead = async () => null; export const cacheWrite = async () => {};',
@@ -288,4 +293,70 @@ test('Edit Bean saves a grind without an Aiden recipe and shows a failed save', 
   await sheet.waitFor({ state: 'detached' });
   assert.deepEqual(log.commands, ['aiden']);
   assert.deepEqual(store.getBean(BEAN_ID).aidenGrind, { singleServe: 6, batch: null });
+});
+
+// With no connection a Firestore write never answers, so Edit Bean stayed on
+// "Saving..." until the app was closed.
+test('Edit Bean finishes or says so when there is no connection', async (t) => {
+  const { store, server, url } = await startServer(await compile());
+  const browser = await chromium.launch({ headless: true });
+  t.after(async () => { await browser.close(); server.closeAllConnections(); server.close(); });
+  const open = async (search, clock = false) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    if (clock) await page.clock.install();
+    await page.goto(`${url}/${search}`);
+    const name = page.locator('input[value="Test bean"]');
+    await name.waitFor();
+    return { context, page, name, save: page.getByRole('button', { name: 'Save Changes' }), alert: page.getByRole('alert'), sheet: page.getByText('Edit Bean', { exact: true }) };
+  };
+
+  await t.test('the phone keeps the edits, says it is offline, and saves on the next try', async () => {
+    const { context, page, name, save, alert, sheet } = await open('?edit');
+    await name.fill('Offline name');
+    await context.setOffline(true);
+    await save.click();
+    await alert.getByText("You're offline, so this is not saved yet.").waitFor();
+    assert.equal(await save.isEnabled(), true);
+    assert.equal(await page.locator('input[value="Offline name"]').count(), 1, 'what was typed stays');
+    assert.equal(store.getBean(BEAN_ID).name, 'Test bean');
+    await context.setOffline(false);
+    await save.click();
+    await sheet.waitFor({ state: 'detached' });
+    assert.equal(store.getBean(BEAN_ID).name, 'Offline name');
+    store.seedBean(BEAN_ID, { ...store.getBean(BEAN_ID), name: 'Test bean' });
+    await context.close();
+  });
+
+  await t.test('a connection that never answers ends in a message too', async () => {
+    const { context, page, name, save, alert } = await open('?edit', true);
+    await page.evaluate(() => { window.__noAnswer = true; });
+    await name.fill('Weak signal');
+    await save.click();
+    await page.getByRole('button', { name: 'Saving...' }).waitFor();
+    await page.clock.runFor(11000);
+    await alert.getByText("We can't tell if this is saved.").waitFor();
+    assert.equal(await save.isEnabled(), true);
+    await context.close();
+  });
+
+  await t.test('a new bean that cannot be discarded does not trap the user', async () => {
+    const { context, page, alert } = await open('?discard');
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'Discard' }).click();
+    await alert.getByText("We couldn't discard this bean.").waitFor();
+    await page.locator('button', { hasText: /^Close$/ }).click();
+    await alert.waitFor({ state: 'detached' });
+    await context.close();
+  });
+
+  await t.test('the website keeps the write for later and closes the sheet', async () => {
+    const { context, name, save, sheet } = await open('?web');
+    await name.fill('Web name');
+    await context.setOffline(true);
+    await save.click();
+    await sheet.waitFor({ state: 'detached' });
+    await context.close();
+  });
 });

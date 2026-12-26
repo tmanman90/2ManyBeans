@@ -1,7 +1,8 @@
 // Works out what the user's plan is from the two places that know:
 //   record: users/{uid}.subscription in Firestore, written by the RevenueCat
 //           webhook and by code redemption.
-//   rc:     what the RevenueCat SDK on this device last answered.
+//   rc:     what RevenueCat last answered: through its SDK on this device or,
+//           where there is no SDK (the website), through our server.
 //
 // `planKnown` is the point of this file. "Not loaded yet" and "free" used to
 // look the same, so a paying user who tapped quickly was shown the paywall.
@@ -37,6 +38,19 @@ export function readSubscriptionRecord(sub, now = Date.now()) {
 /** The end date RevenueCat must be asked about, or null when it need not be. */
 export const lapsedEndDate = (record) => (record?.state === 'lapsed' ? record.expiresAt : null);
 
+/** Our server's answer (api/plan.js) about a plan past `lapse`, in the `rc` shape. */
+export function planFromServer({ pro, ultra, checkedAt }, record, lapse) {
+  const tier = ultra ? 'ultra' : pro ? 'pro' : null;
+  const samePlan = tier && record?.plan?.startsWith(tier);
+  return {
+    hasPro: Boolean(tier),
+    hasUltra: tier === 'ultra',
+    plan: samePlan ? record.plan : tier && `${tier}_monthly`,
+    requestedAt: time(checkedAt),
+    checkedLapse: lapse,
+  };
+}
+
 /**
  * @param {object|null} record  readSubscriptionRecord() result, null until loaded
  * @param {boolean} recordConfirmed  the record came from the server, not only
@@ -59,7 +73,7 @@ export function resolvePlan({ record, recordConfirmed, rc }) {
   const hasPro = recordPro || rcPro;
   const hasUltra = recordUltra || rcUltra;
   const lapse = lapsedEndDate(record);
-  const lapseSettled = !lapse || Boolean(rc?.unavailable) || (!rc?.failed && rc?.checkedLapse === lapse);
+  const lapseSettled = !lapse || (!rc?.failed && rc?.checkedLapse === lapse);
 
   return {
     hasPro,

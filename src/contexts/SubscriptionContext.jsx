@@ -2,7 +2,8 @@
 // user's plan and hands both answers to src/lib/planStatus.js to combine:
 //   1. Firestore `users/{uid}.subscription`, on web and native.
 //   2. The RevenueCat SDK, native only. It knows about a purchase or renewal
-//      before the webhook has written it to Firestore.
+//      before the webhook has written it to Firestore. The website has no
+//      SDK, so past an end date it asks our server, which asks RevenueCat.
 //
 // Gate paid features with requirePlan() from usePaywall, never with a bare
 // `!hasPro`: hasPro is also false while the plan is still loading.
@@ -17,7 +18,9 @@ import {
   logInRevenueCat,
   onCustomerInfoUpdate,
 } from '../lib/revenuecat';
-import { lapsedEndDate, readSubscriptionRecord, resolvePlan } from '../lib/planStatus';
+import { lapsedEndDate, planFromServer, readSubscriptionRecord, resolvePlan } from '../lib/planStatus';
+import { fetchWithRetry } from '../lib/fetchWithRetry';
+import { API_BASE } from '../lib/apiBase';
 
 // Exported so tests/harnesses can inject a fixed subscription value via the raw Provider.
 export const SubscriptionContext = createContext(null);
@@ -82,12 +85,28 @@ export function SubscriptionProvider({ uid, children }) {
   const lapse = lapsedEndDate(sources.record);
   useEffect(() => {
     if (!uid) return;
+    let cancelled = false;
+    const fail = (err) => {
+      console.error('[SubscriptionContext] RevenueCat check failed', err);
+      if (cancelled) return;
+      // Keep an earlier "paid" answer; a failed refresh says nothing new.
+      setSources((prev) => (prev.rc?.hasPro ? prev : { ...prev, rc: { failed: true } }));
+    };
+
     if (!isRevenueCatAvailable()) {
-      setSources((prev) => ({ ...prev, rc: { unavailable: true } }));
-      return;
+      if (!lapse) {
+        setSources((prev) => ({ ...prev, rc: { unavailable: true } }));
+        return;
+      }
+      fetchWithRetry({ url: `${API_BASE}/api/plan`, body: {}, timeout: 15000, serviceName: 'Plan' })
+        .then((answer) => {
+          if (cancelled) return;
+          setSources((prev) => ({ ...prev, rc: planFromServer(answer, prev.record, lapse) }));
+        })
+        .catch(fail);
+      return () => { cancelled = true; };
     }
 
-    let cancelled = false;
     const accept = (info, checkedLapse) => {
       if (cancelled) return;
       setSources((prev) => ({
@@ -106,12 +125,7 @@ export function SubscriptionProvider({ uid, children }) {
         accept(info);
         if (lapse || attempt > 0) accept(await fetchFreshCustomerInfo(), lapse);
       })
-      .catch((err) => {
-        console.error('[SubscriptionContext] RevenueCat check failed', err);
-        if (cancelled) return;
-        // Keep an earlier "paid" answer; a failed refresh says nothing new.
-        setSources((prev) => (prev.rc?.hasPro ? prev : { ...prev, rc: { failed: true } }));
-      });
+      .catch(fail);
 
     return () => {
       cancelled = true;

@@ -228,6 +228,13 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
   useEffect(() => {
     if (state.phase !== 'running') return;
     let alive = true;
+    // One tick loop moves the brew on by one step at most. After a long time
+    // in the background every step is overdue, and a second tick before React
+    // shows the new step would skip it, or run past the last one.
+    const nextStep = () => {
+      alive = false;
+      dispatch({ type: 'NEXT_STEP' });
+    };
     const tick = () => {
       if (!alive) return;
       const global = readGlobalMs();
@@ -252,7 +259,7 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
           stepStartedAtRef.current = advanceStepClock(stepStartedAtRef.current, stepEndMs, stepPausedAccumMsRef.current);
           stepPausedAccumMsRef.current = 0;
           setStepElapsedMs(0);
-          dispatch({ type: 'NEXT_STEP' });
+          nextStep();
           return;
         }
         // Only a fresh reading can end a pour early. Rewinding must not
@@ -290,7 +297,7 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
           // 0 against the new step duration instead of the overshoot value
           // from the step that just finished. React batches these together.
           setStepElapsedMs(0);
-          dispatch({ type: 'NEXT_STEP' });
+          nextStep();
         }
       }
     };

@@ -81,7 +81,7 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
           data.body || data.firstSip || data.finish;
         if (hasText) {
           convertTastingScores(data, bean)
-            .then(scores => { onUpdateTasting(tastingId, { tastingScores: scores }); })
+            .then(scores => onUpdateTasting(tastingId, { tastingScores: scores }))
             .catch(err => console.log('Score conversion skipped:', err.message));
         }
       }

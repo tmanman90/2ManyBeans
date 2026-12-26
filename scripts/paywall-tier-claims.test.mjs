@@ -29,6 +29,7 @@ const SERVER_ULTRA_FILES = [
   'api/_lib/cors-auth.js', // defines withCorsAuthUltra
   'api/_lib/redemption.js', // redemption codes can grant either tier
   'api/aiden.js', // THE gate: Fellow Aiden push
+  'api/plan.js', // tells the website the user's plan; gates nothing
   'api/recipe-command.js', // THE gate: Aiden link and Fellow handoff (pinned below)
   'api/revenuecat-webhook.js', // product id -> plan map
 ];

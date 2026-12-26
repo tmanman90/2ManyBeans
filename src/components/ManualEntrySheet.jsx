@@ -2,13 +2,17 @@ import { useState } from 'react';
 import { C, fonts, type, shadows, radius } from '../styles/theme';
 import { buildNewBeanData } from '../lib/beanBuilder';
 import { scrollOnFocus } from '../lib/formHelpers';
+import { saveErrorMessage } from '../lib/confirmWrite';
+import { useErrorToast } from '../hooks/useErrorToast';
 import { Modal } from './Modal';
 import { Btn } from './Btn';
+import { Toast } from './Toast';
 
 export const ManualEntrySheet = ({ open, onClose, onBeanCreated, addBean }) => {
   const [roaster, setRoaster] = useState('');
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
+  const { errorMsg, showError, hideError } = useErrorToast();
 
   const reset = () => {
     setRoaster('');
@@ -30,8 +34,9 @@ export const ManualEntrySheet = ({ open, onClose, onBeanCreated, addBean }) => {
       const entry = { id: beanId, ...beanData };
       reset();
       onBeanCreated(beanId, entry);
-    } catch {
+    } catch (err) {
       setSaving(false);
+      showError(saveErrorMessage(err));
     }
   };
 
@@ -94,6 +99,7 @@ export const ManualEntrySheet = ({ open, onClose, onBeanCreated, addBean }) => {
           </div>
         </div>
       </div>
+      <Toast message={errorMsg} open={!!errorMsg} onClose={hideError} variant="error" />
     </Modal>
   );
 };

@@ -18,6 +18,7 @@ import { Btn } from './Btn';
 import { Toast } from './Toast';
 import { scrollOnFocus } from '../lib/formHelpers';
 import { PROCESS_TYPES } from '../lib/beanFields';
+import { saveErrorMessage } from '../lib/confirmWrite';
 import { useErrorToast } from '../hooks/useErrorToast';
 import { useSubscription } from '../contexts/SubscriptionContext';
 import { usePaywall } from '../hooks/usePaywall';
@@ -125,7 +126,8 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   const { preferences } = usePreferences();
   const [f, setF] = useState({});
   const [saving, setSaving] = useState(false);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [discardFailed, setDiscardFailed] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { errorMsg, showError, hideError } = useErrorToast();
   const [photoGenerating, setPhotoGenerating] = useState(false);
@@ -171,7 +173,8 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         setPendingPhoto(isNewBean && bean._scanPhotos?.length > 0 ? bean._scanPhotos[0] : null);
       }
       setDisplayPhotoUrl(bean.photoUrl || '');
-      setSaveFailed(false);
+      setSaveError(null);
+      setDiscardFailed(false);
       setConfirmDelete(false);
       setEnrichedOpen(false);
       setGrindOpen(false);
@@ -211,13 +214,26 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
     if (!deleteBean || !bean.id) return;
     photoInFlight.current = false;
     setPhotoGenerating(false);
-    await deleteBean(bean.id);
+    try {
+      await deleteBean(bean.id);
+    } catch (err) {
+      showError(saveErrorMessage(err, "Couldn't delete this bean. Please try again."));
+      return;
+    }
     onClose();
   };
 
   const handleCancel = async () => {
-    if (isNewBean && !savedRef.current && deleteBean && bean.id) {
-      await deleteBean(bean.id);
+    // After a failed discard the next tap closes, so nobody is stuck here.
+    if (isNewBean && !savedRef.current && !discardFailed && deleteBean && bean.id) {
+      try {
+        await deleteBean(bean.id);
+      } catch (err) {
+        console.error('Discard failed:', err?.message || err);
+        setDiscardFailed(true);
+        setSaveError("We couldn't discard this bean. It stays in your inventory, where you can delete it later.");
+        return;
+      }
     }
     onClose();
   };
@@ -239,7 +255,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         .then(story => {
           if (story && updateBean && bean.id) {
             const storyContextHash = buildSourceContextHash({ ...bean, ...merged });
-            updateBean(bean.id, {
+            return updateBean(bean.id, {
               story,
               enrichedAt: merged.enrichedAt,
               storyStatus: 'ready',
@@ -345,6 +361,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         setDisplayPhotoUrl(photoUrl);
         if (updateBean) {
           updateBean(capturedBeanId, { photoUrl })
+            .catch(err => console.warn('Photo link not saved:', err?.message || err))
             .finally(() => { photoInFlight.current = false; });
         } else {
           photoInFlight.current = false;
@@ -384,7 +401,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
     if (!f.roaster.trim() || !f.name.trim()) return;
     savedRef.current = true;
     setSaving(true);
-    setSaveFailed(false);
+    setSaveError(null);
 
     const changes = {};
     if (f.roaster.trim() !== (bean.roaster || '')) changes.roaster = f.roaster.trim();
@@ -449,7 +466,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         console.error('Edit Bean save failed:', err?.message || err);
         savedRef.current = false;
         setSaving(false);
-        setSaveFailed(true);
+        setSaveError(saveErrorMessage(err, 'Your changes are not saved yet. Please try again.'));
         return;
       }
     }
@@ -462,7 +479,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
       summarizeNotes(newBagNotes)
         .then(result => {
           if (result != null && updateBean) {
-            updateBean(capturedId, { notesSummary: result });
+            return updateBean(capturedId, { notesSummary: result });
           }
         })
         .catch(() => {});
@@ -511,13 +528,13 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           </div>
           <span style={{ ...type.caption, color: C.textMuted }}>{filled}/{total} filled</span>
         </div>
-        {saveFailed && (
+        {saveError && (
           <div role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 10, lineHeight: 1.45 }}>
-            Your changes are not saved yet. Please try again.
+            {saveError}
           </div>
         )}
         <div style={{ display: 'flex', gap: 8 }}>
-          <Btn variant="secondary" onClick={handleCancel}>{isNewBean ? 'Discard' : 'Cancel'}</Btn>
+          <Btn variant="secondary" onClick={handleCancel}>{discardFailed ? 'Close' : isNewBean ? 'Discard' : 'Cancel'}</Btn>
           <Btn
             variant="primary"
             onClick={handleSave}

@@ -21,6 +21,7 @@ import { Btn } from '../components/Btn';
 import { Modal } from '../components/Modal';
 import { CelebrationSheet } from '../components/CelebrationSheet';
 import { FinishBagPrompt } from '../components/FinishBagPrompt';
+import { saveErrorMessage } from '../lib/confirmWrite';
 import { Toast } from '../components/Toast';
 import { QuickRecipeFlow } from '../components/QuickRecipeFlow';
 import { QuickRecipeActionMenu } from '../components/QuickRecipeActionMenu';
@@ -181,7 +182,10 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
       } else {
         await updateBean(bean.id, { frozenAt: today() });
       }
-    } catch (err) { console.error('Freeze failed:', err); }
+    } catch (err) {
+      console.error('Freeze failed:', err);
+      setToast(saveErrorMessage(err));
+    }
   };
   const liveNewBean = newBeanEntry ? beans.find(b => b.id === newBeanEntry.id) : null;
   const newBeanForModal = newBeanEntry
@@ -225,17 +229,22 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
       setNewBeanEntry(savedBean);
     } catch (err) {
       console.error('Failed to save bean:', err);
-      setToast('Failed to save bean');
+      setToast(saveErrorMessage(err, 'Failed to save bean'));
     }
   };
 
   const [celebratingBean, setCelebratingBean] = useState(null);
 
-  const handleFinishBag = (bean) => {
+  const handleFinishBag = async (bean) => {
     const hasTasting = tastings.some(t => t.beanId === bean.id);
     if (hasTasting) {
-      onFinishBean(bean.id);
-      setCelebratingBean(bean);
+      try {
+        await onFinishBean(bean.id);
+        setCelebratingBean(bean);
+      } catch (err) {
+        console.error('Finish failed:', err);
+        setToast(saveErrorMessage(err));
+      }
     } else {
       setFinishPrompt(bean);
     }
@@ -248,6 +257,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
       setToast(`${returnConfirm.name} returned to inventory`);
     } catch (err) {
       console.error('Return failed:', err);
+      setToast(saveErrorMessage(err));
     }
     setReturnConfirm(null);
   };

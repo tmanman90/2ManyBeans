@@ -71,7 +71,7 @@ export const TastingTab = ({ uid, beans, tastings, preferences = null, pendingTa
       tastingData.body || tastingData.firstSip || tastingData.finish;
     if (!hasText) return;
     convertTastingScores(tastingData, bean)
-      .then(scores => { onUpdateTasting(tastingId, { tastingScores: scores }); })
+      .then(scores => onUpdateTasting(tastingId, { tastingScores: scores }))
       .catch(err => console.log('Score conversion skipped:', err.message));
   };
   const reduceMotion = useReducedMotion();

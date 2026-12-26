@@ -22,6 +22,9 @@ import { SettingsPage } from './components/SettingsPage';
 import { TourOverlay } from './components/TourOverlay';
 import { Wordmark } from './components/Wordmark';
 import { usePreferences } from './hooks/useUserProfile';
+import { useErrorToast } from './hooks/useErrorToast';
+import { saveErrorMessage } from './lib/confirmWrite';
+import { Toast } from './components/Toast';
 import { CelebrationSheet } from './components/CelebrationSheet';
 import { BrewTimer } from './components/BrewTimer';
 import { clearBrewTimerSession, readBrewTimerSession } from './lib/brewTimerSession';
@@ -136,9 +139,15 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
     setTab('rotation');
   };
 
+  const { errorMsg, showError, hideError } = useErrorToast();
+  const moveToJar = async (beanId, slot) => {
+    try { await openBean(beanId, slot); }
+    catch (err) { showError(saveErrorMessage(err)); }
+  };
+
   const handleOpenBean = (preselectedBeanId, slot) => {
     if (preselectedBeanId) {
-      openBean(preselectedBeanId, slot);
+      moveToJar(preselectedBeanId, slot);
     } else {
       setTargetSlot(slot);
       setOpenModal(true);
@@ -151,7 +160,7 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
   };
 
   const handleModalOpen = (beanId, slot) => {
-    openBean(beanId, slot);
+    moveToJar(beanId, slot);
     setOpenModal(false);
     setTargetSlot(null);
   };
@@ -515,6 +524,8 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
         targetSlot={targetSlot}
         canisterCount={preferences.canisterCount || 3}
       />
+
+      <Toast message={errorMsg} open={!!errorMsg} onClose={hideError} variant="error" />
 
       {/* Settings */}
       <SettingsPage

@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  collection, doc, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, writeBatch,
-  serverTimestamp, query, where, getDoc, getDocs, deleteField, runTransaction
+  collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch,
+  serverTimestamp, query, where, getDoc, getDocs, getDocsFromServer, deleteField, runTransaction
 } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import { db } from '../firebase';
 import { today } from '../lib/peakStatus';
 import { deleteBeanPhoto } from '../lib/storage';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
+import { confirmWrite } from '../lib/confirmWrite';
 import { attemptCompletionCommand, buildTimingEvent, mergeTimingEvent, timingMemoryLearns } from '../lib/brewTimingMemory';
 import { commandForBeanUpdate, createSaveIds, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, recipelessGrindUpdate, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
 import { ruphusClientVersion } from '../lib/ruphus/census';
@@ -52,9 +53,11 @@ export const useAppData = (uid) => {
 
   // Shared fetch+cache helper for native (used by initial load, poll, and refetch).
   // Applies a monotonic fetch ID so late-arriving results never overwrite fresher ones.
+  // Only a server answer counts: offline, plain getDocs answers with an empty
+  // list, which would wipe the beans on screen and the saved copy.
   const fetchAndCache = useCallback(async (bColl, tColl, bKey, tKey) => {
     const myId = ++fetchIdRef.current;
-    const [beansSnap, tastingsSnap] = await Promise.all([getDocs(bColl), getDocs(tColl)]);
+    const [beansSnap, tastingsSnap] = await Promise.all([getDocsFromServer(bColl), getDocsFromServer(tColl)]);
     // If a newer fetch has already applied its results, drop ours.
     if (myId < latestAppliedFetchIdRef.current) return;
     latestAppliedFetchIdRef.current = myId;
@@ -208,24 +211,25 @@ export const useAppData = (uid) => {
 
   const addBean = useCallback(async (beanData, existingId = null) => {
     if (!uid) return;
-    if (existingId) {
-      // Use pre-allocated ID (from product shot pre-generation)
-      const beanRef = doc(db, 'users', uid, 'beans', existingId);
-      await setDoc(beanRef, { ...beanData, clientVersion: ruphusClientVersion(), clientVersionUpdatedAt: serverTimestamp(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-      await refetch();
-      return existingId;
-    }
-    // Default: auto-generate ID
+    // existingId: pre-allocated by the product shot, or a bean already kept in the Archive.
     const beansColl = collection(db, 'users', uid, 'beans');
-    const docRef = await addDoc(beansColl, { ...beanData, clientVersion: ruphusClientVersion(), clientVersionUpdatedAt: serverTimestamp(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    const beanRef = existingId ? doc(beansColl, existingId) : doc(beansColl);
+    await confirmWrite(() => setDoc(beanRef, { ...beanData, clientVersion: ruphusClientVersion(), clientVersionUpdatedAt: serverTimestamp(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() }), { repeatable: false });
     await refetch();
-    return docRef.id;
+    return beanRef.id;
   }, [uid, refetch]);
 
   const updateBean = useCallback(async (beanId, updates) => {
     if (!uid) return;
     const bean = beansStateRef.current.find((item) => item.id === beanId);
     const directUpdate = slotlessRecipeUpdate(bean, updates) || recipelessGrindUpdate(bean, updates);
+    const beanRef = doc(db, 'users', uid, 'beans', beanId);
+    const writeFields = (fields) => confirmWrite(() => updateDoc(beanRef, {
+      ...fields,
+      clientVersion: ruphusClientVersion(),
+      clientVersionUpdatedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
     if (!directUpdate && isProtectedRecipeUpdate(updates)) {
       if (!bean) throw new Error('This bean is no longer available.');
       const protectedUpdates = protectedRecipeUpdates(updates);
@@ -252,18 +256,12 @@ export const useAppData = (uid) => {
       }
       const ordinaryUpdates = Object.fromEntries(Object.entries(updates).filter(([key]) => !Object.hasOwn(protectedUpdates, key)));
       if (Object.keys(ordinaryUpdates).length) {
-        await updateDoc(doc(db, 'users', uid, 'beans', beanId), { ...ordinaryUpdates, clientVersion: ruphusClientVersion(), clientVersionUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        await writeFields(ordinaryUpdates);
       }
       await refetch();
       return;
     }
-    const beanRef = doc(db, 'users', uid, 'beans', beanId);
-    await updateDoc(beanRef, {
-      ...(directUpdate || updates),
-      clientVersion: ruphusClientVersion(),
-      clientVersionUpdatedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await writeFields(directUpdate || updates);
     await refetch();
   }, [uid, refetch]);
 
@@ -301,45 +299,47 @@ export const useAppData = (uid) => {
 
   const deleteBean = useCallback(async (beanId) => {
     if (!uid) return;
-    // Clean up Storage photo (non-blocking)
-    try { await deleteBeanPhoto(uid, beanId); } catch { /* silent */ }
-    // Cascade-delete all tastings for this bean. Narrow the query to just this
-    // bean's tastings instead of scanning the entire collection.
-    const tastingsColl = collection(db, 'users', uid, 'tastings');
-    const beanTastingsSnap = await getDocs(query(tastingsColl, where('beanId', '==', beanId)));
-    const batch = writeBatch(db);
-    beanTastingsSnap.docs.forEach(d => batch.delete(d.ref));
-    batch.delete(doc(db, 'users', uid, 'beans', beanId));
-    await batch.commit();
+    await confirmWrite(async () => {
+      // Clean up Storage photo (non-blocking)
+      deleteBeanPhoto(uid, beanId).catch(() => { /* silent */ });
+      // Cascade-delete all tastings for this bean. Narrow the query to just this
+      // bean's tastings instead of scanning the entire collection.
+      const tastingsColl = collection(db, 'users', uid, 'tastings');
+      const beanTastingsSnap = await getDocs(query(tastingsColl, where('beanId', '==', beanId)));
+      const batch = writeBatch(db);
+      beanTastingsSnap.docs.forEach(d => batch.delete(d.ref));
+      batch.delete(doc(db, 'users', uid, 'beans', beanId));
+      await batch.commit();
+    });
     await refetch();
   }, [uid, refetch]);
 
   const addTasting = useCallback(async (tastingData) => {
     if (!uid) return;
-    const tastingsRef = collection(db, 'users', uid, 'tastings');
-    const docRef = await addDoc(tastingsRef, {
+    const tastingRef = doc(collection(db, 'users', uid, 'tastings'));
+    await confirmWrite(() => setDoc(tastingRef, {
       ...tastingData,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    }), { repeatable: false });
     await refetch();
-    return docRef.id;
+    return tastingRef.id;
   }, [uid, refetch]);
 
   const updateTasting = useCallback(async (tastingId, updates) => {
     if (!uid) return;
     const tastingRef = doc(db, 'users', uid, 'tastings', tastingId);
-    await updateDoc(tastingRef, {
+    await confirmWrite(() => updateDoc(tastingRef, {
       ...updates,
       updatedAt: serverTimestamp(),
-    });
+    }));
     await refetch();
   }, [uid, refetch]);
 
   const deleteTasting = useCallback(async (tastingId) => {
     if (!uid) return;
     const tastingRef = doc(db, 'users', uid, 'tastings', tastingId);
-    await deleteDoc(tastingRef);
+    await confirmWrite(() => deleteDoc(tastingRef));
     await refetch();
   }, [uid, refetch]);
 
@@ -383,7 +383,7 @@ export const useAppData = (uid) => {
         clientVersionUpdatedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await batch.commit();
+      await confirmWrite(() => batch.commit());
       await refetch();
     } finally {
       openBeanInflightRef.current = false;
