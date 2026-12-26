@@ -8,11 +8,13 @@ import { generateSd1Recipe } from '../../src/lib/sd1Generation.js';
 import { canonicalRecipeSnapshot, validateExecutableRecipe } from '../../src/lib/ruphus/legacyRecipeResolver.js';
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
 import { resolveCoffeeReference } from '../../src/lib/ruphus/referenceResolver.js';
-import { equipmentClarificationAnswer, explicitMethodFromText, explicitMethodVariantFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
+import { equipmentClarificationAnswer, explicitKalitaSizeFromText, explicitMethodFromText, explicitMethodVariantFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
 import { generateV60Recipe, generateV60RecipeForTechnique, mameyaTechniqueFor, V60_ADAPTATION_RULE_ID, V60_REVIEWED_RATIO_BOUNDS, V60_REVIEWED_TEMPERATURE_BOUNDS } from '../../src/lib/v60Adapter.js';
 import { V60_TECHNIQUES } from '../../src/data/v60SourceRegistry.js';
 import { generateV60SwitchRecipe, resizeSwitchHybrid, switchBeanConfiguration } from '../../src/lib/v60SwitchAdapter.js';
 import { generateV60IcedRecipe } from '../../src/lib/v60IcedAdapter.js';
+import { generateKalitaHotForBean } from '../../src/lib/kalitaGeneration.js';
+import { kalitaDefaultDose } from '../../src/lib/handBrewCachePolicy.js';
 import { generateKalitaRecipe, withKalitaDoseFinish } from '../../src/lib/kalitaAdapter.js';
 import { generateKalitaIcedRecipe } from '../../src/lib/kalitaIcedAdapter.js';
 import {
@@ -37,7 +39,7 @@ import { RUPHUS_OPENAI_MODEL } from './ruphusProviders/openai.js';
 import { V60_ICED_RULES } from '../../src/data/v60IcedSourceRegistry.js';
 import { KALITA_ICED_RULES } from '../../src/data/kalitaIcedSourceRegistry.js';
 import { manualSourceRecipeView, sourceTemperatureGuidance } from '../../src/lib/manualSourceRecipeView.js';
-import { manualSourceGrindGuidance } from '../../src/lib/manualSourceProjection.js';
+import { glitchWaveTemperatureRange, manualSourceGrindGuidance } from '../../src/lib/manualSourceProjection.js';
 import { normalizeRecipeEvidence } from '../../src/lib/recipeEvidence.js';
 import { buildExtractionIntent } from '../../src/lib/extractionIntent.js';
 import { espressoRecipeFingerprint, editEspressoRecipe, resolveEspressoRecipe, validateEspressoRecipe, espressoSetupKey } from '../../src/lib/espressoRecipes.js';
@@ -194,8 +196,8 @@ const requestedKalitaSize = (text) => {
   // Keep the recovery bound to an explicit size in this turn. The second
   // branch covers corrections such as “Actually I mean the 185”, where the
   // brewer name is carried by the prior turn rather than repeated here.
-  return value.match(/\bkalita(?:\s+wave)?\s*(155|185)\b/i)?.[1]
-    || value.match(/\b(?:actually|mean|meant|want|use|for)\b[\s\S]{0,30}\b(155|185)\b/i)?.[1]
+  return explicitKalitaSizeFromText(value)
+    || value.match(/\b(?:actually|mean|meant|want|use|for)\b[\s\S]{0,30}\b(155|185)\b(?!\s*(?:g|grams?|ml|papers?|filters?)\b)/i)?.[1]
     || value.match(/^\s*(155|185)[.!]?\s*$/)?.[1]
     || null;
 };
@@ -251,7 +253,8 @@ const sourceControlAvailability = (recipe) => {
   const projection = recipe.sourceProjection;
   const allowedControls = [];
   if (Number.isFinite(projection.coffeeGrams) && Number.isFinite(projection.water?.value)) allowedControls.push('ratio');
-  if (Number.isFinite(projection.temperature?.value)) allowedControls.push('temperature');
+  const temperatureRange = glitchWaveTemperatureRange(projection.sourceSnapshot);
+  if (Number.isFinite(projection.temperature?.value) || temperatureRange) allowedControls.push('temperature');
   // The SD1 sources give no microns; its grind moves from the app's estimate.
   if (Number.isFinite(projection.grind?.microns) || Number.isFinite(projection.sourceSnapshot?.appGrindMicrons) || projection.equipment?.brewer === 'sd1') allowedControls.push('grind');
   const doseBounds = adaptedDoseBounds(projection.sourceSnapshot);
@@ -264,6 +267,7 @@ const sourceControlAvailability = (recipe) => {
   return {
     allowedControls,
     ...(doseBounds && allowedControls.includes('servingDoseGrams') ? { servingDoseGrams: [...doseBounds] } : {}),
+    ...(temperatureRange ? { temperatureC: temperatureRange } : {}),
     ...(allowedControls.includes('temperature') && temperatureUnit === 'F' ? { temperatureUnit: 'F' } : {}),
   };
 };
@@ -483,8 +487,6 @@ function generatedDoseRecipe(before, slotKey, dose) {
 function generatedFirstRecipe(context, slotKey, change, servingDose, extraction = null) {
   const text = String(context.userText || '');
   const explicitDose = text.match(/\b(\d+(?:\.\d+)?)\s*(?:g|grams)\s+(?:of\s+)?coffee\b/i)?.[1];
-  const defaultDose = slotKey === 'sd1_hot' ? SD1_CONFIGURATION.defaultDose : 15;
-  const dose = servingDose ?? (change?.control === 'dose' ? Number(change.value) : explicitDose ? Number(explicitDose) : defaultDose);
   // A verified absent slot has no executable source schedule to scale. Keep
   // first-recipe creation on the reviewed legacy envelope; the broader
   // app-authored ratio experiment is reserved for an existing source-backed
@@ -511,6 +513,9 @@ function generatedFirstRecipe(context, slotKey, change, servingDose, extraction 
   const boundKalitaSize = equipmentAnswer?.size
     || boundDisplay.match(/\b(?:kalita|wave)\s*(155|185)\b/i)?.[1]
     || requestedKalitaSize(text) || null;
+  const defaultDose = slotKey === 'sd1_hot' ? SD1_CONFIGURATION.defaultDose
+    : slotKey === 'kalita_hot' && boundKalitaSize ? kalitaDefaultDose(boundKalitaSize) : 15;
+  const dose = servingDose ?? (change?.control === 'dose' ? Number(change.value) : explicitDose ? Number(explicitDose) : defaultDose);
   if (slotKey === 'v60_hot' && boundVariant === 'switch' && boundSwitchSize && boundSwitchSize !== '03') {
     throw Object.assign(new Error('The supported first Switch recipe is for size 03; I will not substitute a 03 schedule for another size.'), { code: 'unsupported_switch_size' });
   }
@@ -537,7 +542,16 @@ function generatedFirstRecipe(context, slotKey, change, servingDose, extraction 
   let recipe;
   if (slotKey === 'v60_iced') recipe = generateV60IcedRecipe(intent, configuration);
   else if (slotKey === 'kalita_iced') recipe = generateKalitaIcedRecipe(intent, configuration);
-  else if (slotKey === 'kalita_hot') recipe = generateKalitaRecipe(intent, configuration);
+  else if (slotKey === 'kalita_hot') {
+    recipe = generateKalitaHotForBean({
+      intent: { ...extraction?.intent, ...intent },
+      configuration: {
+        ...configuration,
+        ...(change?.control === 'temperature' ? { sourceControls: { temperatureC: intent.targetTemperatureC } } : {}),
+      },
+      evidence: extraction?.evidence,
+    });
+  }
   else if (slotKey === 'v60_hot') {
     const switchRequested = boundVariant === 'switch';
     // Same evidence as the Brew button (useHandBrew): the full bean with its
@@ -611,7 +625,7 @@ function publicCurrentReview(review) {
   const manualSourceReview = hasManualSourceProjection(review.after);
   const sourceTemperatureUnit = String(review.after?.sourceProjection?.temperature?.unit || '').toUpperCase();
   const temperatureBoundsC = manualSourceReview
-    ? [90, 100]
+    ? (sourceControls?.temperatureC || [90, 100])
     : review.slotKey === 'v60_hot'
     ? [...V60_REVIEWED_TEMPERATURE_BOUNDS]
     : review.slotKey === 'v60_iced'
@@ -1289,16 +1303,18 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
   };
   const guidanceForRead = async (recipe, coffeeId, coffeeRef) => {
     const projection = recipe?.sourceProjection;
-    if (!projection?.sourceSnapshot?.temperature?.value?.min) return {};
+    const isWaveLesson = projection?.sourceExecution?.waveSchedule === 'mameya-six';
+    if (!isWaveLesson && !projection?.sourceSnapshot?.temperature?.value?.min) return {};
     const coffee = snapshot.coffees?.find(item => item.refKey === coffeeRef);
     const roast = coffee?.roastLevel || (await trustedExtraction(coffeeId, coffeeRef)).intent.softPriors.roast;
     const temperatureGuidance = sourceTemperatureGuidance(projection, roast);
     const guidance = temperatureGuidance ? { temperatureGuidance } : {};
-    if (projection.sourceId?.startsWith('glitch-origami-wave-')) {
+    if (isWaveLesson || projection.sourceId?.startsWith('glitch-origami-wave-')) {
       const view = manualSourceRecipeView(recipe, { roastLevel: roast });
       guidance.brewGuidance = {
-        pours: view.steps.filter(step => step.pourPath).map(step => step.action),
+        pours: view.steps.filter(step => step.kind === 'pour').map(step => `${step.time} · ${step.action}`),
         finish: view.sourceFinishLabel,
+        ...(view.tips ? { tips: view.tips } : {}),
       };
     }
     return guidance;
@@ -2305,7 +2321,8 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
             : generatedFirstAidenProfile(snapshot.coffees?.find((coffee) => coffee.refKey === args.coffeeRef), args.aidenProfile)
           : draftBase
             ? continueUnsavedDraft(context, draftBase, args.change, servingDose)
-            : generatedFirstRecipe(context, slotKey, args.change, servingDose, slotKey === 'v60_hot' ? await trustedExtraction(coffeeId, args.coffeeRef) : null);
+            : generatedFirstRecipe(context, slotKey, args.change, servingDose, slotKey === 'v60_hot' || (slotKey === 'kalita_hot' && sourceFormatSupported(context))
+              ? await trustedExtraction(coffeeId, args.coffeeRef) : null);
       } catch (error) {
         return { ok: false, code: error.code || 'first_recipe_generation_failed', message: error.message };
       }
@@ -2421,7 +2438,9 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       : firstRecipe || configurationDraft
         ? clone(requestedPatch)
         : mergeRecipePatch(before, requestedPatch);
-    if (args.change?.control === 'dose' && !configurationDraft) {
+    // A first recipe, including an unsaved continuation, was already built
+    // at this dose. Only a saved recipe has a base to resize a second time.
+    if (args.change?.control === 'dose' && !configurationDraft && !firstRecipe) {
       try {
         const requestedDose = Number(args.change.value);
         const sourceDose = Number(before.coffeeGrams ?? before.userCoffeeGrams ?? before.dose);
@@ -2524,7 +2543,11 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     const explanation = safeProposalExplanation(args.explanation);
     if (hasUnsupportedSensoryInference(explanation)) return { ok: false, code: 'sensory_claim_uncertain', message: SENSORY_UNCERTAINTY_CORRECTION };
     const artifact = makeArtifact('recipe_proposal', { id: args.proposalId || `proposal-${canonicalHash({ uid, coffeeId, slotKey, after, sessionId: context.sessionId || 'agent-session' }).slice(0, 16)}`, status: 'proposed', coffeeId, ...(coffeeName ? { coffeeName } : {}), slotKey, before: clone(before), after: clone(after), changedPaths: techniqueExperiment ? ['technique', ...paths] : paths, ...(experimentMetadata ? { techniqueExperiment: experimentMetadata } : {}), ...(explanation ? { explanation } : { explanation: null }), actions: [], recipeHash: canonicalHash(after), sourceHash: target.sourceHash });
-    const proposal = typeof proposalStore === 'function' ? await proposalStore({ uid, coffeeId, slotKey, sessionId: context.sessionId || context.launchContext?.sessionId || context.context?.sessionId || 'agent-session', after: validationRecipe, proposalId: artifact.id }) : artifact;
+    const proposal = typeof proposalStore === 'function' ? await proposalStore({
+      uid, coffeeId, slotKey, sessionId: context.sessionId || context.launchContext?.sessionId || context.context?.sessionId || 'agent-session',
+      after: validationRecipe, proposalId: artifact.id,
+      ...(hasManualSourceProjection(target.before) ? { expectedDose: target.before.userCoffeeGrams ?? null } : {}),
+    }) : artifact;
     if (context.proposalState) {
       context.proposalState.proposalIssued = true;
       if (techniqueExperiment) {

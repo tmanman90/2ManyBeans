@@ -20,18 +20,21 @@ const params = new URLSearchParams(window.location.search);
 const kasuya = params.has('kasuya');
 const ordinaryMode = params.has('ordinary');
 const onyx23 = params.has('onyx23');
-// ?glitch20: Glitch's Kalita card at 20g (longer pours, moved pull, lift copy).
+// ?glitch20: GLITCH's four pours on a Wave with a visual lift cue.
+const waveLesson = params.has('waveLesson');
 const glitch = params.has('glitch20') || params.has('glitch12');
 // ?ordinary&v60=<technique>: that V60 method at 15g in the ordinary flow (pull copy).
 const v60Technique = params.get('v60');
 const recoveryOverlay = params.has('recovery-overlay');
-const source = glitch
+const source = waveLesson
+  ? KALITA_SOURCES.find((record) => record.id === 'mameya-wave-155-six-pour-guide')
+  : glitch
   ? KALITA_SOURCES.find((record) => record.id === 'glitch-origami-wave-155-2026')
   : onyx23
   ? KALITA_SOURCES.find((record) => record.id === 'onyx-monarch-wave-185')
   : SWITCH_SOURCES.find((record) => record.id === 'hario-switch-03-matt-winton-hybrid-24-2022');
-const generatedSource = glitch
-  ? generateManualSourceTechniqueOption(source.id, {}, { device: 'kalita', variant: 'wave', size: '155', model: 'Wave', filter: 'wave-155', mode: 'hot', dose: params.has('glitch12') ? 12 : 20, grinder: 'fellow-ode-gen2' }).recipe
+const generatedSource = glitch || waveLesson
+  ? generateManualSourceTechniqueOption(source.id, {}, { device: 'kalita', variant: 'wave', size: '155', model: 'Wave', filter: 'wave-155', mode: 'hot', dose: waveLesson ? 12.5 : params.has('glitch12') ? 12 : 20, grinder: 'fellow-ode-gen2' }).recipe
   : generateManualSourceTechniqueOption(source.id, onyx23
   ? { grindAdjustmentMicrons: -20, evidenceHash: 'fixture-high-density', reasonCodes: ['high-density'] }
   : {}, onyx23 ? {

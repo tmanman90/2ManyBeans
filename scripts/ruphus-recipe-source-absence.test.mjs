@@ -15,6 +15,9 @@ import {
 } from '../src/lib/ruphus/recipeSourceState.js';
 import { clone, recipeSourceHash, validateProposal } from '../src/lib/ruphus/contracts.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
+import { firestoreReaders } from '../api/ruphus-agent.js';
+import { handleRecipePreview } from '../api/ruphus-preview.js';
+import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 
 const uid = 'absence-owner';
@@ -101,6 +104,83 @@ function seedFirestoreBean(firestore, bean = emptyBean()) {
 function path(firestore, collection, id) {
   return `${firestore.root}/${collection}/${id}`;
 }
+
+test('a 15g Wave card resized to 20g keeps the four pours on a Ruphus temperature edit and save', async t => {
+  const access = process.env.RUPHUS_AGENT_V3_UIDS;
+  process.env.RUPHUS_AGENT_V3_UIDS = uid;
+  t.after(() => {
+    if (access == null) delete process.env.RUPHUS_AGENT_V3_UIDS;
+    else process.env.RUPHUS_AGENT_V3_UIDS = access;
+  });
+  const firestore = firestoreFromData();
+  const { db } = firestore;
+  seedFirestoreBean(firestore);
+  const slot = 'kalita_hot';
+  const owner = { db, uid, coffeeId, slotKey: slot };
+  const recipe = generateManualSourceTechniqueOption('glitch-origami-wave-185-guide', {}, {
+    device: 'kalita', size: '185', mode: 'hot', grinder: 'fellow-ode-gen2', dose: 15,
+  }).recipe;
+  await executeRecipeCommand({ ...owner, actionId: 'wave-initial', mode: 'replace_active_recipe', recipe });
+  await executeRecipeCommand({ ...owner, actionId: 'wave-dose', mode: 'set_dose', dose: 20 });
+  const context = {
+    userText: 'Make this Wave recipe 91 degrees', sessionId, conversation: [],
+    rotationSnapshot: { refs: { c1: coffeeId }, coffees: [{ refKey: 'c1', name: 'GLITCH', recipes: [slot] }], setup: { grinder: 'fellow-ode-gen2' } },
+    proposalState: { target: null, userAgreed: true, diagnosisReady: true }, __ruphusPriorProposals: [],
+  };
+  const tools = createRuphusTools({
+    uid, context, readers: firestoreReaders(db),
+    proposalStore: input => persistProposal({ ...input, db }), proposalActions: ['apply_proposal'],
+  });
+  const target = { coffeeRef: 'c1', slot };
+  const read = await tools.call('read_recipe', target);
+  assert.equal(read.brewGuidance.pours.length, 4);
+  const result = await tools.call('propose_recipe_change', {
+    ...target, change: { control: 'temperature', value: 91 }, intent: 'recipe_preview',
+    servingDoseGrams: null, aidenProfile: null, experiment: null, explanation: null,
+  });
+  assert.equal(result.ok, true, result.code);
+  assert.equal(result.proposal.after.coffeeGrams, 20);
+  assert.equal(result.proposal.after.sourceProjection.sourceExecution.waveSchedule, 'glitch-four');
+  assert.equal(result.proposal.after.sourceProjection.temperature.value, 91);
+  const proposalId = result.proposal.id;
+  assert.equal(result.proposal.sourceDose, 20);
+  const preview = async (db, dose, requestId) => {
+    const response = {
+      status(code) { this.code = code; return this; },
+      json(body) { this.body = body; },
+    };
+    const body = { requestId, proposalId, coffeeId, slotKey: slot, sessionId, dose };
+    await handleRecipePreview({ method: 'POST', body }, response, { uid }, { db });
+    return response;
+  };
+  // A review can change its own serving. It cannot overwrite a later edit
+  // on the original recipe, even though set_dose preserves the source hash.
+  const resized = firestoreFromData(firestore.data);
+  const small = await preview(resized.db, 15, 'wave-resize');
+  assert.equal(small.code, 200, small.body.message);
+  assert.equal(small.body.proposal.sourceDose, 20);
+  assert.equal(small.body.preview.sourceProjection.temperature.value, 91);
+  assert.deepEqual(small.body.preview.sourceProjection.sourceExecution.stages
+    .filter(stage => stage.kind === 'pour').map(stage => stage.waterToGrams), [40, 140, 240]);
+  await executeRecipeCommand({ ...owner, db: resized.db, mode: 'apply_proposal', actionId: 'wave-apply-small', proposalId: small.body.proposal.id });
+  const smallSaved = await firestoreReaders(resized.db).readRecipe(owner);
+  assert.equal(smallSaved.coffeeGrams, 15);
+  assert.equal(smallSaved.waterGrams, 240);
+  const changed = firestoreFromData(firestore.data);
+  await executeRecipeCommand({ ...owner, db: changed.db, mode: 'set_dose', dose: 19, actionId: 'wave-changed' });
+  assert.equal((await preview(changed.db, 15, 'wave-stale')).code, 409);
+  await assert.rejects(() => executeRecipeCommand({
+    ...owner, db: changed.db, mode: 'apply_proposal', actionId: 'wave-apply-stale', proposalId,
+  }), { code: 'stale' });
+  await assert.rejects(() => persistProposal({
+    ...owner, db: changed.db, expectedDose: 20, sessionId, after: result.proposal.after,
+  }), { code: 'stale' });
+  await executeRecipeCommand({ ...owner, mode: 'apply_proposal', actionId: 'wave-apply', proposalId });
+  const saved = await firestoreReaders(db).readRecipe(owner);
+  assert.equal(saved.coffeeGrams, 20);
+  assert.equal(saved.waterGrams, 320);
+  assert.equal(saved.sourceProjection.temperature.value, 91);
+});
 
 test('absence has a stable slot-bound hash and malformed sources remain non-absent', () => {
   assert.equal(absentRecipeSourceHash(slotKey), recipeSourceHash(null, slotKey));

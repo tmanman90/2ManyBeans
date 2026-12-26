@@ -6,6 +6,7 @@ import { fadeUp, spring } from '../lib/motion';
 import { Modal } from './Modal';
 import { Btn } from './Btn';
 import { BrewTimer } from './BrewTimer';
+import { shopForWaveSource } from '../data/waveSchedules.js';
 import { DoseStepperCard } from './DoseStepperCard';
 import { Coffee, Droplets, Thermometer, RefreshCw, Play, Scale, Snowflake, ArrowLeft } from 'lucide-react';
 import { usePreferences } from '../hooks/useUserProfile';
@@ -187,7 +188,8 @@ const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferen
   const approximateSettingLabel = grindGuidance.displayMode === 'microns' && grindGuidance.setting
     ? `Approximate ${grindGuidance.grinderName || grinderName} setting: ${grindGuidance.setting}`
     : null;
-  const finishGuidance = sourceFinishGuidance(projection?.finish, projection?.clock?.origin, projection?.equipment?.brewer);
+  const finishGuidance = projection?.sourceExecution?.drainCue?.instruction
+    || sourceFinishGuidance(projection?.finish, projection?.clock?.origin, projection?.equipment?.brewer);
   return (
     <m.div {...fadeUp}>
       <div style={{ marginBottom: 16 }}>
@@ -200,6 +202,7 @@ const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferen
         {!attemptId && dose != null && doseBounds && onCoffeeGramsChange
           ? <DoseStepperCard
             dose={dose}
+            referenceDose={projection?.sourceExecution?.referenceDose}
             min={doseBounds[0]}
             max={doseBounds[1]}
             onChange={doseChange}
@@ -704,6 +707,7 @@ export const HandBrewModal = ({
   const startRequestRef = useRef(0);
   const sourceProjection = recipe?.sourceProjection || null;
   const sourceExecution = sourceProjection?.sourceExecution || null;
+  const waveShop = shopForWaveSource(sourceProjection?.sourceId);
 
   useEffect(() => {
     startRequestRef.current += 1;
@@ -815,11 +819,18 @@ export const HandBrewModal = ({
       if (icedUnsupported) return null;
       if (icedRecipeProp?.candidate) return normalizeRecipePhases(icedRecipeProp);
       if (icedRecipeProp?.mode === 'iced' || icedRecipeProp?.isIced) return normalizeRecipePhases(icedRecipeProp);
-      if (isDeterministicV60Hot(displayRecipe) || isDeterministicKalitaHot(displayRecipe)) return null;
+      if (waveShop || isDeterministicV60Hot(displayRecipe) || isDeterministicKalitaHot(displayRecipe)) return null;
       return displayRecipe ? transformToFlashBrew(displayRecipe, device, effectiveDose) : null;
     },
-    [icedMode, icedRecipeProp, displayRecipe, device, effectiveDose, icedUnsupported]
+    [icedMode, icedRecipeProp, displayRecipe, device, effectiveDose, icedUnsupported, waveShop]
   );
+
+  // Hot shop recipes have their own clock. Keep the separate iced recipe
+  // available after a resize without converting a hot source to flash brew.
+  const waveIced = !!waveShop && !icedRecipeProp?.sourceProjection && !bean?.handBrewIcedRecipes?.kalita?.sourceProjection;
+  useEffect(() => {
+    if (open && icedMode && waveIced && !icedRecipeProp && !icedLoading && !icedError) onRetryIced?.();
+  }, [open, icedMode, waveIced, icedRecipeProp, icedLoading, icedError, onRetryIced]);
 
   const handleEnterIced = () => {
     setIcedMode(true);
@@ -899,7 +910,7 @@ export const HandBrewModal = ({
   }, [autoStartAttempt, attemptId, effectiveTimerReady, handleStartBrew, open, previewMode]);
 
   const timerRecipe = icedMode ? (timerRecipeOverride || icedRecipe) : displayRecipe;
-  const icedTimerSteps = useMemo(() => (sourceProjection ? null : buildTimerSteps(icedRecipe)), [icedRecipe, sourceProjection]);
+  const icedTimerSteps = useMemo(() => buildTimerSteps(icedRecipe), [icedRecipe]);
   const icedTimerReady = Boolean(icedTimerSteps) && !doseUpdating && icedRecipe.coffeeGrams === effectiveDose;
   const timingContext = useMemo(
     () => timingContextFromRecipe({ beanId: bean?.id, recipe: displayRecipe, mode: 'hot' }),
@@ -1006,7 +1017,7 @@ export const HandBrewModal = ({
           {!usingHome && mainRecipeReady && <RecipeProvenanceStrip coffeeId={bean?.id} provenance={attemptId ? { revisionId, source: provenanceSource, slotKey: mainSlot } : recipeProvenance} />}
           {!usingHome && askAboutRecipe(mainMode, recipe, mainRecipeReady)}
 
-          {recipe.device === 'kalita' && !sourceProjection && !previewMode && !attemptId && (
+          {recipe.device === 'kalita' && (!sourceProjection || (waveShop && onKalitaSizeChange)) && !previewMode && !attemptId && (
             <KalitaSizeSwitch
               value={recipe.kalitaSize}
               onChange={onKalitaSizeChange}
@@ -1045,6 +1056,7 @@ export const HandBrewModal = ({
           <div style={{ display: 'grid', gridTemplateColumns: directIcedRecipe || !(displayRecipe.ratio || displayRecipe.hotExtractionRatio) ? '1fr 1fr' : '1fr 1fr 1fr', gap: 8, marginBottom: 14 }}>
             {attemptId || (sourceProjection && !previewMode && !onSourceCoffeeGramsChange) ? <ParamCard label="Coffee" value={`${displayRecipe.coffeeGrams}g`} icon={Coffee} iconColor={C.accent} /> : <DoseStepperCard
               dose={displayRecipe.coffeeGrams}
+              referenceDose={sourceExecution?.referenceDose}
               onChange={previewPending ? () => {} : handleDisplayDoseChange}
               {...(sourceProjection && sourceDoseBounds ? { min: sourceDoseBounds[0], max: sourceDoseBounds[1] } : device === 'v60' ? { min: V60_DOSE_BOUNDS.minDose, max: V60_DOSE_BOUNDS.maxDose } : device === 'kalita' ? {
                 min: kalitaDoseBounds(displayRecipe.kalitaSize).minDose,
@@ -1319,6 +1331,12 @@ export const HandBrewModal = ({
             </Btn>
           )}
 
+          {onRegenerate && waveShop && sourceProjection.sourceRevision === 1 && !previewMode && !attemptId && (
+            <Btn variant="secondary" disabled={doseUpdating} onClick={() => handleRegenerate(sourceProjection.sourceId)}
+              style={{ width: '100%', justifyContent: 'center', marginBottom: 10, minHeight: 44 }}>
+              Use updated {waveShop === 'glitch' ? 'GLITCH' : 'Mameya'} Wave recipe
+            </Btn>
+          )}
           {onRegenerate && !sourceProjection && !previewMode && !attemptId && (
             <Btn variant="ghost" onClick={() => handleRegenerate()} disabled={doseUpdating} style={{ width: '100%', justifyContent: 'center' }} aria-label="Regenerate hand brew recipe">
               <RefreshCw size={14} /> Regenerate Recipe
@@ -1334,7 +1352,7 @@ export const HandBrewModal = ({
               Iced isn't available yet for the Switch — switch to classic V60 for an iced recipe.
             </div>
           )}
-          {!sourceProjection && !previewMode && !attemptId && !directIcedRecipe && effectiveTimerReady && !icedUnsupported && (
+          {(!sourceProjection || (waveIced && (icedRecipeProp || onRetryIced))) && !previewMode && !attemptId && !directIcedRecipe && effectiveTimerReady && !icedUnsupported && (
             <m.button
               onClick={handleEnterIced}
               whileTap={{ scale: 0.97 }}
@@ -1448,7 +1466,7 @@ export const HandBrewModal = ({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 14 }}>
             <DoseStepperCard
               dose={icedRecipe.coffeeGrams}
-              onChange={onCoffeeGramsChange}
+              onChange={waveShop ? onSourceCoffeeGramsChange : onCoffeeGramsChange}
               min={icedRecipe.device === 'kalita' ? kalitaDoseBounds(icedRecipe.kalitaSize).minDose : V60_DOSE_BOUNDS.minDose}
               max={icedRecipe.device === 'kalita' ? kalitaDoseBounds(icedRecipe.kalitaSize).maxDose : V60_DOSE_BOUNDS.maxDose}
             />
@@ -1588,7 +1606,7 @@ export const HandBrewModal = ({
           </m.button>
           )}
 
-          {onRegenerate && (
+          {onRegenerate && !waveShop && (
             <Btn variant="ghost" onClick={() => handleRegenerate()} style={{ width: '100%', justifyContent: 'center' }} aria-label="Regenerate recipe (returns to hot)">
               <RefreshCw size={14} /> Regenerate Recipe
             </Btn>

@@ -45,7 +45,7 @@ const entry = `
     return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={bean}
       loading={h.handBrewLoading} error={h.handBrewError} errorCount={h.handBrewErrorCount} icedRecipe={h.handBrewIcedRecipe} icedLoading={h.handBrewIcedLoading} icedError={h.handBrewIcedError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
       userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange}
-      onRegenerate={h.onRegenerate} onV60VariantChange={h.handleV60VariantChange} onSourceCoffeeGramsChange={h.handleSourceCoffeeGramsChange} onOpenRuphus={() => {}} />;
+      onRegenerate={h.onRegenerate} onRetryIced={h.onRetryIced} onKalitaSizeChange={h.handleKalitaSizeChange} onV60VariantChange={h.handleV60VariantChange} onSourceCoffeeGramsChange={h.handleSourceCoffeeGramsChange} onOpenRuphus={() => {}} />;
   }
   function Inventory() {
     const { beans, updateBean } = useAppData('user-1');
@@ -335,7 +335,7 @@ test('recipe saves', async (t) => {
         await page.waitForFunction(() => window.__state?.beans === 1);
         await page.evaluate((key) => { void window.__brew(key); }, device);
         await page.waitForFunction(() => window.__state.shown > 0 && !window.__state.loading);
-        if (iced) await page.getByRole('button', { name: /iced/i }).first().click();
+        if (iced) await page.getByRole('button', { name: /iced|flash brew/i }).first().click();
         // Offline a save fails at once, before React draws the cleared message.
         await page.evaluate(() => {
           window.__writesFail = true;
@@ -413,6 +413,59 @@ test('recipe saves', async (t) => {
       await until(() => !saved().handBrewRecipes.v60.reasonCodes.includes('EXPLICIT_TECHNIQUE_SELECTION'), 'regenerated');
     })));
 
+    await t.test('GLITCH keeps the prior Wave until upgrade, then saves both dose schedules and the new size', async (sub) => {
+      const prior = shop('glitch-origami-wave-155-2026', { device: 'kalita', size: '155', dose: 20, sourceRevision: 1 });
+      const { page, saved, launch } = await seedOpen(sub, 'kalita', () => ({
+        roaster: 'GLITCH COFFEE & ROASTERS', handBrewRecipe: prior, handBrewRecipes: { kalita: prior },
+      }));
+      const card = () => saved().handBrewRecipes.kalita;
+      const upgrade = page.getByRole('button', { name: 'Use updated GLITCH Wave recipe' });
+      await upgrade.waitFor();
+      assert.equal(card().sourceRevision, 1);
+      assert.equal(await page.getByText(/gaps between them/).count(), 0);
+      await upgrade.click();
+      await until(() => card().sourceRevision === 2, 'updated Wave card saved');
+      await page.getByText(/gaps between them/).waitFor();
+      assert.equal(card().kalitaSize, '155');
+      assert.equal(card().coffeeGrams, 20);
+      assert.equal(await upgrade.count(), 0);
+      for (const grams of [15, 20]) {
+        await page.evaluate((value) => window.__dose(value), grams);
+        await until(() => card().userCoffeeGrams === grams, 'source dose saved');
+        await launch();
+        await page.getByText(grams + 'g', { exact: true }).waitFor();
+        await page.getByText(grams === 15 ? /Lift the dripper off at 2:20–2:30/ : /gaps between them/).waitFor();
+        assert.equal(card().sourceRevision, 2);
+      }
+      await page.getByRole('button', { name: 'Use Kalita Wave 185' }).click();
+      await until(() => card().kalitaSize === '185', 'Wave 185 saved');
+      await launch();
+      await page.getByText(/gaps between them/).waitFor();
+      assert.equal(card().sourceId, 'glitch-origami-wave-185-guide');
+      await page.getByRole('button', { name: 'Use Kalita Wave 155' }).click();
+      await until(() => card().kalitaSize === '155', 'back to Wave 155');
+      assert.equal(card().coffeeGrams, 20, 'same dose on either Wave');
+      await page.getByText(/gaps between them/).waitFor();
+    });
+
+    await t.test('a new GLITCH coffee starts with the four pours on Wave 185 and stays saved', async (sub) => {
+      const { page, saved, launch } = await seedOpen(sub, 'kalita', () => ({ roaster: 'GLITCH COFFEE & ROASTERS' }));
+      await until(() => saved().handBrewRecipes?.kalita?.sourceRevision === 2, 'first Wave card saved');
+      await launch();
+      assert.equal(saved().handBrewRecipes.kalita.sourceId, 'glitch-origami-wave-185-guide');
+      await page.getByText('320g', { exact: true }).waitFor();
+      await page.getByText(/gaps between them/).waitFor();
+      await page.getByRole('button', { name: /iced|flash brew/i }).first().click();
+      await page.getByRole('button', { name: 'Start Iced Brew' }).waitFor();
+      await page.getByRole('button', { name: 'Decrease coffee dose' }).click();
+      await until(() => saved().handBrewIcedRecipes.kalita.coffeeGrams === 19, 'iced recipe scaled independently');
+      await page.getByRole('button', { name: 'Start Iced Brew' }).waitFor();
+      await page.getByRole('button', { name: 'Back to hot recipe' }).click();
+      await page.getByText('304g', { exact: true }).waitFor();
+      await page.getByText(/gaps between them/).waitFor();
+      await until(() => saved().handBrewRecipes.kalita.userCoffeeGrams === 19, 'hot source kept at the chosen dose');
+    });
+
     // Tal, 2026-12-25: a hot Kalita at 10g or 11g is drained by 2:00.
     await t.test('a saved 10g Kalita recipe opens with the new time, keeps its grind, and is not rebuilt', async (sub) => {
       const { page, saved, dose, launch } = await seedOpen(sub, 'kalita', (sourceContextHash) => {
@@ -445,8 +498,8 @@ test('recipe saves', async (t) => {
       await dose(11);
       await page.getByText(/^Drained by 2:00/).waitFor();
       assert.equal(saved().handBrewRecipes.kalita.totalBrewTimeSeconds, 120, 'a rebuilt recipe stores the new time');
-      // The test preferences name no size, so a new dose comes back as a 155.
-      await page.getByText(/our estimate for 11g on a Wave 155\. /).waitFor();
+      assert.equal(saved().handBrewRecipes.kalita.kalitaSize, '185', 'a missing preference keeps the default brewer after resize');
+      await page.getByText(/our estimate for 11g on a Wave 185\. /).waitFor();
       if (process.env.SHEET_SHOTS) await page.screenshot({ path: `${process.env.SHEET_SHOTS}/kalita-11g-sheet.png` });
       await page.getByRole('button', { name: 'Start brew timer' }).click();
       await page.getByText('Lift when the flow slows to drips · by 2:00').first().waitFor({ timeout: 12000 });

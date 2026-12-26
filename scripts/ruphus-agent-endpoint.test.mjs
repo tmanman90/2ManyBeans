@@ -21,6 +21,7 @@ import { createRuphusTools } from '../api/_lib/ruphusTools.js';
 import { buildRuphusContext } from '../api/_lib/ruphusContext.js';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
+import { recipeSourceHash } from '../src/lib/ruphus/contracts.js';
 import { allowedAgentUids, deriveProposalReadiness, devReadFaultForRequest, enabledProposalActions, firestoreReaders, hasUnavailableEvidence, persistedMessagesForTurn, readActiveSession, recipeReplaySession, replayFocusLedger, resolveLedgerCoffeeRef, retryUnavailableEvidence, sessionConversationForProvider, sessionReplayInputs, staleReplayConversation, techniqueProposalsFromSession, trialReceiptsForSession, writeActiveSession } from '../api/ruphus-agent.js';
 import { inflateAgentSession } from '../src/lib/ruphus/session.js';
 import { recentProposalReviews } from '../src/lib/ruphus/proposalContinuity.js';
@@ -433,6 +434,50 @@ test('a new bean card replaces both launch maps without inheriting a prior recip
     assert.deepEqual(saved.contextRef, next);
     assert.deepEqual(saved.launchContext, next);
   }
+});
+
+test('Ruphus sees the current Wave dose on launch and in chat without rewriting historical cards', async () => {
+  const snapshot = generateManualSourceTechniqueOption('glitch-origami-wave-185-guide', {}, {
+    device: 'kalita', size: '185', mode: 'hot', grinder: 'fellow-ode-gen2', dose: 15,
+  }).recipe;
+  const slotKey = 'kalita_hot';
+  const owner = { uid: 'u', coffeeId: 'bean-1' };
+  const snapshotHash = recipeSourceHash(snapshot, slotKey);
+  const bean = {
+    name: 'Jar one', activeRevisionIds: { kalita_hot: 'active' },
+    handBrewRecipes: { kalita: { ...snapshot, userCoffeeGrams: 20 } },
+  };
+  const revision = { coffeeId: owner.coffeeId, slotKey, snapshotHash, snapshot };
+  const db = { collection: () => ({ doc: () => ({ collection: (child) => ({
+    doc: () => ({ get: async () => ({ exists: true, data: () => child === 'beans' ? bean : revision }) }),
+  }) }) }) };
+  const { readRecipe } = firestoreReaders(db);
+  const active = await readRecipe({ ...owner, slotKey });
+  assert.equal(active.coffeeGrams, 20);
+  assert.equal(active.waterGrams, 320);
+  assert.equal(active.selectedHash, snapshotHash);
+  assert.equal(active.sourceProjection.sourceExecution.waveSchedule, 'glitch-four');
+  assert.deepEqual((await readRecipe(owner))[0], active);
+  assert.deepEqual(await readRecipe({ ...owner, slotKey, launchItem: { kind: 'recipe', ref: 'active' } }), active);
+  const context = {
+    userText: 'What are the pours for Jar one?', sessionId: 'shop-dose', conversation: [],
+    rotationSnapshot: { refs: { c1: owner.coffeeId }, coffees: [{ refKey: 'c1', name: bean.name, roastLevel: 'Light', recipes: [slotKey] }], setup: { grinder: 'fellow-ode-gen2' } },
+    proposalState: { target: null }, __ruphusPriorProposals: [],
+  };
+  const tools = createRuphusTools({ uid: owner.uid, context, readers: { readRecipe } });
+  const read = await tools.call('read_recipe', { coffeeRef: 'c1', slot: slotKey });
+  assert.equal(read.brewGuidance.pours.length, 4);
+  assert.match(read.brewGuidance.finish, /gaps between them/);
+  assert.match(read.summary, /20g coffee to 320g/);
+  const historical = await readRecipe({ ...owner, slotKey, launchItem: { kind: 'recipe', ref: 'earlier' } });
+  assert.equal(historical.coffeeGrams, 15);
+  assert.equal(snapshot.coffeeGrams, 15);
+  delete bean.activeRevisionIds.kalita_hot;
+  assert.equal((await readRecipe({ ...owner, slotKey })).coffeeGrams, 20);
+  assert.equal((await readRecipe(owner))[0].waterGrams, 320);
+  bean.activeRevisionIds.kalita_hot = 'active';
+  bean.handBrewRecipes.kalita = { ...snapshot, kalitaSize: '155', userCoffeeGrams: 16 };
+  assert.equal((await readRecipe({ ...owner, slotKey })).coffeeGrams, 15, 'unrelated slot data cannot resize a revision');
 });
 
 test('typed recipe launch and active slot read the owner-scoped immutable revision and reject substitutes', async () => {

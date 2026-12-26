@@ -3,7 +3,7 @@ import { sanitizeEvidence } from '../../src/lib/ruphus/sanitizeEvidence.js';
 import { cleanBeanCardLaunch } from '../../src/lib/ruphus/launch.js';
 import { appendLedger, boundLedger, buildRotationSnapshot, MAX_LEDGER_BYTES, shouldWidenHistory } from './ruphusEvidence.js';
 import { bindRuphusTurn } from './ruphusTurnBinder.js';
-import { equipmentClarificationAnswer, explicitMethodFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
+import { equipmentClarificationAnswer, explicitKalitaSizeFromText, explicitMethodFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
 import { brewRoastBand } from '../../src/lib/recipeEvidence.js';
 import { requestedMameyaPourCount, requestedShopRecipe } from '../../src/lib/ruphus/conversationContract.js';
@@ -255,7 +255,7 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
     && methodBinding.slot?.startsWith('kalita')) methodBinding = { ...methodBinding, displayName: carriedMethod.displayName };
   if (methodBinding && equipmentAnswer) methodBinding = { ...methodBinding, displayName: equipmentAnswer.variant === 'switch' ? `hot Switch ${equipmentAnswer.size}` : `hot Kalita ${equipmentAnswer.size}`, source: 'equipment-answer' };
   if (methodBinding?.slot?.startsWith('kalita')) {
-    const explicitKalitaSize = String(userText || '').match(/\b(?:kalita|wave)\s*(155|185)\b/i)?.[1];
+    const explicitKalitaSize = explicitKalitaSizeFromText(userText);
     if (explicitKalitaSize && !equipmentAnswer) methodBinding = { ...methodBinding, displayName: `${methodBinding.slot.endsWith('_iced') ? 'iced' : 'hot'} Kalita ${explicitKalitaSize}` };
   }
   if (!methodBinding && turnBinding.status === 'locked' && !carriedReview) {

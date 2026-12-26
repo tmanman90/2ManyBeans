@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRuphusTools } from '../api/_lib/ruphusTools.js';
+import { generateKalitaHotForBean } from '../src/lib/kalitaGeneration.js';
+import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
+import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
+import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
 import { buildTimerSteps, activePourCue } from '../src/lib/brewTimerSteps.js';
@@ -9,15 +13,70 @@ import { generateV60RecipeForTechnique, v60RecipeCarriesOver } from '../src/lib/
 // The agent must pick the same shop recipe as the Brew button. Before
 // 2026-12-10 its first V60 recipe and its resize ran the V60 adapter with no
 // coffee evidence, so a Glitch coffee got Hoffmann's one-cup recipe there.
-function harness(recipe, coffee, fullBean = null, userText = 'Make a V60 recipe for Jar one') {
+function harness(recipe, coffee, fullBean = null, userText = 'Make a V60 recipe for Jar one', prior = []) {
   const context = {
     userText, sessionId: 'shop-recipes', conversation: [],
     rotationSnapshot: { refs: { c1: 'coffee-1' }, coffees: [{ refKey: 'c1', name: 'Jar one', recipes: recipe ? ['v60_hot'] : [], ...coffee }], setup: { grinder: 'fellow-ode-gen2' } },
     proposalState: { target: null },
-    __ruphusPriorProposals: [],
+    __ruphusPriorProposals: prior,
   };
   return createRuphusTools({ uid: 'owner', context, readers: { readRecipe: async () => recipe, ...(fullBean ? { readCoffee: async () => fullBean } : {}) } });
 }
+
+test('fresh GLITCH Wave cards agree in Brew and Ruphus, while a chosen lesson wins', async () => {
+  const bean = { roaster: 'GLITCH COFFEE & ROASTERS', roastLevel: 'Light', origin: 'Colombia' };
+  const evidence = normalizeRecipeEvidence(bean, null);
+  const intent = buildExtractionIntent(evidence);
+  for (const size of ['155', '185']) for (const requested of [null, 15, 20]) {
+    const dose = requested ?? (size === '155' ? 15 : 20);
+    const configuration = { size, dose, grinder: 'fellow-ode-gen2' };
+    const brew = generateKalitaHotForBean({ intent, configuration, evidence });
+    const tools = harness({ code: 'recipe_missing' }, {}, bean, `Make a hot Wave ${size} recipe for Jar one`);
+    const target = { coffeeRef: 'c1', slot: 'kalita_hot' };
+    await tools.call('read_recipe', target);
+    const result = await tools.call('propose_recipe_change', {
+      ...target, intent: 'recipe_preview', change: null, servingDoseGrams: requested, aidenProfile: null, experiment: null, explanation: null,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const chat = result.artifact.after;
+    assert.equal(chat.kalitaSize, size);
+    assert.equal(chat.coffeeGrams, dose);
+    assert.equal(chat.sourceRevision, 2);
+    assert.equal(chat.sourceId, brew.sourceId);
+    assert.deepEqual(buildTimerSteps(chat), buildTimerSteps(brew));
+    const sheet = manualSourceRecipeView(chat);
+    assert.deepEqual(sheet.steps.filter(step => step.kind === 'pour').map(s => s.waterTotal), dose === 15 ? [40,140,240] : [50,140,230,320]);
+    assert.match(sheet.sourceFinishLabel, dose === 15 ? /2:20/ : /gaps between/);
+    const picked = generateKalitaHotForBean({ configuration, intent, evidence, selectedSourceId: 'mameya-wave-155-six-pour-guide' });
+    assert.equal(picked.sourceId, `mameya-wave-${size}-six-pour-guide`);
+    const generic = generateKalitaHotForBean({ configuration, intent, evidence: { roaster: 'Somewhere Else' } });
+    assert.equal(generic.sourceProjection, undefined);
+  }
+});
+
+test('an explicit dose works for a new GLITCH Wave and its unsaved follow-up', async () => {
+  const bean = { roaster: 'GLITCH COFFEE & ROASTERS', roastLevel: 'Light' };
+  const target = { coffeeRef: 'c1', slot: 'kalita_hot' };
+  const prior = [];
+  for (const dose of [15, 20, 15]) {
+    const text = prior.length ? `Make it ${dose}g instead` : 'Make a hot Wave 185 recipe for Jar one at 15g';
+    const tools = harness({ code: 'recipe_missing' }, {}, bean, text, prior);
+    const read = await tools.call('read_recipe', target);
+    if (prior.length) assert.equal(read.currentReview?.editable, true);
+    const result = await tools.call('propose_recipe_change', {
+      ...target, intent: 'recipe_preview', change: { control: 'dose', value: dose }, servingDoseGrams: null,
+      aidenProfile: null, experiment: null, explanation: null,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result).slice(0, 300));
+    const { after, before } = result.artifact;
+    assert.equal(before, null);
+    assert.equal(after.sourceId, 'glitch-origami-wave-185-guide');
+    assert.equal(after.coffeeGrams, dose);
+    assert.deepEqual(manualSourceRecipeView(after).steps.filter(s => s.kind === 'pour').map(s => s.waterTotal),
+      dose === 15 ? [40, 140, 240] : [50, 140, 230, 320]);
+    prior.push({ ...result.artifact, coffeeId: 'coffee-1', status: 'proposed' });
+  }
+});
 
 async function firstRecipe(coffee, servingDoseGrams = null, fullBean = null, userText) {
   const tools = harness({ code: 'recipe_missing' }, coffee, fullBean, userText);

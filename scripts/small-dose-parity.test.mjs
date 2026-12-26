@@ -117,11 +117,15 @@ for (const id of ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide
   for (let dose = 10; dose <= 20; dose += 0.5) {
     const recipe = source(id, dose);
     const last = recipe.stages.filter((stage) => stage.kind === 'pour').at(-1);
+    if (dose >= 17.5) {
+      assert.equal(recipe.finish, null);
+      assert.equal(last.id, 'fourth');
+      assert.match(manualSourceRecipeView(recipe).sourceFinishLabel, /gaps between/);
+      continue;
+    }
     const [from, to] = lift(recipe);
     assert.ok(from - last.trigger.seconds - last.durationSeconds >= 10, `${id} ${dose}g lifts too soon after the last pour`);
-    // 12.5g is the first dose back on the clock blend, a little under the
-    // 12g guide. Every whole gram still rises.
-    if (dose !== 12.5) assert.ok(from >= previous, `${id} ${dose}g lift falls with the dose`);
+    assert.ok(from >= previous, `${id} ${dose}g lift falls with the dose`);
     assert.ok(to > from, `${id} ${dose}g`);
     previous = Math.max(previous, from);
   }
@@ -183,7 +187,12 @@ for (const technique of ['glitch-v60-guide', 'glitch-card', 'mameya-three-pour',
 }
 for (const [name, recipe] of switchRecipes) assert.equal(liftGapSeconds(recipe, buildTimerSteps(recipe)), null, name);
 for (const id of ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide', 'leaves-pinn-wave-155-guide', 'leaves-pinn-wave-185-guide']) {
-  for (const dose of [10, 12, 15, 20]) assert.ok(liftGapSeconds(source(id, dose), buildTimerSteps(source(id, dose))) >= 15, `${id} ${dose}g`);
+  for (const dose of [10, 12, 15, 20]) {
+    const recipe = source(id, dose);
+    const gap = liftGapSeconds(recipe, buildTimerSteps(recipe));
+    if (id.startsWith('glitch-') && dose === 20) assert.equal(gap, null);
+    else assert.ok(gap >= 15, `${id} ${dose}g`);
+  }
 }
 const sd1 = generateManualSourceTechniqueOption('mameya-sd1-kakeru-10', {}, { device: 'sd1', mode: 'hot', dose: 10 }).recipe;
 assert.equal(recipeEndsWithPull(sd1), true);

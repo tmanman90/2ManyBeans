@@ -69,7 +69,8 @@ test('saved source dose preview persists metadata and rehydrates the source enve
   assert.doesNotMatch(callback, /handleBrewHandBrew|forceRegenerate/);
   assert.match(hook, /handBrewRecipe\.sourceProjection\s*\? handBrewRecipe\.coffeeGrams/);
   assert.match(hook, /sourcePersistence\?\.update \|\|/);
-  assert.match(hook, /setHandBrewRecipe\(hydrateSavedSourceDose\(cachedCandidate\)\)/);
+  assert.match(hook, /showSavedSourceRecipe\(bean, cachedCandidate,/);
+  assert.match(hook, /setHandBrewRecipe\(hydrateSavedSourceDose\(recipe\)\)/);
   const persistenceBlock = hook.slice(hook.indexOf('const persistDose'), hook.indexOf('const handleSourceCoffeeGramsChange'));
   assert.equal((persistenceBlock.match(/setHandBrewRecipe/g) || []).length, 1, 'async completion must not restore a stale recipe');
   assert.doesNotMatch(persistenceBlock, /handBrewRecipe:\s*sourcePersistence|handBrewRecipes\.\$\{dev\}`\]:\s*sourcePersistence/);

@@ -167,39 +167,24 @@ export const V60_SOURCES = Object.freeze([
     geometry: 'pour 1 in small circles from the center, then the stir; pour 2 steady circles around the center; pour 3 slower and calm around the center', agitation: 'stir 5 times with a spoon after the first pour (the guide), nothing after; no swirl, tap or spin. At home lift while a shallow pool covers the grounds', executableCadence: true,
   },
   {
-    // Koffee Mameya's per-bean V60 card method for light roasts. Every card
-    // found from 2020 to 2024 uses 90C, water 15-16x the dose, and equal
-    // pours: 5 for light roasts, 6 for dark (staff on video 2021, BH Japan
-    // with barista Miki 2024). A photo of the 2022 card for a light Geisha
-    // reads Hario, 14g, 210ml, 5 pours, 140 sec, 90C, 中細 (medium-fine); the
-    // customer's write-up adds "42-84-126-168-210" and a 30 s bloom. The time of
-    // each later pour is not written on any card: the app pours every 25 s
-    // after the bloom, so the last pour ends near 1:50 and the bed has drained
-    // by 2:20 (owner Eiichi Kunitomo's 2018 brew spaced his pours 24-38 s and
-    // lifted the dripper while it still dripped). Staff advice (2020): the
-    // second pour in circles to stir the grounds, later pours thin and quiet
-    // on the center only. No swirl or spoon in any Mameya footage.
-    // Research: docs/data/mameya-research-2026-12-10.md.
+    // 2022 Finca El Tambo: Hario is on the card. Its owner identifies a V60
+    // and gives the equal split and bloom. Other five-pour cards differ.
     id: 'mameya-card-five-v1', author: 'Koffee Mameya, Tokyo',
-    canonicalUrl: 'https://note.com/manamimushi/n/n5dd347bfb4fa', publication: 'per-bean V60 card, 5 equal pours for light roasts (2022 card; 2020-2024 cards)',
+    canonicalUrl: 'https://note.com/manamimushi/n/n5dd347bfb4fa', publication: '2022 Finca El Tambo Hario card and customer’s V60 account',
     evidenceType: 'primary', status: 'original', brewer: 'V60 02', doseGrams: 14,
     ratio: 15, temperatureC: 90, fixedTemperature: true,
-    grind: 'medium-fine (中細挽き; Kalita Mirukko 3.5 on a 2021 card); the app starts at 750 microns',
+    grind: 'medium-fine (中細挽き). The app estimates 750 microns.',
     guideSeconds: 140, guideRangeSeconds: [135, 140], earlyPull: true,
     equalPours: { count: 5, bloomRestSeconds: 30, intervalSeconds: 25, gramsPerSecond: 5, finishSeconds: 140 },
-    inferredCadence: 'The card gives the pours and the finish, not when each pour after the bloom starts, so the app spaces them 25 seconds apart.',
+    inferredCadence: 'The 2022 Hario card’s owner used a V60 and five equal pours. After the bloom the app spaces them 25 seconds apart. Size 02, pour path and early lift are app choices.',
     geometry: 'pour 1 over the whole bed; pour 2 in circles so the stream stirs the grounds a little; pours 3-5 a thin, quiet stream on the center only', agitation: 'no spoon, no swirl; only the second pour moves the grounds; the dripper comes off by 2:20', executableCadence: true,
   },
   {
-    // Koffee Mameya's per-bean V60 card method for medium and dark roasts:
-    // the same card with 6 equal pours (staff on video 2021: "dark = 6";
-    // 2021 medium Haile Selassie card 14g/210ml, 中挽, 6 pours, 180 s; 2024
-    // deep-roast card 12g/192g, 6 pours, about 3:00). The time of each later
-    // pour is not written down: the app keeps the light card's 30 s bloom and
-    // 25 s spacing, so the last pour ends near 2:15 and the brew finishes by
-    // 3:00. Research: docs/data/mameya-research-2026-12-10.md.
+    // The 2021 Haile Selassie card specifies an even six-way split. It
+    // says Drip. The app adapts that card to a V60, independent of the
+    // Wave lesson. Other cards have distinct clocks and equipment.
     id: 'mameya-card-six-v1', author: 'Koffee Mameya, Tokyo',
-    canonicalUrl: 'https://indoor-jinji.com/koffee-mameya/', publication: 'per-bean V60 card, 6 equal pours for medium and dark roasts (2021 and 2024 cards)',
+    canonicalUrl: 'https://indoor-jinji.com/koffee-mameya/', publication: '2021 Haile Selassie six-pour drip card, brewer unspecified',
     evidenceType: 'primary', status: 'original', brewer: 'V60 02', doseGrams: 14,
     ratio: 15, temperatureC: 90, fixedTemperature: true,
     grind: 'medium (中挽 on the 2021 card); the app starts at 850 microns',
@@ -207,7 +192,7 @@ export const V60_SOURCES = Object.freeze([
     equalPours: { count: 6, bloomRestSeconds: 30, intervalSeconds: 25, gramsPerSecond: 5, finishSeconds: 180 },
     // The 2024 deep-roast card: 12g/192g, about 3:00.
     finishAtDose: { 12: { seconds: 180, url: 'https://note.com/xyzk7r/n/n1b73113f4200' } },
-    inferredCadence: 'The card gives the pours and the finish, not when each pour after the bloom starts, so the app spaces them 25 seconds apart.',
+    inferredCadence: 'The 2021 Haile Selassie card gives six equal pours and a total time. It names no brewer. The app chose the V60 02, pour path and early lift. After the bloom the app spaces them 25 seconds apart.',
     geometry: 'pour 1 over the whole bed; pour 2 in circles so the stream stirs the grounds a little; pours 3-6 a thin, quiet stream on the center only', agitation: 'no spoon, no swirl; only the second pour moves the grounds; the dripper comes off by 3:00', executableCadence: true,
   },
 ]);

@@ -19,6 +19,12 @@ import { flowBand, flowLabel, holdForPour, pourTargets } from '../src/lib/scale/
 import { activePourCue, buildTimerSteps, sourceTimerMode, sourceTimerTotalSeconds, pullWindowSeconds } from '../src/lib/brewTimerSteps.js';
 import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
 import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
+import { validateManualSourceProjection } from '../src/lib/manualSourceProjection.js';
+import { KALITA_SOURCES } from '../src/data/manualSources/kalita.js';
+import { kalitaDoseBounds } from '../src/data/kalitaConfiguration.js';
+import { timingContextFromRecipe } from '../src/lib/brewTimingMemory.js';
+import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
+import { validateManualSourceRecipeSnapshot } from '../src/lib/ruphus/contracts.js';
 import { generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 import { requestedShopRecipe } from '../src/lib/ruphus/conversationContract.js';
 import { latestBrewAction, resolveRuphusActionRequest } from '../src/lib/ruphusActionIdentity.js';
@@ -377,6 +383,14 @@ test('jar 2 after V60 returns only the requested Wave adaptation and can resize 
     assert.match(view.reasoning, /Professor Ruphus/);
     assert.deepEqual(view.steps.map(s => s.trigger.seconds), [0, 30, 60, 90, 120, 150]);
     assert.deepEqual(view.steps.map(s => s.water.value), [53, 107, 160, 213, 267, 320]);
+    const followup = await scenario({ size, userText: 'When do I lift this one?', prior: result.artifacts,
+      ledger: context.ledger, conversation: [{ role: 'user', content: request }, { role: 'assistant', content: result.text }] });
+    const coffeeRef = Object.keys(followup.context.__ruphusRefs).find(ref => followup.context.__ruphusRefs[ref] === 'bean2');
+    const read = await followup.tools.call('read_recipe', { coffeeRef, slot: 'kalita_hot' });
+    assert.equal(read.brewGuidance.pours.length, 6);
+    assert.match(read.brewGuidance.pours.at(-1), /2:30.*320g/);
+    assert.match(read.brewGuidance.finish, /drain fully/);
+    assert.match(card.after.grindSize.description, /Medium-fine.*estimated/);
     const next = createRecipePreview({ recipe: card.after, dose: 18, configuration: { grinder, sourceControls: { grind: 800 } } });
     assert.equal(next.waterGrams, 288);
     assert.equal(next.stages.at(-1).water.value, 288);
@@ -403,8 +417,13 @@ test('missing size asks once and a bare 155 keeps jar 2 and the named shop', asy
   const [card] = answer.artifacts;
   assert.equal(card.coffeeId, 'bean2');
   assert.equal(card.after.sourceId, 'mameya-wave-155-six-pour-guide');
-  assert.equal(card.after.coffeeGrams, 12);
-  assert.equal(card.after.waterGrams, 192);
+  assert.equal(card.after.coffeeGrams, 12.5);
+  assert.equal(card.after.waterGrams, 200);
+  const lesson = checkTimedPours(card.after);
+  assert.deepEqual(lesson.map(s => s.step.waterTotal), [33, 66, 99, 132, 165, 200]);
+  assert.deepEqual(lesson.map(s => s.step.durationSeconds), [11, 11, 11, 11, 11, 12]);
+  assert.match(activePourCue(card.after, lesson.at(-1), 12000).action, /drain fully/);
+  assert.equal(sourceTimerTotalSeconds(card.after), null);
 });
 
 test('shop words never force a card from a comparison, a bean name or a negative', async () => {
@@ -478,16 +497,27 @@ test('Glitch gives the same kettle setting in chat and the sheet without changin
     const coffeeRef = Object.keys(followup.context.__ruphusRefs).find(ref => followup.context.__ruphusRefs[ref] === 'bean2');
     const read = await followup.tools.call('read_recipe', { coffeeRef, slot: 'kalita_hot' });
     assert.deepEqual(read.temperatureGuidance, { setting: '90°C', publishedRange: '86–92°C', recommended: true }, JSON.stringify([read.code, read.summary, read.currentReview?.recipe?.sourceId, read.draft?.recipe?.sourceId]));
-    assert.equal(read.brewGuidance.pours.length, 3);
-    assert.match(read.brewGuidance.pours[2], /small circles.*straight down the center/);
+    assert.equal(read.brewGuidance.pours.length, dose === 20 ? 4 : 3);
+    assert.match(read.brewGuidance.pours.at(-1), /small circles.*straight down the center/);
+    if (dose === 20) assert.match(read.brewGuidance.finish, /gaps between them/);
     assert.equal(read.brewGuidance.finish, manualSourceRecipeView(recipe).sourceFinishLabel);
     assert.equal(read.brewGuidance.finish.includes('1:50–1:55'), size === '155');
-    const edited = structuredClone(recipe);
-    edited.sourceProjection.temperature = { value: 91, unit: 'C' };
-    const pinned = manualSourceRecipeView(edited, { roastLevel: 'Dark' });
-    assert.equal(pinned.sourceTemperatureLabel, '91°C');
-    assert.equal(pinned.sourceTemperatureRange, '86–92°C');
-    assert.equal(pinned.sourceTemperatureRecommended, false);
+    const setKettle = (temperatureC, current = recipe) => createRecipePreview({
+      recipe: current, dose, configuration: { sourceControls: { temperatureC } },
+    });
+    for (const setting of [86, 89, 91, 92]) {
+      const edited = setKettle(setting);
+      const pinned = manualSourceRecipeView(edited, { roastLevel: 'Light' });
+      assert.equal(pinned.sourceTemperatureLabel, setting + '°C');
+      assert.equal(pinned.sourceTemperatureRange, '86–92°C');
+      assert.equal(pinned.sourceTemperatureRecommended, false);
+      assert.deepEqual(edited.sourceProjection.sourceExecution.stages, original.sourceProjection.sourceExecution.stages);
+      assert.equal(setKettle(90, edited).sourceProjection.temperature.value, 90);
+    }
+    for (const setting of [85, 93]) {
+      assert.throws(() => setKettle(setting), { code: 'source-temperature-adaptation-unsupported' });
+    }
+    assert.deepEqual(recipe, original);
   }
 });
 
@@ -503,6 +533,74 @@ function checkTimedPours(recipe) {
   }
   return steps;
 }
+
+test('GLITCH and Mameya validate and pace every supported tenth on both Wave sizes', () => {
+  const guides = KALITA_SOURCES.filter(source => /^(glitch-origami-wave-|mameya-wave-)/.test(source.id));
+  assert.equal(guides.length, 4);
+  let checked = 0;
+  for (const { id, equipment } of guides) {
+    const size = equipment.size;
+    const { minDose, maxDose } = kalitaDoseBounds(size);
+    const base = generateManualSourceTechniqueOption(id, {}, { device: 'kalita', mode: 'hot', size, dose: 20, grinder }).recipe;
+    const glitch = id.startsWith('glitch');
+    let previousLift = 0;
+    for (let d = minDose * 10; d <= maxDose * 10; d++) {
+      const dose = d / 10;
+      const recipe = createRecipePreview({ recipe: base, dose });
+      const projection = recipe.sourceProjection;
+      const view = manualSourceRecipeView(recipe);
+      assert.ok(validateManualSourceRecipeSnapshot(recipe).valid);
+      assert.ok(validateManualSourceProjection(projection).valid);
+      assert.equal(projection.sourceRevision, 2);
+      assert.equal(recipe.waterGrams, d * 16 / 10);
+      assert.equal(projection.stages.filter(step => step.kind === 'pour').at(-1).water.value, recipe.waterGrams);
+      assert.equal(view.waterGrams, Math.round(recipe.waterGrams));
+      assert.equal(view.ratio, '1:16');
+      const steps = checkTimedPours(recipe);
+      const targets = pourTargets(steps);
+      assert.equal(targets.length, glitch ? (dose >= 17.5 ? 4 : 3) : 6);
+      assert.equal(targets.at(-1).targetG, view.waterGrams);
+      for (const [i, { targetG, stepIndex }] of targets.entries()) {
+        const step = steps[stepIndex];
+        assert.equal(targetG, view.steps[stepIndex].waterTotal);
+        assert.equal(step.startSeconds, view.steps[stepIndex].timeSeconds);
+        if (!glitch) assert.ok(Math.abs(step.step.gramsPerSecond - 3) <= 0.2);
+        if (i > 0) {
+          const prev = steps[targets[i - 1].stepIndex];
+          assert.ok(step.startSeconds - prev.startSeconds - prev.step.durationSeconds >= 12);
+        }
+      }
+      if (!glitch || dose >= 17.5) {
+        assert.equal(sourceTimerTotalSeconds(recipe), null);
+        assert.equal(timingContextFromRecipe({ recipe }).targetMs, null);
+        const last = steps.at(-1);
+        assert.equal(activePourCue(recipe, last, 1000, true).name, 'Drawdown');
+        assert.match(view.sourceFinishLabel, glitch ? /gaps between/ : /drain fully/);
+        assert.doesNotMatch(view.sourceFinishLabel, /\d:\d\d/);
+      } else {
+        assert.ok(projection.finish.minSeconds >= previousLift, `${size} at ${dose}g`);
+        previousLift = projection.finish.minSeconds;
+      }
+      checked++;
+    }
+  }
+  assert.equal(checked, 724);
+});
+
+test('a changed ratio rebuilds the Wave from total water and preserves a deliberate grind', () => {
+  for (const id of ['glitch-origami-wave-185-guide', 'mameya-wave-185-six-pour-guide']) {
+    const base = generateManualSourceTechniqueOption(id, {}, { device: 'kalita', mode: 'hot', size: '185', dose: 20, grinder }).recipe;
+    const edited = createRecipePreview({ recipe: base, dose: 23.3, ratio: '1:17', configuration: { grinder, sourceControls: { grind: 800 } } });
+    const last = checkTimedPours(edited).at(-1);
+    assert.equal(last.step.waterTotal, 396);
+    assert.equal(edited.waterGrams, 396.1);
+    assert.equal(edited.sourceProjection.adaptation.controls.grindMicrons, 800);
+    assert.equal(edited.grindSize.microns, 806); // nearest physical Ode Gen 2 click
+    assert.doesNotMatch(edited.grindSize.description, /estimated/);
+    assert.match(manualSourceRecipeView(edited).reasoning, /adjusted the pours for 23.3g/);
+    assert.equal(base.waterGrams, 320);
+  }
+});
 
 test('V60 shop pours use the active pour time and retain the lift during drawdown', () => {
   for (const id of ['mameya-three-pour', 'mameya-card-five', 'mameya-card-six', 'glitch-card', 'glitch-v60-guide', 'leaves-v60-card']) {
@@ -529,15 +627,21 @@ test('both Origami cards are usable on each Wave without conflating their clocks
     assert.ok(card.after.sourceId.startsWith(shop.toLowerCase()));
     const view = manualSourceRecipeView(card.after);
     assert.equal(view.timerReady, true);
-    assert.deepEqual(pullWindowSeconds(card.after), shop === 'Leaves' ? [105, 105] : [150, 160]);
-    assert.deepEqual(view.steps.map(s => s.timeSeconds), shop === 'Leaves' ? [0, 30, 50, 105] : [0, 35, 80, 150]);
-    assert.deepEqual(view.steps.slice(0, 3).map(s => s.waterTotal), shop === 'Leaves' ? [46, 200, 308] : [53, 187, 320]);
+    assert.deepEqual(pullWindowSeconds(card.after), shop === 'Leaves' ? [105, 105] : null);
+    assert.deepEqual(view.steps.map(s => s.timeSeconds), shop === 'Leaves' ? [0, 30, 50, 105] : [0, 30, 60, 90]);
+    assert.deepEqual(view.steps.filter(s => s.kind === 'pour').map(s => s.waterTotal), shop === 'Leaves' ? [46, 200, 308] : [50, 140, 230, 320]);
     for (let dose = size === '155' ? 12 : 15; dose <= (size === '155' ? 20 : 36); dose++) {
       const next = createRecipePreview({ recipe: card.after, dose });
       const resized = manualSourceRecipeView(next);
       const timerSteps = checkTimedPours(next);
-      assert.equal(timerSteps.at(-1).step.name, 'Lift');
-      const last = timerSteps[2];
+      const four = shop === 'Glitch' && dose >= 17.5;
+      assert.equal(timerSteps.at(-1).step.name, four ? 'Pour' : 'Lift');
+      const last = timerSteps[four ? 3 : 2];
+      if (four) {
+        assert.match(resized.sourceFinishLabel, /drops.*gaps/);
+        assert.equal(activePourCue(next, timerSteps[2], 30000, true).name, 'Wait');
+        assert.equal(last.openEnded, true);
+      }
       const end = last.step.durationSeconds * 1000;
       assert.equal(activePourCue(next, last, end + 1000, false).name, undefined);
       assert.equal(activePourCue(next, last, end - 1000, true).name, 'Drawdown');
@@ -550,7 +654,7 @@ test('both Origami cards are usable on each Wave without conflating their clocks
         assert.equal(resized.sourceTemperatureLabel, '90°C');
         if (dose === 20) assert.deepEqual(timerSteps.slice(0, 3).map(t => t.step.gramsPerSecond), [5.1, 10.3, 7.2]);
       }
-      assert.equal(resized.steps[2].waterTotal, resized.waterGrams);
+      assert.equal(resized.steps[four ? 3 : 2].waterTotal, resized.waterGrams);
       for (let i = 0; i < 3; i++) assert.ok(resized.steps[i].timeSeconds + resized.steps[i].durationSeconds < resized.steps[i + 1].timeSeconds);
     }
   }

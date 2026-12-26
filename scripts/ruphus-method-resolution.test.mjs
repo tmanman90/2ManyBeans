@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { explicitMethodFromText, explicitMethodVariantFromText, resolveMethod } from '../src/lib/ruphus/methodResolver.js';
+import { explicitKalitaSizeFromText, explicitMethodFromText, explicitMethodVariantFromText, resolveMethod } from '../src/lib/ruphus/methodResolver.js';
+
+test('Wave size overrides old focus without treating paper or water as the brewer', () => {
+  assert.equal(explicitMethodFromText('Use Wave 185 for GLITCH'), 'kalita_hot');
+  assert.equal(explicitMethodFromText('Use iced Wave 155'), 'kalita_iced');
+  assert.equal(resolveMethod({ userText: 'Wave 185 at 20g', launchItem: { method: 'v60_hot' } }).slot, 'kalita_hot');
+  assert.equal(explicitMethodFromText('Origami with Wave 155 paper'), null);
+  assert.equal(explicitKalitaSizeFromText('Use Wave 185, not Wave 155'), '185');
+  assert.equal(explicitKalitaSizeFromText('Kalita Wave 155 or Wave 185?'), null);
+  assert.equal(explicitKalitaSizeFromText('Use Wave 155 filters with the Origami S'), null);
+  assert.equal(explicitKalitaSizeFromText('Give my Kalita 185 g of water'), null);
+});
 
 test('method priority prefers explicit and temporary launch hints', () => {
   assert.equal(resolveMethod({ userText: 'use the Kalita', launchItem: { method: 'aiden' }, coffeeRef: 'a', launchCoffeeRef: 'a' }).slot, 'kalita_hot');

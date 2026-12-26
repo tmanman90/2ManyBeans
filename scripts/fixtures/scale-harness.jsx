@@ -32,6 +32,14 @@ const recipe = params.has('kasuya')
   ? generateManualSourceTechniqueOption('kasuya-switch-open-bloom-15', {}, {
     device: 'v60', variant: 'switch', dose: Number(params.get('openBloom')), grinder: 'fellow-ode-gen2',
   }).recipe
+  : params.has('glitch20')
+  ? generateManualSourceTechniqueOption('glitch-origami-wave-185-guide', {}, {
+    device: 'kalita', size: '185', mode: 'hot', dose: 20, grinder: 'fellow-ode-gen2',
+  }).recipe
+  : params.has('waveLesson')
+  ? generateManualSourceTechniqueOption('mameya-wave-155-six-pour-guide', {}, {
+    device: 'kalita', size: '155', mode: 'hot', dose: 12.5, grinder: 'fellow-ode-gen2',
+  }).recipe
   : params.has('glitch12')
   ? generateManualSourceTechniqueOption('glitch-origami-wave-155-2026', {}, {
     device: 'kalita', size: '155', mode: 'hot', dose: 12, grinder: 'fellow-ode-gen2',

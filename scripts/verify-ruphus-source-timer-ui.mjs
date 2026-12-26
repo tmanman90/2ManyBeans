@@ -89,8 +89,21 @@ try {
   await kasuya.getByText(/Close the valve. Pour to 315g at 176°F/).last().waitFor();
   assert.equal(await kasuya.getByText('Cool kettle to 176°F').count(), 0);
   await kasuyaContext.close();
-  const context = await createHarnessContext();
-  const glitch = await context.newPage();
+  const waveContext = await createHarnessContext();
+  const lesson = await waveContext.newPage();
+  await lesson.goto(`${baseUrl}/scripts/ruphus-source-timer-ui-fixture.html?waveLesson`);
+  await waitForRenderedRecipeModal(lesson);
+  const changeDose = async (tab, direction, clicks) => {
+    for (let n = 0; n < clicks; n++) await tab.getByRole('button', { name: direction + ' coffee dose' }).click();
+  };
+  for (const [direction, steps, dose] of [['Decrease', 1, 12], ['Increase', 1, 12.5], ['Increase', 3, 15], ['Increase', 5, 20], ['Decrease', 8, 12.5]]) {
+    await changeDose(lesson, direction, steps);
+    await lesson.getByText(dose + 'g', { exact: true }).waitFor({ timeout: 2500 });
+    await lesson.getByText((dose * 16) + 'g', { exact: true }).waitFor({ timeout: 2500 });
+    await lesson.getByText(/last pour drain fully/).waitFor({ timeout: 2500 });
+  }
+  await lesson.close();
+  const glitch = await waveContext.newPage();
   await glitch.goto(`${baseUrl}/scripts/ruphus-source-timer-ui-fixture.html?glitch12`, { waitUntil: 'domcontentloaded' });
   await waitForRenderedRecipeModal(glitch);
   const kettle = glitch.getByText('194°F', { exact: true });
@@ -107,7 +120,30 @@ try {
   await glitch.getByText(/Lift at 1:53–1:59/).waitFor({ timeout: 2500 });
   assert.equal(await glitch.getByText(/thin layer/).count(), 0);
   assert.ok(await kettle.isVisible() && await published.isVisible());
-  await glitch.close();
+  await changeDose(glitch, 'Increase', 7);
+  await glitch.getByText('20g', { exact: true }).waitFor({ timeout: 2500 });
+  await glitch.getByText('320g', { exact: true }).waitFor({ timeout: 2500 });
+  await glitch.getByText(/gaps between them/).waitFor({ timeout: 2500 });
+  assert.doesNotMatch(await glitch.locator('body').innerText(), /2:20|2:30|thin layer|shallow pool/);
+  await changeDose(glitch, 'Decrease', 5);
+  await glitch.getByText('240g', { exact: true }).waitFor({ timeout: 2500 });
+  await glitch.getByText(/Lift the dripper off at 2:20–2:30/).waitFor({ timeout: 2500 });
+  assert.equal(await glitch.getByText(/gaps between them/).count(), 0);
+  await changeDose(glitch, 'Increase', 5);
+  await glitch.clock.install();
+  await glitch.getByRole('button', { name: 'Start brew timer', exact: true }).click({ timeout: 3000 });
+  await glitch.getByRole('button', { name: 'Finish brew', exact: true }).waitFor({ timeout: 6500 });
+  for (let i = 0; i < 3; i++) {
+    await glitch.clock.fastForward(30000);
+    await glitch.clock.runFor(350);
+  }
+  await glitch.getByRole('button', { name: 'Pour done' }).click({ timeout: 2500 });
+  await glitch.locator('.brew-cue').filter({ hasText: /gaps between them/ }).waitFor({ timeout: 2000 });
+  await glitch.clock.fastForward(90000);
+  await glitch.locator('.brew-cue').filter({ hasText: /gaps between them/ }).waitFor({ timeout: 2000 });
+  assert.doesNotMatch(await glitch.locator('[data-brew-timer-overlay]').innerText(), /source condition|NaN|past window/);
+  await waveContext.close();
+  const context = await createHarnessContext();
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));

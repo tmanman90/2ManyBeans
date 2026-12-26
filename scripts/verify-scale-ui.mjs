@@ -190,6 +190,13 @@ try {
     await brew.getByRole('button', { name: 'Connect', exact: true }).first().click();
     await brew.getByText('Tare to start').waitFor();
     await brew.getByRole('button', { name: 'Tare', exact: true }).click();
+    if (query === 'glitch20' || query === 'waveLesson') {
+      const four = query === 'glitch20';
+      await brew.getByRole('button', { name: four ? /Preview Pour 4/ : /Preview Pour 6/ }).click();
+      await brew.getByText(four ? 'Preview 4 of 4 · 1:30' : 'Preview 6 of 6 · 2:30').waitFor();
+      await brew.getByText(four ? /gaps between them/ : /last pour drain fully/).waitFor();
+      if (shots) await brew.screenshot({ path: shots + '/' + query + '-preview.png', animations: 'disabled' });
+    }
     if (query === 'kasuya') {
       await brew.getByRole('button', { name: /Preview Pour 3/ }).click();
       await brew.getByRole('button', { name: 'Next stage' }).click();
@@ -335,6 +342,34 @@ try {
   await wave.getByText('Lift the dripper now', { exact: true }).waitFor();
   if (shots) await wave.screenshot({ path: shots + '/wave-lift.png', animations: 'disabled' });
   await wave.close();
+
+  for (const [query, pours, cue] of [
+    ['glitch20', 4, /gaps between them/],
+    ['waveLesson', 6, /last pour drain fully/],
+  ]) {
+    const brew = await startScaleRecipe(query);
+    await brew.getByText(/Wet the whole bed/).waitFor();
+    const run = async seconds => {
+      await brew.clock.fastForward(seconds * 1000 - 500);
+      await brew.clock.runFor(500);
+    };
+    for (let i = 0; i < pours; i++) {
+      if (i) await run(12);
+      await brew.clock.runFor(2000);
+      if (i < pours - 1) await brew.getByText(query === 'glitch20'
+        ? i === 0 ? /Steady · Aim 3.8 g\/s/ : /Steady · Aim 6 g\/s/
+        : /Steady · Aim 3 g\/s/).waitFor();
+      await run(16);
+      if (i < pours - 1) await brew.getByText(/Next pour at/).waitFor();
+    }
+    await brew.getByText('Drawdown', { exact: true }).waitFor();
+    await brew.getByText(cue).waitFor();
+    if (shots) await brew.screenshot({ path: shots + '/' + query + '-finish.png', animations: 'disabled' });
+    await run(90);
+    await brew.getByText(cue).waitFor();
+    assert.doesNotMatch(await brew.locator('body').innerText(), /lift at \d|past window|source condition|NaN/i);
+    await brew.close();
+  }
 
   const glitch = await startScaleRecipe('glitch12');
   await glitch.getByText(/Wet the whole bed in low, small circles/).waitFor();

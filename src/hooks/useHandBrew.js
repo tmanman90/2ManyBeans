@@ -11,7 +11,10 @@ import { generateHandBrewRecipe, repairHandBrewRecipe } from '../lib/handbrew';
 import { buildSourceContextHash } from '../lib/sourceInsights';
 import { normalizeRecipeEvidence } from '../lib/recipeEvidence';
 import { buildExtractionIntent } from '../lib/extractionIntent';
-import { generateKalitaRecipe, KALITA_ENGINE_VERSION, KALITA_RULES_VERSION, KALITA_PHASE_CONTRACT_VERSION, validateKalitaCandidate, withKalitaDoseFinish } from '../lib/kalitaAdapter';
+import { generateKalitaHotForBean } from '../lib/kalitaGeneration.js';
+import { shopForWaveSource } from '../data/waveSchedules.js';
+import { kalitaDoseBounds } from '../data/kalitaConfiguration.js';
+import { KALITA_ENGINE_VERSION, KALITA_RULES_VERSION, KALITA_PHASE_CONTRACT_VERSION, validateKalitaCandidate, withKalitaDoseFinish } from '../lib/kalitaAdapter';
 import { KALITA_ICED_ENGINE_VERSION, KALITA_ICED_RULES_VERSION, KALITA_ICED_PHASE_CONTRACT_VERSION, kalitaIcedConfigurationKey, validateKalitaIcedCandidate } from '../lib/kalitaIcedAdapter';
 import { KALITA_ICED_SOURCE_REGISTRY_VERSION } from '../data/kalitaIcedSourceRegistry';
 import { generateKalitaIcedWithFallback } from '../lib/kalitaIcedGeneration';
@@ -334,7 +337,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     setHandBrewResearch(requestResearch);
     const activePreferences = {
       ...preferences,
-      ...(generationOverrides.kalitaSize ? { kalitaSize: generationOverrides.kalitaSize } : {}),
+      ...(device === 'kalita' ? { kalitaSize: generationOverrides.kalitaSize || preferences?.kalitaSize || '185' } : {}),
       ...(generationOverrides.v60Variant ? { v60Variant: generationOverrides.v60Variant } : {}),
     };
     const grinderKey = activePreferences?.grinder || 'fellow-ode-gen2';
@@ -507,14 +510,15 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     let research = requestResearch;
     let generatedAt;
     let immediateKalita = null;
+    const makeKalita = (intent, evidence) => generateKalitaHotForBean({
+      intent, evidence, selectedSourceId: generationOverrides.technique,
+      configuration: { size: activePreferences?.kalitaSize, dose: candidateDose, grinder: grinderKey },
+    });
     if (device === 'kalita' && !research) {
       try {
-        const intent = buildExtractionIntent(normalizeRecipeEvidence(bean, null));
-        const recipe = generateKalitaRecipe(intent, {
-          size: activePreferences?.kalitaSize,
-          dose: candidateDose,
-          grinder: grinderKey,
-        });
+        const evidence = normalizeRecipeEvidence(bean, null);
+        const intent = buildExtractionIntent(evidence);
+        const recipe = makeKalita(intent, evidence);
         if (!recipe) throw new Error('No timer-ready candidate');
         immediateKalita = {
           intent,
@@ -558,25 +562,24 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       let recipe;
       let shadowCandidate = null;
       let sharedIntent = null;
+      let evidence = null;
       if (device === 'kalita' || device === 'v60') {
-        const evidence = normalizeRecipeEvidence(bean, research);
+        evidence = normalizeRecipeEvidence(bean, research);
         sharedIntent = immediateKalita?.intent || buildExtractionIntent(evidence);
       }
       if (device === 'kalita' && (candidateMode === 'candidate' || candidateMode === 'shadow')) {
         try {
-          shadowCandidate = immediateKalita?.recipe || generateKalitaRecipe(sharedIntent, {
-            size: activePreferences?.kalitaSize,
-            dose: candidateDose,
-            grinder: grinderKey,
-          });
+          shadowCandidate = immediateKalita?.recipe || makeKalita(sharedIntent, evidence);
           recipe = candidateMode === 'candidate' ? shadowCandidate : null;
         } catch (candidateError) {
+          if (shopForWaveSource(generationOverrides.technique)) throw candidateError;
           console.warn('[handBrew] Kalita candidate failed; falling back to GPT:', candidateError?.message || candidateError);
         }
       }
       let icedRecipe = null;
       let icedGenerationError = null;
-      const savedIcedCard = !isV60Switch && (!forceRegenerate || generationOverrides.keepCard) && candidateIced?.sourceProjection ? candidateIced : null;
+      const preserveIced = !forceRegenerate || generationOverrides.keepCard || shopForWaveSource(recipe?.sourceId);
+      const savedIcedCard = !isV60Switch && preserveIced && candidateIced?.sourceProjection ? candidateIced : null;
       if (device === 'kalita' && candidateMode === 'candidate' && !savedIcedCard) {
         const icedResult = generateKalitaIcedWithFallback({
           intent: sharedIntent,
@@ -625,7 +628,6 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         recipe = resizeSwitchHybrid(doseRecipe, candidateDose, parseRatioDivisor(doseRecipe.ratio));
       }
       if (device === 'v60' && !recipe) {
-        const evidence = normalizeRecipeEvidence(bean, research);
         const hotResult = generateV60HotWithFallback({
           intent: sharedIntent,
           configuration: { dose: candidateDose, grinder: grinderKey, variant: v60Variant },
@@ -802,14 +804,14 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       return;
     }
 
+    const technique = handBrewRecipe.sourceProjection?.sourceId;
+    // Comparing Wave sizes should keep the same shop recipe and dose when
+    // that dose fits. Only the 155 can have a lower maximum.
+    const doseOverride = shopForWaveSource(technique)
+      ? Math.min(handBrewRecipe.coffeeGrams, kalitaDoseBounds(nextSize).maxDose)
+      : kalitaDefaultDose(nextSize);
     setUserCoffeeGrams(undefined);
-    await handleBrewHandBrew(
-      handBrewBean,
-      handBrewResearch,
-      true,
-      'kalita',
-      { kalitaSize: nextSize, doseOverride: nextSize === '155' ? 15 : 20 },
-    );
+    await handleBrewHandBrew(handBrewBean, handBrewResearch, true, 'kalita', { kalitaSize: nextSize, doseOverride, technique });
   };
 
   const handleV60VariantChange = async (variant) => {
@@ -981,6 +983,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     onRegenerate: handBrewBean ? (technique) => handleBrewHandBrew(handBrewBean, handBrewResearch, true, handBrewRecipe?.device, {
       doseOverride: userCoffeeGrams ?? handBrewRecipe?.coffeeGrams,
       doseRecipe: handBrewRecipe,
+      ...(shopForWaveSource(technique) ? { kalitaSize: handBrewRecipe?.kalitaSize } : {}),
       technique,
       v60Variant: handBrewRecipe?.variant || 'classic',
       chillingMethod: handBrewRecipe?.device === 'kalita' ? handBrewIcedRecipe?.chillingMethod : undefined,

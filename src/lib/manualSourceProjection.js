@@ -14,6 +14,7 @@ import {
 import { manualGuidanceReadiness } from './manualGuidance.js';
 import { SD1_CONFIGURATION } from '../data/sd1Configuration.js';
 import { SWITCH_MAX_HYBRID_WATER } from '../data/v60SwitchConfiguration.js';
+import { wavePourStages } from '../data/waveSchedules.js';
 import { GLITCH_BED_CUE_MAX_DOSE, GLITCH_WAVE_LIFT } from './pourOverCoaching.js';
 import {
   GRINDER_LABELS,
@@ -417,15 +418,28 @@ const GLITCH_WAVE_PATH = {
 
 const GLITCH_WAVE_IDS = ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide'];
 
+// The same printed kettle range applies to both Wave sizes. An explicit
+// setting must stay inside it, including on subsequent edits of a pinned cup.
+export function glitchWaveTemperatureRange(source) {
+  const { unit, value } = source?.temperature || {};
+  if (!GLITCH_WAVE_IDS.includes(source?.id) || unit !== 'C'
+      || !finite(value?.min) || !finite(value?.max) || value.min >= value.max) return null;
+  return [value.min, value.max];
+}
+
 // The Glitch lift below the card's 15g, on either Wave at its 1:16 ratio. Up
 // to 12g the bed decides (glitchBedCue) and these times are the usual 15-20 s
-// after the 1:35 final pour. Above it, blend a 1:40 home lift at 12g into the
-// 15g printed window.
+// after the 1:35 final pour. Connect the current 12g finish to the existing
+// 13g checkpoint without changing saved v1 timings or the 15g printed window.
 export function glitchLiftWindow(projection) {
   const dose = projection?.coffeeGrams;
   if (!GLITCH_WAVE_IDS.includes(projection?.sourceId) || !Number.isFinite(dose)
-    || dose >= 15 || projection.water?.value !== dose * 16) return null;
+    || dose >= 15 || projection.water?.value !== scaleQuantity(dose, 16)) return null;
   if (dose <= GLITCH_BED_CUE_MAX_DOSE) return { minSeconds: 110, maxSeconds: 115 };
+  if (projection.sourceRevision === 2 && dose < 13) {
+    const grams = dose - GLITCH_BED_CUE_MAX_DOSE;
+    return { minSeconds: Math.round(110 + 3 * grams), maxSeconds: Math.round(115 + 4 * grams) };
+  }
   const fraction = (dose - 12) / 3;
   return { minSeconds: Math.round(100 + 40 * fraction), maxSeconds: Math.round(103 + 47 * fraction) };
 }
@@ -466,13 +480,18 @@ export function manualSourceDisplay(projection) {
         };
       }
       if (projection?.sourceId?.startsWith('glitch-origami-wave-') && stage.kind === 'pour') {
-        const pourPath = lift && stage.id === 'third'
+        const four = execution.waveSchedule === 'glitch-four';
+        const pourPath = (lift && stage.id === 'third') || stage.id === 'fourth'
           ? 'Start with small circles, then pour gently straight down the center.'
-          : GLITCH_WAVE_PATH[stage.id];
-        if (pourPath) return { ...stage, pourPath, label: `${stage.label}. ${pourPath}` };
+          : GLITCH_WAVE_PATH[four && stage.id === 'third' ? 'second' : stage.id];
+        if (pourPath) {
+          const duration = four ? ` Pour over about ${stage.durationSeconds} seconds.` : '';
+          return { ...stage, pourPath, label: `${stage.label.replace(/\.$/, '')}. ${pourPath}${duration}` };
+        }
       }
       if (!execution?.showPourDuration || stage.kind !== 'pour' || !stage.durationSeconds) return stage;
-      return { ...stage, label: `${stage.label.replace(/\.$/, '')}. Aim for a ${stage.durationSeconds}-second pour.` };
+      const duration = execution.waveSchedule ? `Pour over about ${stage.durationSeconds} seconds.` : `Aim for a ${stage.durationSeconds}-second pour.`;
+      return { ...stage, label: `${stage.label.replace(/\.$/, '')}. ${duration}` };
     }),
   };
 }
@@ -553,7 +572,7 @@ function addChange(changes, path, original, value, reason) {
 // a rounded 107g checkpoint by 1.5 would give 161g instead of 160g.
 function scaledCheckpoint(execution, index, key, original, factor) {
   if (execution.id.startsWith('leaves-pinn-wave-') && key === 'waterToGrams') {
-    return Math.round(execution.water.brewGrams * [0.15, 0.65, 1][index]);
+    return index === 2 ? execution.water.brewGrams : Math.round(execution.water.brewGrams * [0.15, 0.65][index]);
   }
   if (execution.id === 'japan-switch-03-hybrid' && key === 'waterToGrams') {
     const total = execution.water.brewGrams;
@@ -568,6 +587,7 @@ function scaledCheckpoint(execution, index, key, original, factor) {
     return Math.abs(grams - total) < 1 ? total : Math.round(grams);
   }
   if (key === 'waterToGrams' && execution.equalPourCount === execution.stages.length && finite(execution.water.brewGrams)) {
+    if (index === execution.stages.length - 1) return execution.water.brewGrams;
     return Math.round(execution.water.brewGrams * (index + 1) / execution.equalPourCount);
   }
   return scaleQuantity(original, factor);
@@ -605,6 +625,7 @@ function applyDoseAdaptation(execution, sourceDose, dose, changes, options = {})
 
   const previousByUnit = new Map();
   execution.stages.forEach((stage, index) => {
+    if (execution.waveSchedule) return; // Rebuild once from the final water after dose and ratio controls.
     const originalStage = clone(stage);
     const originalWater = stageWater(originalStage);
     const previous = originalWater ? previousByUnit.get(originalWater.unit) : null;
@@ -704,6 +725,7 @@ function applySourceControls(execution, dose, changes, controls = {}, options = 
     addChange(changes, `water.${waterKey}`, currentWater, targetWater, `Apply the explicit ratio control while preserving the source native ${nativeWater.unit} unit.`);
     const previousByUnit = new Map();
     execution.stages.forEach((stage, index) => {
+      if (execution.waveSchedule) return;
       const originalStage = clone(stage);
       const originalWater = stageWater(originalStage);
       if (originalWater?.unit !== nativeWater.unit) return;
@@ -731,7 +753,11 @@ function applySourceControls(execution, dose, changes, controls = {}, options = 
     }
     const targetC = sourceControlNumber(controls.temperatureC ?? controls.temperature);
     const originalC = sourceTemperatureCelsius(execution.temperature);
-    if (!positive(targetC) || targetC < 90 || targetC > 100 || originalC == null) {
+    const range = glitchWaveTemperatureRange(execution);
+    if (range && (!positive(targetC) || targetC < range[0] || targetC > range[1])) {
+      throw new ManualSourceProjectionError('source-temperature-adaptation-unsupported', `Choose a GLITCH Wave temperature between ${range[0]} and ${range[1]}°C.`);
+    }
+    if (!range && (!positive(targetC) || targetC < 90 || targetC > 100 || originalC == null)) {
       throw new ManualSourceProjectionError('source-temperature-adaptation-unsupported', 'This source does not publish a numeric temperature that can be safely adapted.');
     }
     const unit = String(execution.temperature.unit || 'C').toUpperCase();
@@ -864,6 +890,14 @@ export function projectManualSource(record, configuration = {}) {
     rangeSelection: dose.rangeSelection,
   });
   const controls = applySourceControls(execution, requestedDose, changes, configuration.sourceControls, { sourceWater: recordWater(sourceSnapshot) });
+  if (execution.waveSchedule && execution.water.brewGrams !== sourceSnapshot.water.brewGrams) {
+    execution.stages = wavePourStages(execution.waveSchedule, execution.water.brewGrams);
+    execution.stages.forEach((stage, index) => {
+      for (const key of ['waterToGrams', 'label', 'trigger', 'durationSeconds']) {
+        addChange(changes, `stages.${index}.${key}`, sourceSnapshot.stages[index][key], stage[key], 'Keep the Wave pour speed and leave time between pours.');
+      }
+    });
+  }
   const projectedWater = recordWater(execution);
   const sourceReadiness = manualSourceReadiness(record);
   const readiness = {
