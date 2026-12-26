@@ -147,6 +147,7 @@ export function useEspressoBrew() {
     });
     mutationRef.current = { kind: 'undo', request };
     setEspressoLoading(true);
+    setEspressoError(null);
     try {
       const result = await executeRecipeCommand(request);
       const canonicalBean = result.bean || null;

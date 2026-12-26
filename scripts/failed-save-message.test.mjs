@@ -26,6 +26,39 @@ test('no screen reports a failure through the success toast', async () => {
   }
 });
 
+// "Load failed" and "Failed to fetch" are the phone's and browser's own words.
+test('a recipe save that gets no answer uses the app\'s own words', async () => {
+  const { outputFiles } = await build({
+    stdin: { contents: 'export { executeRecipeCommand } from "./src/lib/recipeCommands.js";', resolveDir: root },
+    bundle: true, write: false, format: 'esm', define: { 'import.meta.env': '{}' },
+    plugins: [{ name: 'sign-in', setup(builder) {
+      builder.onResolve({ filter: /^firebase\/auth$/ }, () => ({ path: 'auth', namespace: 'stub' }));
+      builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const getAuth = () => globalThis.testAuth;' }));
+    } }],
+  });
+  const { executeRecipeCommand } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
+  const realFetch = globalThis.fetch;
+  const online = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const setOnline = (onLine) => Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine } });
+  const signIn = (getIdToken) => { globalThis.testAuth = { currentUser: { uid: 'user-1', getIdToken } }; };
+  try {
+    globalThis.fetch = async () => { throw new TypeError('Load failed'); };
+    signIn(async () => 'placeholder');
+    setOnline(true);
+    await assert.rejects(executeRecipeCommand({}), { code: 'no_connection', message: "We can't tell if this is saved. Check your connection, then try again." });
+    setOnline(false);
+    await assert.rejects(executeRecipeCommand({}), { code: 'no_connection', message: /^You're offline, so this is not saved yet/ });
+    signIn(async () => { throw Object.assign(new Error('Firebase: Error (auth/network-request-failed).'), { code: 'auth/network-request-failed' }); });
+    await assert.rejects(executeRecipeCommand({}), { code: 'no_connection' });
+    signIn(async () => { throw Object.assign(new Error('Sign in again'), { code: 'auth/user-token-expired' }); });
+    await assert.rejects(executeRecipeCommand({}), { code: 'auth/user-token-expired' });
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.testAuth;
+    if (online) Object.defineProperty(globalThis, 'navigator', online); else delete globalThis.navigator;
+  }
+});
+
 test('a failed save says why, with the red mark, and a second try never doubles the tasting', async (t) => {
   const entry = `
     import React from 'react';

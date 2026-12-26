@@ -32,6 +32,7 @@ export function authSessionError(error) {
     ? 'Sign-in renewal is temporarily rate-limited. Your message is kept. Please wait a little before retrying.'
     : 'Your sign-in could not be verified. Your message is kept. Please try again.');
   err.code = code;
+  err.cause = error;
   return err;
 }
 
@@ -76,7 +77,8 @@ export function parseTypedError(data, status) {
     return err;
   }
 
-  if (status === 401) return authSessionError();
+  // The server's own reason stays on the error: a refused Fellow password is a 401 too.
+  if (status === 401) return Object.assign(authSessionError(), { serverError: data?.error });
 
   if (status === 403) {
     if (data?.error === 'subscription_required') {

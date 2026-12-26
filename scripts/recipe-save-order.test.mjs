@@ -42,7 +42,7 @@ const entry = `
     window.__retryIced = h.onRetryIced;
     window.__regenerate = h.onRegenerate;
     return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={bean}
-      loading={h.handBrewLoading} error={h.handBrewError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
+      loading={h.handBrewLoading} error={h.handBrewError} errorCount={h.handBrewErrorCount} icedRecipe={h.handBrewIcedRecipe} icedLoading={h.handBrewIcedLoading} icedError={h.handBrewIcedError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
       userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange}
       onRegenerate={h.onRegenerate} onV60VariantChange={h.handleV60VariantChange} onSourceCoffeeGramsChange={h.handleSourceCoffeeGramsChange} onOpenRuphus={() => {}} />;
   }
@@ -59,7 +59,8 @@ const mocks = {
     export const collection = (db, ...path) => path.join('/');
     export const getDocsFromServer = read;
     export const onSnapshot = (path, next) => { const push = async () => next(await read(path)); (window.__push ||= []).push(push); push(); return () => {}; };
-    export { none as doc, none as getDocs, none as setDoc, none as updateDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
+    export const updateDoc = async () => { if (window.__writesFail) throw new Error('Refused'); };
+    export { none as doc, none as getDocs, none as setDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
       none as query, none as where, none as getDoc, none as deleteField, none as runTransaction };`,
   'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "user-1", getIdToken: async () => "placeholder" } });',
   '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search === "?native", getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {} export const buildRequestInit = () => ({}); export class CapacitorException extends Error {}',
@@ -317,6 +318,50 @@ test('recipe saves', async (t) => {
       await context.close();
       if (recipe && device !== 'v60') assert.deepEqual(control.store.getBean(BEAN_ID).handBrewRecipes.v60, v60, 'the V60 recipe keeps its own dose');
     })));
+
+    // The words are the same each time, so the second failure stayed out of view.
+    const slotless = Object.fromEntries(['chemex', 'aeropress', 'french-press'].map((device) => [device, { device, recipe: { device, title: 'Test recipe', coffeeGrams: 20, waterGrams: 320, waterTemp: 94, grindSize: '6.5', grinder, steps: v60.steps } }]));
+    const everyBrewer = { ...brewers, ...slotless, 'Iced V60': { device: 'v60', iced: true }, 'Iced Kalita': { device: 'kalita', iced: true } };
+    await t.test('every failed dose change shows its message (all brewers)', async (sub) => {
+      for (const names of [Object.keys(everyBrewer).slice(0, 6), Object.keys(everyBrewer).slice(6)]) await Promise.all(names.map((name) => sub.test(name, async (each) => {
+        const { device, variant = 'classic', recipe, iced } = everyBrewer[name];
+        const { control, server, url } = await startServer(script);
+        each.after(() => { server.closeAllConnections(); server.close(); });
+        if (recipe) control.store.seedBean(BEAN_ID, { ...control.store.getBean(BEAN_ID), handBrewRecipes: { [device]: { ...recipe, userCoffeeGrams: 15 } } });
+        const page = await browser.newPage({ viewport: { width: 375, height: 667 } });
+        page.setDefaultTimeout(8000);
+        await page.goto(`${url}/?native#variant=${variant}`);
+        await page.waitForFunction(() => window.__state?.beans === 1);
+        await page.evaluate((key) => { void window.__brew(key); }, device);
+        await page.waitForFunction(() => window.__state.shown > 0 && !window.__state.loading);
+        if (iced) await page.getByRole('button', { name: /iced/i }).first().click();
+        // Offline a save fails at once, before React draws the cleared message.
+        await page.evaluate(() => {
+          window.__writesFail = true;
+          window.fetch = async () => { throw new TypeError('Load failed'); };
+        });
+        const alert = page.getByRole('alert').filter({ hasText: 'This recipe is not saved yet' });
+        const place = () => alert.evaluate((element) => {
+          let area = element.parentElement;
+          while (!/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+          const [box, frame] = [element.getBoundingClientRect(), area.getBoundingClientRect()];
+          return { seen: box.top >= frame.top && box.bottom <= frame.bottom, top: area.scrollTop };
+        }).catch(() => ({}));
+        for (const dose of [16, 17]) {
+          if (dose === 17) {
+            await alert.evaluate((element) => {
+              let area = element.parentElement;
+              while (!/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+              area.scrollTop = area.scrollHeight;
+            });
+            assert.equal((await place()).seen, false, 'scrolled away from the message');
+          }
+          await page.evaluate((grams) => window.__dose(grams), dose);
+          await until(async () => (await place()).seen, `message in view after ${dose}g`);
+        }
+        await page.close();
+      })));
+    });
 
     // 2026-12-25: a dose change swapped the card Tal picked for the app's own.
     const seedOpen = async (sub, device, fields) => {
