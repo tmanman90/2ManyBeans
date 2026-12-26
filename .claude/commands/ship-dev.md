@@ -6,7 +6,7 @@ Execute the `deploy-preview` skill from `.claude/skills/deploy-preview.md`.
 
 This is a DEV-ONLY deploy. It will:
 1. Build the web bundle and push to Vercel as a preview (no `--prod` flag) → unique preview URL
-2. Build the iOS bundle and push to Capgo `dev` channel → only devices assigned to `dev` (Tal's iPhone: `6739b956-7096-45b8-b0a7-76309c440c60`) will pull it
+2. Update the dev server if needed, then send the iOS bundle to the separate 2manybeans Dev app through Capgo (`npm run ship:dev:ios`)
 
 Production users are NOT affected.
 
