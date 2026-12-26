@@ -30,6 +30,12 @@ export function brewRoastBand(value) {
   return null;
 }
 
+// Both hot drippers have light-roast preferences. Keep transitional roasts
+// on their existing recipes even when the label contains the word "light".
+export function isLightRoast(roast) {
+  return brewRoastBand(roast) === 'light' && !/medium/i.test(roast);
+}
+
 export function normalizeRecipeEvidence(bean = {}, research = null) {
   const source = normalizeSourceInsights(bean.sourceInsights);
   const normalizedResearch = normalizeResearchResult(research);

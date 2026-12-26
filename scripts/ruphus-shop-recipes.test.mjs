@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRuphusTools } from '../api/_lib/ruphusTools.js';
-import { generateKalitaHotForBean } from '../src/lib/kalitaGeneration.js';
+import { generateKalitaHotForBean, shouldRefreshKalitaDefault } from '../src/lib/kalitaGeneration.js';
+import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
+import { buildRuphusContext } from '../api/_lib/ruphusContext.js';
+import { buildDynamicEvidenceBlock } from '../api/_lib/ruphusPrompt.js';
+import { firestoreReaders } from '../api/ruphus-agent.js';
 import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
@@ -49,8 +53,147 @@ test('fresh GLITCH Wave cards agree in Brew and Ruphus, while a chosen lesson wi
     assert.match(sheet.sourceFinishLabel, dose === 15 ? /2:20/ : /gaps between/);
     const picked = generateKalitaHotForBean({ configuration, intent, evidence, selectedSourceId: 'mameya-wave-155-six-pour-guide' });
     assert.equal(picked.sourceId, `mameya-wave-${size}-six-pour-guide`);
-    const generic = generateKalitaHotForBean({ configuration, intent, evidence: { roaster: 'Somewhere Else' } });
-    assert.equal(generic.sourceProjection, undefined);
+    const light = generateKalitaHotForBean({ configuration, intent, evidence: { roaster: 'Somewhere Else' } });
+    assert.equal(light.sourceId, brew.sourceId);
+  }
+});
+
+function wave(bean, size, dose, selectedSourceId) {
+  const evidence = normalizeRecipeEvidence(bean, bean.beanResearch);
+  const intent = buildExtractionIntent(evidence);
+  const configuration = { size, dose, grinder: 'fellow-ode-gen2' };
+  return generateKalitaHotForBean({ configuration, intent, evidence, selectedSourceId });
+}
+
+test('light Wave default follows roast, not origin or process, with an independent grind for each bean', () => {
+  const bean = { roaster: 'Other', roastLevel: 'Light', process: 'Washed' };
+  for (const size of ['155', '185']) {
+    const base = wave(bean, size);
+    const grind = r => Number(r.grindSize.setting);
+    const source = size === '155' ? 'glitch-origami-wave-155-2026' : 'glitch-origami-wave-185-guide';
+    assert.equal(base.sourceId, source);
+    for (const roastLevel of ['Light', 'Very light', '浅煎り', 'light roast']) {
+      assert.equal(wave({ roaster: 'LEAVES', roastLevel }, size).sourceId, source);
+    }
+    assert.equal(wave({ beanResearch: { roastLevel: 'Light' } }, size).sourceId, source);
+    for (const roastLevel of ['Light-medium', 'Medium', 'Dark', '中煎り', 'unlisted']) {
+      assert.equal(wave({ roastLevel, beanResearch: { roastLevel: 'Light' } }, size).sourceId, undefined);
+    }
+    assert.equal(wave({ origin: 'Ethiopia' }, size).sourceId, undefined);
+    assert.equal(wave({ roaster: 'Glitch', roastLevel: 'Medium' }, size).sourceId, source);
+    assert.equal(wave({ ...bean, sourcedBy: 'Koffee Mameya' }, size).sourceId, source);
+    assert.equal(wave(bean, size, 15, 'mameya-wave-155-six-pour-guide').sourceId, `mameya-wave-${size}-six-pour-guide`);
+    for (const hints of [{ process: 'Natural' }, { bagNotes: 'Slow drawdown and lots of fines' }]) {
+      const changed = wave({ ...bean, ...hints }, size);
+      assert.equal(changed.sourceId, source);
+      assert.ok(grind(changed) > grind(base));
+      assert.deepEqual(createRecipePreview({ recipe: changed, dose: 12 }).grindSize, changed.grindSize);
+    }
+    assert.ok(grind(wave({ ...bean, beanResearch: { densityEstimate: 'high' } }, size)) < grind(base));
+  }
+});
+
+test('a generic light Wave cache can refresh only when its previous settings and provenance are untouched', () => {
+  const bean = { roastLevel: 'Light', process: 'Washed' };
+  const evidence = normalizeRecipeEvidence(bean);
+  const intent = buildExtractionIntent(evidence);
+  const recipe = { ...generateKalitaRecipe(intent, { size: '185', dose: 20 }), generatedAt: '2026-12-01', grinder: 'fellow-ode-gen2' };
+  const check = (fields, coffee = bean) => shouldRefreshKalitaDefault(coffee, { ...recipe, ...fields }, intent, evidence);
+  assert.ok(check({}));
+  for (const fields of [{ generatedAt: undefined }, { recipePreview: {} }, { temperatureC: 91, waterTemp: { celsius: 91 } },
+    { steps: recipe.steps.slice(1) }, { grindSize: { ...recipe.grindSize, setting: '7' } }, { ratio: '1:17' }, { sourceProjection: {} }]) {
+    assert.equal(check(fields), false);
+  }
+  for (const source of ['apply', 'promote']) assert.equal(check({}, {
+    ...bean, activeRevisionIds: { kalita_hot: 'saved' }, recipeProvenance: { kalita_hot: { source, revisionId: 'saved' } },
+  }), false);
+});
+
+test('new light Wave cards agree at every tenth of a gram with resize, timer and pour spacing', () => {
+  const bean = { roastLevel: 'Light', process: 'Natural' };
+  for (const size of ['155', '185']) {
+    const original = wave(bean, size);
+    for (let i = 100; i <= (size === '155' ? 200 : 360); i++) {
+      const dose = i / 10;
+      const resized = createRecipePreview({ recipe: original, dose });
+      const fresh = wave(bean, size, dose);
+      assert.equal(resized.waterGrams, Math.round(dose * 160) / 10);
+      assert.equal(resized.ratio, '1:16');
+      const pours = manualSourceRecipeView(resized).steps.filter(s => s.kind === 'pour');
+      assert.equal(pours.length, dose < 17.5 ? 3 : 4);
+      assert.equal(pours.at(-1).waterTotal, Math.round(resized.waterGrams));
+      for (let j = 1; j < pours.length; j++) {
+        const prior = pours[j - 1];
+        assert.ok(pours[j].timeSeconds - prior.timeSeconds - prior.durationSeconds >= 15);
+        assert.ok(pours[j].waterTotal > prior.waterTotal);
+      }
+      assert.deepEqual(buildTimerSteps(resized), buildTimerSteps(fresh));
+    }
+    assert.throws(() => wave(bean, size, size === '155' ? 20.1 : 36.1));
+    assert.throws(() => wave(bean, size, 9.9));
+  }
+});
+
+test('one feedback read gives the same Wave, finish, kettle and physical grinder advice as the saved card', async () => {
+  const bean = { id: 'one', jarSlot: 1, name: 'Example', status: 'ACTIVE', roastLevel: 'Light', process: 'Natural' };
+  const slot = 'kalita_hot';
+  for (const [size, dose] of [['155', 12], ['185', 15], ['155', 20], ['185', 23.3]]) {
+    const recipe = wave(bean, size, dose);
+    const context = { userText: 'I made it on my Wave. It drained early but tasted sweet.',
+      sessionId: 'test', conversation: [], rotationSnapshot: { refs: { c1: 'one' },
+        coffees: [{ refKey: 'c1', name: bean.name, recipes: ['v60_hot', slot] }],
+        setup: { grinder: 'fellow-ode-gen2', kalitaSize: size } } };
+    let reads = 0;
+    const tools = createRuphusTools({ uid: 'owner', context, readers: {
+      readRecipe: async () => recipe, readCoffee: async () => { reads++; return bean; },
+    } });
+    const diagnosis = await tools.call('read_coffee_evidence', { coffeeRef: 'c1' });
+    assert.equal(reads, 1);
+    assert.equal(diagnosis.method.slot, slot);
+    assert.equal(diagnosis.selectedRecipe.coffeeGrams, dose);
+    assert.equal(diagnosis.temperatureGuidance.setting, '90°C');
+    assert.equal(diagnosis.grinderGuidance.setting, recipe.grindSize.setting);
+    assert.ok(diagnosis.grinderGuidance.oneClickCoarser > Number(recipe.grindSize.setting));
+    assert.equal(diagnosis.brewGuidance.finish, manualSourceRecipeView(recipe).sourceFinishLabel);
+    assert.equal(diagnosis.brewGuidance.pours.length, dose >= 17.5 ? 4 : 3);
+    assert.match(diagnosis.brewGuidance.beanAdvice, /gentle stream/);
+    assert.match(buildDynamicEvidenceBlock({ ...context, methodBinding: diagnosis.method }), /GLITCH Origami S adaptation/);
+    const read = await tools.call('read_recipe', { coffeeRef: 'c1', slot });
+    assert.deepEqual(diagnosis.brewGuidance, read.brewGuidance);
+    assert.deepEqual(diagnosis.grinderGuidance, read.grinderGuidance);
+  }
+});
+
+test('first Wave drafts use the saved Wave size unless corrected and can move one Ode click on either size', async () => {
+  const bean = { id: 'one', jarSlot: 1, name: 'Example', status: 'ACTIVE', roastLevel: 'Light', process: 'Washed' };
+  const target = { coffeeRef: 'c1', slot: 'kalita_hot' };
+  for (const preferred of ['155', '185']) for (const explicit of ['', preferred === '155' ? '185' : '155']) {
+    const size = explicit || preferred;
+    const profile = { preferences: { grinder: 'fellow-ode-gen2', kalitaSize: preferred } };
+    const { readSetup } = firestoreReaders({ collection: () => ({ doc: () => ({ get: async () => ({ exists: true, data: () => profile }) }) }) });
+    const readers = { readSetup, listCoffees: async () => [bean], readCoffee: async () => bean, readRecipe: async () => ({ code: 'recipe_missing' }) };
+    const context = await buildRuphusContext({ uid: 'owner', contextRef: { surface: 'direct' }, evidenceByteCap: 10000, readers,
+      userText: `Make a Kalita ${explicit} recipe for jar 1` });
+    assert.equal(context.rotationSnapshot.setup.kalitaSize, preferred);
+    const tools = createRuphusTools({ uid: 'owner', context, readers });
+    const actual = { ...target, coffeeRef: context.rotationSnapshot.coffees[0].refKey };
+    await tools.call('read_recipe', actual);
+    const proposal = await tools.call('propose_recipe_change', { ...actual, intent: 'recipe_preview', change: null,
+      servingDoseGrams: null, aidenProfile: null, experiment: null, explanation: null });
+    assert.ok(proposal.ok, proposal.code);
+    const recipe = proposal.artifact.after;
+    assert.equal(recipe.kalitaSize, size);
+    assert.deepEqual(buildTimerSteps(recipe), buildTimerSteps(wave(bean, size)));
+    const next = harness(recipe, bean, bean, `Make my Kalita ${size} one click finer`);
+    const read = await next.call('read_recipe', target);
+    const finer = read.grinderGuidance.oneClickFiner;
+    assert.ok(read.sourceControls.allowedControls.includes('grind'));
+    const change = await next.call('propose_recipe_change', { ...target, intent: 'recipe_preview',
+      change: { control: 'grind', value: finer }, servingDoseGrams: null, aidenProfile: null, experiment: null, explanation: null });
+    assert.ok(change.ok, change.code);
+    assert.equal(change.artifact.after.grindSize.setting, String(finer));
+    assert.equal(change.artifact.before.grindSize.setting, recipe.grindSize.setting);
+    assert.deepEqual(change.artifact.after.stages, recipe.stages);
   }
 });
 

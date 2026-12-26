@@ -89,8 +89,8 @@ export function PaywallProvider({ children }) {
 
   const planCheckPhase = planCheck?.phase ?? null;
   const value = useMemo(
-    () => ({ paywallContext, openPaywall, close, requirePlan, planCheckPhase, retryPlanCheck, cancelPlanCheck }),
-    [paywallContext, openPaywall, close, requirePlan, planCheckPhase, retryPlanCheck, cancelPlanCheck]
+    () => ({ hasPro, paywallContext, openPaywall, close, requirePlan, planCheckPhase, retryPlanCheck, cancelPlanCheck }),
+    [hasPro, paywallContext, openPaywall, close, requirePlan, planCheckPhase, retryPlanCheck, cancelPlanCheck]
   );
 
   return <PaywallContext.Provider value={value}>{children}</PaywallContext.Provider>;

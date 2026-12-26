@@ -115,6 +115,9 @@ function PreviewCard({ proposal, after, before, status, onPreview, onInspect }) 
   const temperatureText = useTemperature().text;
   const coffeeName = proposal.coffeeName || proposal.coffee?.name || 'Your coffee';
   const metadata = recipeCardMetadata(after, proposal.slotKey);
+  const brewAmounts = metadata.sourceSummary || (proposal.slotKey?.endsWith('_hot')
+    && Number.isFinite(after.coffeeGrams) && Number.isFinite(after.waterGrams)
+    ? `${after.coffeeGrams}g coffee · ${after.waterGrams}g water` : null);
   const ratio = ratioLabel(after.ratio ?? after.finalBeverageRatio ?? before.ratio ?? before.finalBeverageRatio);
   const beforeRatio = ratioLabel(before.ratio ?? before.finalBeverageRatio);
   const ratioChanged = beforeRatio && ratio && beforeRatio !== ratio;
@@ -151,7 +154,7 @@ function PreviewCard({ proposal, after, before, status, onPreview, onInspect }) 
   return <section aria-label={`${coffeeName} recipe preview`} data-artifact="recipe_proposal" data-preview="true" data-preview-card="true" data-preview-id={proposal.id || undefined} data-status={status} style={{ width: '100%', boxSizing: 'border-box', padding: 18, border: `1px solid ${C.hairline}`, borderRadius: radius.lg, boxShadow: shadows.e1, background: C.cream }}>
     <div style={{ ...typeScale.h3, color: C.text }}>{coffeeName} <span aria-hidden="true" style={{ color: C.textLight }}>·</span> <span style={{ color: C.textMuted }}>{brewerName(proposal.slotKey, after)}</span></div>
     {primaryChange ? <div data-preview-change="true" style={{ marginTop: 12, color: C.text, fontVariantNumeric: 'tabular-nums' }}><span style={{ color: C.textMuted }}>{primaryChange.label}</span>{' '}<strong>{primaryChange.oldValue == null ? primaryChange.newValue : temperatureText(`${amount(primaryChange.oldValue, primaryChange.unit)} → ${amount(primaryChange.newValue, primaryChange.unit)}`)}</strong></div> : <div data-preview-change="true" style={{ marginTop: 12, color: C.textMuted }}>Recipe updated</div>}
-    {(proposal.techniqueExperiment || nativeRatioRequest) && <p style={{ color: C.textMuted, margin: '8px 0 0', lineHeight: 1.5 }}>{[metadata.adaptationLabel, metadata.sourceSummary || (ratio ? `Ratio ${ratio}` : nativeRatioRequest)].filter(Boolean).join(' · ')}</p>}
+    {(brewAmounts || proposal.techniqueExperiment || nativeRatioRequest) && <p style={{ color: C.textMuted, margin: '8px 0 0', lineHeight: 1.5 }}>{[metadata.adaptationLabel, brewAmounts || (ratio ? `Ratio ${ratio}` : nativeRatioRequest)].filter(Boolean).join(' · ')}</p>}
     {status !== 'undone' && <Btn variant="primary" onClick={() => viewRecipe?.(proposal)} disabled={disabled} aria-label="View recipe" style={{ minHeight: 44, width: '100%', marginTop: 16 }}>{status === 'applying' ? 'Working…' : 'View recipe'}</Btn>}
     <p aria-live="polite" style={{ color: C.textMuted, margin: '10px 0 0', lineHeight: 1.5 }}>{stateCopy}</p>
   </section>;

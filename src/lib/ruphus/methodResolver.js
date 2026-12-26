@@ -99,7 +99,18 @@ export function explicitKalitaSizeFromText(value) {
 }
 
 function methodText(value) {
-  const text = String(value || '').replace(WAVE_BREWER, 'Kalita $1');
+  // "On my Wave" names the dripper. Don't turn paper, water,
+  // or a reference to third wave coffee into a Kalita selection.
+  const text = String(value || '').replace(WAVE_BREWER, 'Kalita $1')
+    .replace(/\bwave\b(?!\s*(?:(?:papers?|filters?|water|coffee)\b|\d))/gi, (word, index, source) => {
+      const before = source.slice(0, index);
+      const after = source.slice(index + word.length);
+      if (/\b(?:third|3rd|kalita|origami)\s*$/i.test(before)) return word;
+      if (/^\s*(?:recipe|dripper|brewer|method|brew)\b/i.test(after)
+        || (/^\s*[.!?]?\s*$/.test(after) && /^\s*$/.test(before))
+        || /\b(?:my|the|on|with|using|hot|iced)\s+$/i.test(before)) return 'Kalita';
+      return word;
+    });
   return /\b(?:mameya|suprima)\b/i.test(text) ? text.replace(/\bs-?1\b/gi, 'SD1') : text;
 }
 

@@ -1,5 +1,5 @@
 // Chat tab -- with photo scanning, Aiden brew, and save-to-inventory
-import { useState, useEffect, useRef, memo, useCallback } from 'react';
+import { useState, useEffect, useRef, memo, useCallback, useMemo } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Send, Camera, X, Coffee, BookOpen, Save, ChevronDown } from 'lucide-react';
 import { AnimatePresence, useReducedMotion } from 'framer-motion';
@@ -19,6 +19,7 @@ import { Toast } from '../components/Toast';
 import { useToast } from '../hooks/useToast';
 import { saveErrorMessage } from '../lib/confirmWrite';
 import { Btn } from '../components/Btn';
+import { Modal } from '../components/Modal';
 import { useAidenBrew } from '../hooks/useAidenBrew';
 import { useHandBrew } from '../hooks/useHandBrew';
 import { useEspressoBrew } from '../hooks/useEspressoBrew';
@@ -52,7 +53,10 @@ import { reconcileUndoneProposalArtifacts, reconcileUndoneProposalMessages, reco
 import { recoveryForAgentFrame } from '../lib/ruphus/recovery';
 import { RUPHUS_CLIENT_COMMAND_CAPABILITIES, ruphusClientVersion } from '../lib/ruphus/census';
 import { continuePrevious, restoreChatMessage, sessionPresentation, retainActionReceipt } from '../lib/ruphus/session';
-import { latestBrewAction } from '../lib/ruphusActionIdentity';
+import { latestBrewAction, latestBrewProposal } from '../lib/ruphusActionIdentity';
+import { chatDestination, resolveChatRecipe } from '../lib/ruphus/chatNavigation';
+import { recipeCardMetadata } from '../lib/ruphus/recipeCardMetadata';
+import { tastingSnapshotFromContext } from '../lib/brewContext';
 
 const MAX_API_MESSAGES = 20;
 const MAX_DISPLAY_MESSAGES = 50;
@@ -491,7 +495,7 @@ const ChatInputBar = memo(function ChatInputBar({
   );
 });
 
-export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTiming, addTasting, updateTasting, profile, uid, isActive, dataLoaded = true, onStartTastingSession, onNavigateToTasting, isDemo, onDemoAction, chatSessionAdapter, ruphusLaunch = null, onRuphusLaunchConsumed, onRuphusAttempt }) => {
+export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTiming, addTasting, updateTasting, profile, uid, isActive, dataLoaded = true, onStartTastingSession, onNavigateToTasting, onOpenSection, isDemo, onDemoAction, chatSessionAdapter, ruphusLaunch = null, onRuphusLaunchConsumed, onRuphusAttempt }) => {
   const reduceMotion = useReducedMotion();
   const { preferences } = usePreferences();
   const brewMethod = getBrewMethod(preferences.brewMethod);
@@ -583,6 +587,36 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
   const [savingRecipeKey, setSavingRecipeKey] = useState(null);
   const { toastProps, setToast, showError } = useToast();
   const [recipePreview, setRecipePreview] = useState(null);
+  const [savedSheet, setSavedSheet] = useState(null);
+  const [choosingTasting, setChoosingTasting] = useState(false);
+  const liveLink = agentEnabled && dataLoaded && !legacyChatOverride && uid && liveBrewTurn.current?.uid === uid
+    && messages.at(-1)?.role === 'assistant' && messages.at(-1)?.turnId === liveBrewTurn.current.turnId
+    ? liveBrewTurn.current.recipeLink : null;
+  const linked = useMemo(() => resolveChatRecipe(liveLink, beans), [liveLink, beans]);
+  // Freeze a running timer's plan even if the saved recipe changes. A
+  // changed card can no longer start another timer from this conversation.
+  const visibleSheet = savedSheet?.uid === uid ? savedSheet : null;
+  const linkChanged = Boolean(visibleSheet && (!linked || linked.link !== visibleSheet.link));
+  const openLinkedRecipe = (openTimer = false) => {
+    if (!linked) return showError('This recipe changed or is still syncing. Ask me to check it again.');
+    setSavedSheet({ ...linked, uid, openTimer });
+  };
+  const resizeLinkedRecipe = dose => {
+    if (!visibleSheet || linkChanged) return;
+    // Always resize the verified original, so rounding never accumulates.
+    const { recipe, link } = visibleSheet;
+    try {
+      const trial = dose === link.dose ? null : createRecipePreview({ recipe, dose });
+      setSavedSheet({ ...visibleSheet, trial, doseError: null });
+    } catch (error) {
+      setSavedSheet({ ...visibleSheet, doseError: error.message || 'This recipe cannot use that dose.' });
+    }
+  };
+  const tasteLinkedCoffee = ({ bean, link, trial }) => {
+    onStartTastingSession?.(bean.id, null, tastingSnapshotFromContext({
+      method: link.slotKey, recipeRevisionId: trial ? null : link.revisionId,
+    }));
+  };
   const [recipePreviewPending, setRecipePreviewPending] = useState(false);
   const [recipePreviewError, setRecipePreviewError] = useState(null);
   const [recipePreviewDoseError, setRecipePreviewDoseError] = useState(null);
@@ -1102,16 +1136,13 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     }
   };
 
+  const activeCoffees = useMemo(() => beans.filter(bean => bean.status === 'ACTIVE' && bean.id)
+    .sort((a, b) => (Number(a.jarSlot) || 99) - (Number(b.jarSlot) || 99)), [beans]);
   const handleCoachStarter = () => {
     if (isDemo) { onDemoAction?.(); return; }
-    const firstActive = beans
-      .filter(bean => bean.status === 'ACTIVE')
-      .sort((a, b) => (Number(a.jarSlot) || 99) - (Number(b.jarSlot) || 99))[0];
-    if (firstActive?.id) {
-      onStartTastingSession?.(firstActive.id);
-      return;
-    }
-    const content = "No beans in your rotation yet — let's get one set up.";
+    if (activeCoffees.length > 1) return setChoosingTasting(true);
+    if (activeCoffees.length === 1) return onStartTastingSession?.(activeCoffees[0].id);
+    const content = "No beans in your rotation yet. Let's get one set up.";
     setMessages(prev => [...prev, newMessage({ role: 'assistant', content })]);
     apiMessages.current = [...apiMessages.current, { role: 'assistant', content }];
     onNavigateToTasting?.();
@@ -1221,8 +1252,10 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       setAgentFrame({ type: 'context_loading', turnId });
       setAgentText(''); agentTextRef.current = '';
       setAgentArtifacts([]); agentArtifactsRef.current = [];
+      let recipeLink = null;
       const onFrame = (frame) => {
         if (!isCurrentTurn()) return;
+        if (frame.type === 'turn_completed' && frame.turnId === turnId) recipeLink = frame.recipeLink || null;
         setAgentFrame(frame);
         const recovery = recoveryForAgentFrame(frame);
         if (recovery) setAgentRecovery(recovery);
@@ -1244,7 +1277,8 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       if (!isCurrentTurn()) return;
       if (!result.ok) throw result.error || new Error('Agent turn failed');
       const assistant = newMessage({ role: 'assistant', content: agentTextRef.current || result.text || '', turnId, artifacts: agentArtifactsRef.current });
-      liveBrewTurn.current = { turnId, uid };
+      // Keep this shortcut out of stored chat and future model input.
+      liveBrewTurn.current = { turnId, uid, recipeLink: assistant.artifacts?.length ? null : recipeLink };
       commitAssistantMessage(assistant);
       apiMessages.current = [...apiMessages.current, { role: 'assistant', content: assistant.content }].slice(-MAX_API_MESSAGES);
       persist(threadForPersistence([...messages, displayMsg, assistant]), {
@@ -1564,6 +1598,19 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     if (sendingRef.current) return false;
 
     const live = liveBrewTurn.current;
+    const destination = agentEnabled && !legacyChatOverride && !photos.length && !ruphusActionPending
+      && !recipePreviewActionPendingRef.current && chatDestination(text);
+    if (destination === 'recipe' || destination === 'timer') {
+      const proposal = live?.uid === uid && latestBrewProposal(messages.at(-1), live?.turnId);
+      if (proposal) return openRecipePreview(proposal);
+      if (liveLink) return openLinkedRecipe(destination === 'timer');
+    } else if (destination === 'cup') {
+      if (linked && onStartTastingSession) return tasteLinkedCoffee(linked);
+      if (liveLink && !linked) return showError('This recipe changed. Ask me to check it again.');
+    } else if (destination && onOpenSection) {
+      onOpenSection(destination);
+      return;
+    }
     const action = agentEnabled && mutationEnabled && !legacyChatOverride && !photos.length && live?.uid === uid
       ? latestBrewAction(text, messages.at(-1), live?.turnId) : null;
     if (action) {
@@ -1611,6 +1658,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     if (isDemo || messages.length <= 1 || ruphusActionPending || liveBrewTurn.current?.command) return;
     if (!window.confirm('Start a fresh conversation?')) return;
     liveBrewTurn.current = null;
+    setSavedSheet(null);
     turnEpochRef.current += 1;
     turnAbortRef.current?.abort();
     turnAbortRef.current = null;
@@ -1772,7 +1820,18 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
             if (i === 0 && msg.role === 'assistant' && !msg.content?.trim() && !msg.artifacts?.length && !msg.photos?.length) return null;
             return (
               <m.div key={msg.id} {...(reduceMotion ? {} : fadeUp)} transition={{ duration: motionTokens.dur.base, ease: motionTokens.ease.out, delay: 0 }}>
-                {agentEnabled && msg.role === 'assistant' && msg.turnId ? <RuphusMessage text={msg.content}><div style={{ display: 'grid', gap: 8, marginTop: 8 }}>{(msg.artifacts || []).map(artifact => <ArtifactRenderer key={artifact.id} artifact={artifact} onAction={mutationEnabled ? handleRuphusAction : undefined} onEspressoAction={handleRuphusAction} onPreview={openRecipePreview} onInspect={handleHistoricalProposalInspect} actionPending={Boolean(ruphusActionPending)} />)}</div></RuphusMessage> : <ChatMessage
+                {agentEnabled && msg.role === 'assistant' && msg.turnId ? <RuphusMessage text={msg.content}>
+                  {i === messages.length - 1 && linked && !loading && (
+                    <section aria-label="Saved recipe" style={{ marginTop: 12, padding: 14, border: `1px solid ${C.borderLight}`, borderRadius: radius.lg, background: C.card }}>
+                      <div style={{ ...typeScale.caption, color: C.textMuted }}>Saved · {recipeCardMetadata(linked.recipe, linked.link.slotKey).brewerLabel} · {linked.link.dose}g</div>
+                      <div style={{ ...typeScale.h3, color: C.text, marginTop: 4, overflowWrap: 'anywhere' }}>{linked.bean.name}</div>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                        <Btn onClick={() => openLinkedRecipe()} style={{ flex: '1 1 auto', justifyContent: 'center' }}>Open recipe</Btn>
+                        {onStartTastingSession && <Btn variant="secondary" onClick={() => tasteLinkedCoffee(linked)} style={{ flex: '1 1 auto', justifyContent: 'center' }}>Log a tasting</Btn>}
+                      </div>
+                    </section>
+                  )}
+                  <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>{(msg.artifacts || []).map(artifact => <ArtifactRenderer key={artifact.id} artifact={artifact} onAction={mutationEnabled ? handleRuphusAction : undefined} onEspressoAction={handleRuphusAction} onPreview={openRecipePreview} onInspect={handleHistoricalProposalInspect} actionPending={Boolean(ruphusActionPending)} />)}</div></RuphusMessage> : <ChatMessage
                   msg={msg}
                   onRetryErrored={handleRetryErrored}
                   recipeActions={{
@@ -1872,6 +1931,22 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         onFileSelect={handlePhotoSelect}
       />
 
+      {choosingTasting && (
+        <Modal open onClose={() => setChoosingTasting(false)} title="Which coffee are you tasting?">
+          <div style={{ display: 'grid', gap: 10 }}>
+            {activeCoffees.map(coffee => (
+              <Btn key={coffee.id} variant="secondary" style={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 48 }}
+                onClick={() => {
+                  setChoosingTasting(false);
+                  onStartTastingSession?.(coffee.id);
+                }}>
+                {coffee.jarSlot ? 'Jar ' + coffee.jarSlot + ' · ' : ''}{coffee.name}
+              </Btn>
+            ))}
+            {!activeCoffees.length && <span>There are no coffees in your rotation.</span>}
+          </div>
+        </Modal>
+      )}
       <AidenModal
         open={aiden.aidenModal}
         onClose={aiden.closeAidenModal}
@@ -1891,6 +1966,25 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         onPushIced={aiden.onPushIced}
         onRetryIcedPush={aiden.onRetryIcedPush}
       />
+      {visibleSheet && (
+        <HandBrewModal
+          open
+          savedDose={visibleSheet.link.dose}
+          autoStartAttempt={visibleSheet.openTimer}
+          bean={visibleSheet.bean}
+          recipe={visibleSheet.trial || visibleSheet.recipe}
+          userCoffeeGrams={visibleSheet.trial?.coffeeGrams ?? visibleSheet.link.dose}
+          onCoffeeGramsChange={resizeLinkedRecipe}
+          onSourceCoffeeGramsChange={resizeLinkedRecipe}
+          previewDoseError={visibleSheet.doseError}
+          revisionId={visibleSheet.trial ? null : visibleSheet.link.revisionId}
+          previewStale={linkChanged}
+          previewError={linkChanged ? 'This saved recipe changed. Ask me to check it again.' : null}
+          onClose={() => setSavedSheet(null)}
+          onSaveTimingEvent={saveHandBrewTiming ? snapshot => saveHandBrewTiming(visibleSheet.bean.id, snapshot) : undefined}
+          onStartTasting={() => tasteLinkedCoffee(visibleSheet)}
+        />
+      )}
       <HandBrewModal
         key={`ruphus-preview-${recipePreview?.artifact?.id || 'closed'}`}
         open={Boolean(recipePreview)}
@@ -1918,6 +2012,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         icedError={handBrew.handBrewIcedError}
         icedUnsupported={handBrew.handBrewIcedUnsupported}
         onRetryIced={handBrew.onRetryIced}
+        onOpenSavedIced={handBrew.onOpenSavedIced}
         loading={handBrew.handBrewLoading}
         error={handBrew.handBrewError}
         errorCount={handBrew.handBrewErrorCount}

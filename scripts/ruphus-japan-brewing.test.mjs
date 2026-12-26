@@ -803,7 +803,7 @@ test('shop replies introduce an adaptation once and use the actual hot release c
 });
 
 test('fresh direct chat commands save or start one brew through the existing command store', async () => {
-  for (const text of ['Save that', "Let's brew it"]) for (const size of [undefined, '155']) {
+  for (const text of ['Save that', 'Save this as my recipe', "Let's brew it", 'Try it once', 'Try that recipe for one brew']) for (const size of [undefined, '155']) {
     const { run, bean, repository, store } = await scenario({ size, userText: request.replace('kalita', 'kalita 155'), dose: 20 });
     const result = await run();
     const message = { role: 'assistant', turnId, artifacts: result.artifacts };

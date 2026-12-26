@@ -6,7 +6,8 @@ import { fadeUp, spring } from '../lib/motion';
 import { Modal } from './Modal';
 import { Btn } from './Btn';
 import { BrewTimer } from './BrewTimer';
-import { shopForWaveSource } from '../data/waveSchedules.js';
+import { shopForWaveSource, waveSourceForShop } from '../data/waveSchedules.js';
+import { isLightRoast } from '../lib/recipeEvidence.js';
 import { DoseStepperCard } from './DoseStepperCard';
 import { Coffee, Droplets, Thermometer, RefreshCw, Play, Scale, Snowflake, ArrowLeft } from 'lucide-react';
 import { usePreferences } from '../hooks/useUserProfile';
@@ -30,7 +31,7 @@ import { buildRecipeLaunchContext, handBrewQuestion, handBrewRevisionReady } fro
 import { adaptedDoseBounds } from '../lib/ruphus/techniqueOptions.js';
 import { manualSourceDisplay, manualSourceGrindGuidance } from '../lib/manualSourceProjection.js';
 import { manualSourceRecipeView, sourceBrewerLabel } from '../lib/manualSourceRecipeView.js';
-import { currentPourOverTips, smallDoseTip } from '../lib/pourOverCoaching.js';
+import { currentPourOverTips, smallDoseTip, waveGrindAdvice } from '../lib/pourOverCoaching.js';
 import { slotForRecipe } from '../lib/brewSlots.js';
 
 const ICE_RULE       = C.frostBorder;
@@ -682,15 +683,19 @@ const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) =>
 };
 
 export const HandBrewModal = ({
-  open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, loading, error, errorCount = 0, phase, onRetry, onRetrySave = null, onRegenerate,
+  open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, onOpenSavedIced, loading, error, errorCount = 0, phase, onRetry, onRetrySave = null, onRegenerate,
   extraFooter, bean, attemptId = null, revisionId = null, provenanceSource = null, recipeProvenance = null, onStartTasting, onOpenRuphus = null, onDismissAttempt = null,
   userCoffeeGrams, onCoffeeGramsChange, onPersistDose,
   deviceKey, onKalitaSizeChange, onV60VariantChange, onKalitaIcedChillingMethodChange, onSaveTimingEvent, onSourceCoffeeGramsChange,
-  previewMode = false, previewPending = false, previewError = null, previewDoseError = null, previewStale = false, onPreviewStart, onPreviewSave, onTimerStart, autoStartAttempt = false,
+  previewMode: proposalView = false, savedDose = null, previewPending = false, previewError = null, previewDoseError = null, previewStale = false, onPreviewStart, onPreviewSave, onTimerStart, autoStartAttempt = false,
   sourceTimerState = null, onSourceTimerStateChange = null, sourceTimerBinding = null,
 }) => {
   const { preferences } = usePreferences();
   const { text, format } = useTemperature();
+  // A saved card opened from chat has the same fixed equipment as
+  // a proposal, but starts the standard timer without creating a trial.
+  const savedView = Number.isFinite(savedDose);
+  const previewMode = proposalView || savedView;
   const errorRef = useMessageInView(error, errorCount);
   const icedErrorRef = useMessageInView(icedError);
   // Older saved recipes hold the number as text, such as "93°C".
@@ -827,10 +832,11 @@ export const HandBrewModal = ({
 
   // Hot shop recipes have their own clock. Keep the separate iced recipe
   // available after a resize without converting a hot source to flash brew.
-  const waveIced = !!waveShop && !icedRecipeProp?.sourceProjection && !bean?.handBrewIcedRecipes?.kalita?.sourceProjection;
+  const waveIced = !!waveShop && !icedRecipeProp?.sourceProjection;
+  const savedIcedSource = bean?.handBrewIcedRecipes?.kalita?.sourceProjection;
   useEffect(() => {
-    if (open && icedMode && waveIced && !icedRecipeProp && !icedLoading && !icedError) onRetryIced?.();
-  }, [open, icedMode, waveIced, icedRecipeProp, icedLoading, icedError, onRetryIced]);
+    if (open && icedMode && waveIced && !savedIcedSource && !icedRecipeProp && !icedLoading && !icedError) onRetryIced?.();
+  }, [open, icedMode, waveIced, savedIcedSource, icedRecipeProp, icedLoading, icedError, onRetryIced]);
 
   const handleEnterIced = () => {
     setIcedMode(true);
@@ -871,7 +877,7 @@ export const HandBrewModal = ({
 
   const handleStartBrew = useCallback(async () => {
     const requestToken = ++startRequestRef.current;
-    if (previewMode) {
+    if (previewMode && !savedView) {
       await onPreviewStart?.();
       return;
     }
@@ -879,7 +885,7 @@ export const HandBrewModal = ({
     if (!open || requestToken !== startRequestRef.current) return;
     persistIfChanged();
     setTimerOpen(true);
-  }, [attemptId, onPreviewStart, onTimerStart, open, persistIfChanged, previewMode]);
+  }, [attemptId, onPreviewStart, onTimerStart, open, persistIfChanged, previewMode, savedView]);
 
   const handleStartIcedBrew = useCallback(() => {
     setTimerRecipeOverride(icedRecipe);
@@ -904,10 +910,13 @@ export const HandBrewModal = ({
   }, [attemptId, handleClose, onDismissAttempt]);
 
   useEffect(() => {
-    if (!open || previewMode || !autoStartAttempt || autoStartConsumedRef.current || !attemptId || !effectiveTimerReady) return;
+    // An explicit timer request opens the normal ready screen. Previews
+    // still require a confirmed attempt before they can start.
+    if (!open || proposalView || previewStale || !autoStartAttempt || autoStartConsumedRef.current
+      || (!attemptId && !savedView) || !effectiveTimerReady) return;
     autoStartConsumedRef.current = true;
     handleStartBrew();
-  }, [autoStartAttempt, attemptId, effectiveTimerReady, handleStartBrew, open, previewMode]);
+  }, [autoStartAttempt, attemptId, effectiveTimerReady, handleStartBrew, open, previewStale, proposalView, savedView]);
 
   const timerRecipe = icedMode ? (timerRecipeOverride || icedRecipe) : displayRecipe;
   const icedTimerSteps = useMemo(() => buildTimerSteps(icedRecipe), [icedRecipe]);
@@ -1007,7 +1016,9 @@ export const HandBrewModal = ({
             )}
             {displayRecipe.sourceAuthor && (
               <div data-source-attribution style={{ ...type.caption, color: C.textMuted, marginTop: 5 }}>
-                {displayRecipe.sourceAuthor} · source-backed method
+                {waveShop === 'glitch'
+                  ? `Based on GLITCH’s ${sourceExecution?.waveSchedule === 'glitch-four' ? 20 : 15}g Origami S recipe`
+                  : `${displayRecipe.sourceAuthor} · source-backed method`}
               </div>
             )}
           </div>
@@ -1071,6 +1082,11 @@ export const HandBrewModal = ({
             {directIcedRecipe && (!sourceProjection || displayRecipe.sourceIceLabel) && <ParamCard label="Recipe ice" value={displayRecipe.sourceIceLabel || `${displayRecipe.iceGrams}g`} icon={Snowflake} iconColor={C.frost} />}
             {(displayRecipe.ratio || displayRecipe.hotExtractionRatio) && <ParamCard label={directIcedRecipe ? (displayRecipe.ratio ? 'Total ratio' : 'Hot extraction ratio') : 'Ratio'} value={displayRatio || displayRecipe.hotExtractionRatio} icon={Scale} />}
           </div>
+          {savedView && displayRecipe.coffeeGrams !== savedDose && (
+            <div role="status" style={{ ...type.caption, color: C.textMuted, margin: '-4px 4px 14px' }}>
+              This brew only. Your saved recipe stays at {savedDose}g.
+            </div>
+          )}
           {directIcedRecipe && <div style={{ ...type.caption, color: C.textMuted, marginBottom: 14 }}>
             {sourceProjection
               ? `Source brew water: ${displayWaterLabel || 'native source amount'}.${displayRecipe.sourceIceLabel ? ` Source recipe ice: ${displayRecipe.sourceIceLabel}.` : ''} Native units are preserved; no mass equivalent is assumed.`
@@ -1137,7 +1153,7 @@ export const HandBrewModal = ({
               />
               {displayRecipe.sourceLineage?.grindAdaptation?.disclosure && (
                 <div data-grind-adaptation-disclosure style={{ ...type.caption, color: C.textMuted, marginTop: 8, lineHeight: 1.45 }}>
-                  Estimated starting grind for this technique and grinder. Adjust to taste.
+                  Estimated starting grind for this technique and grinder. {waveGrindAdvice(displayRecipe) || 'Adjust to taste.'}
                 </div>
               )}
               {recipe.recipePreview?.grindNormalization?.grinder === 'fellow-ode-gen2' && (
@@ -1331,6 +1347,12 @@ export const HandBrewModal = ({
             </Btn>
           )}
 
+          {onRegenerate && device === 'kalita' && !sourceProjection && mainMode === 'hot' && isLightRoast(roastLevel) && !previewMode && !attemptId && (
+            <Btn variant="secondary" disabled={doseUpdating} onClick={() => handleRegenerate(waveSourceForShop('glitch', recipe.kalitaSize || '185'))}
+              style={{ width: '100%', justifyContent: 'center', marginBottom: 10, minHeight: 44 }}>
+              Use GLITCH Wave recipe
+            </Btn>
+          )}
           {onRegenerate && waveShop && sourceProjection.sourceRevision === 1 && !previewMode && !attemptId && (
             <Btn variant="secondary" disabled={doseUpdating} onClick={() => handleRegenerate(sourceProjection.sourceId)}
               style={{ width: '100%', justifyContent: 'center', marginBottom: 10, minHeight: 44 }}>
@@ -1619,14 +1641,19 @@ export const HandBrewModal = ({
         <m.div ref={modalContentRef} {...fadeUp} style={{ textAlign: 'center', padding: '36px 8px' }}>
           <Snowflake size={30} color={C.frost} style={{ marginBottom: 14 }} />
           <div style={{ fontFamily: fonts.heading, fontSize: 18, fontWeight: 600, color: C.text, marginBottom: 8 }}>
-            {icedLoading ? 'Preparing iced recipe…' : 'Iced recipe unavailable'}
+            {icedLoading ? 'Preparing iced recipe…' : onOpenSavedIced ? 'Saved iced recipe' : 'Iced recipe unavailable'}
           </div>
           <div style={{ ...type.body, color: C.textMuted, lineHeight: 1.5, marginBottom: 16 }}>
             {icedLoading ? 'The hot recipe remains available while the independent iced profile loads.' : (icedError || 'Regenerate the independent iced profile to try again.')}
           </div>
+          {!icedLoading && onOpenSavedIced && (
+            <Btn onClick={() => { handleBackToHot(); onOpenSavedIced(); }} style={{ width: '100%', justifyContent: 'center', marginBottom: 8 }}>
+              Open saved iced recipe
+            </Btn>
+          )}
           {!icedLoading && onRetryIced && (
-            <Btn variant="ghost" onClick={onRetryIced} style={{ width: '100%', justifyContent: 'center' }} aria-label="Retry iced recipe">
-              <RefreshCw size={14} /> Retry iced recipe
+            <Btn variant="ghost" onClick={onRetryIced} style={{ width: '100%', justifyContent: 'center' }}>
+              <RefreshCw size={14} /> {onOpenSavedIced ? 'Replace with app iced recipe' : 'Retry iced recipe'}
             </Btn>
           )}
           <Btn variant="ghost" onClick={handleBackToHot} style={{ width: '100%', justifyContent: 'center', marginTop: 8 }} aria-label="Back to hot recipe">

@@ -1,5 +1,5 @@
 import { TECHNIQUE_SLOT_KEYS } from '../../src/lib/brewSlots.js';
-import { SHOP_COACHING, POUR_OVER_FEEDBACK, MAMEYA_FEEDBACK, SWITCH_FEEDBACK } from '../../src/lib/ruphus/shopCoaching.js';
+import { SHOP_COACHING, POUR_OVER_FEEDBACK, MAMEYA_FEEDBACK, SWITCH_FEEDBACK, WAVE_FEEDBACK } from '../../src/lib/ruphus/shopCoaching.js';
 
 // Base agent prompt. Since 2026-12-08 the production agent model (gpt-6-luna)
 // reads api/_lib/ruphusPromptGpt6Luna.js instead; this text is sent only by the
@@ -89,7 +89,7 @@ export function buildDynamicEvidenceBlock(evidence = {}) {
   const onSwitch = /switch/i.test(methodBinding?.displayName || methodBinding?.variant || '');
   const classic = methodBinding?.slot === 'v60_hot' && !onSwitch;
   const feedback = pourOver
-    ? `\n<POUR_OVER_FEEDBACK>\n${POUR_OVER_FEEDBACK}${classic ? '\n' + MAMEYA_FEEDBACK : onSwitch ? '\n' + SWITCH_FEEDBACK : ''}\n</POUR_OVER_FEEDBACK>`
+    ? `\n<POUR_OVER_FEEDBACK>\n${POUR_OVER_FEEDBACK}${classic ? '\n' + MAMEYA_FEEDBACK : onSwitch ? '\n' + SWITCH_FEEDBACK : methodBinding?.slot === 'kalita_hot' ? '\n' + WAVE_FEEDBACK : ''}\n</POUR_OVER_FEEDBACK>`
     : '';
   const coaching = /\b(?:mameya|glitch|leaves|pinn|origami|switch)\b/i.test(evidence.userText || '') || evidence.equipmentAnswer
     ? `\n<BREWER_COACHING>\n${SHOP_COACHING}

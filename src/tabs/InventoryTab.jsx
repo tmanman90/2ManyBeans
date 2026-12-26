@@ -561,6 +561,7 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
         icedError={handBrew.handBrewIcedError}
         icedUnsupported={handBrew.handBrewIcedUnsupported}
         onRetryIced={handBrew.onRetryIced}
+        onOpenSavedIced={handBrew.onOpenSavedIced}
         loading={handBrew.handBrewLoading}
         error={handBrew.handBrewError}
         errorCount={handBrew.handBrewErrorCount}

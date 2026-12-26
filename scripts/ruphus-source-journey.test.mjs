@@ -14,7 +14,7 @@ import { canonicalRecipeSnapshot } from '../src/lib/ruphus/legacyRecipeResolver.
 test('chat opening and dose edits preserve source lineage while replaying ratio adaptations', () => {
   const chat = readFileSync(new URL('../src/tabs/ChatTab.jsx', import.meta.url), 'utf8');
   const calls = chat.match(/createRecipePreview\(\{[^;]+?\}\)/g);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3, 'one-off saved dose, opening a proposal, and editing its dose');
   for (const call of calls) assert.doesNotMatch(call, /\b(?:ratio|targetRatio):/);
   const source = generateManualSourceTechniqueOption('kurasu-wave-155-2023', {}, {
     device: 'kalita', variant: 'wave', size: '155', model: 'Wave', filter: 'wave-155', mode: 'hot', dose: 13,

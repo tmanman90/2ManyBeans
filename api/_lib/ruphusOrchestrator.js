@@ -6,7 +6,7 @@ import { aggregateProviderRetryCount, aggregateProviderUsage } from './ruphusRol
 import { MAX_READS_PER_TURN, MAX_TOOL_ROUNDS } from './ruphusEvidence.js';
 import { clockLabel } from '../../src/lib/ruphus/techniqueOptions.js';
 import { mentionedMethodSlots } from '../../src/lib/ruphus/methodResolver.js';
-import { TECHNIQUE_SLOT_KEYS } from '../../src/lib/brewSlots.js';
+import { HAND_BREW_SLOT_KEYS, TECHNIQUE_SLOT_KEYS } from '../../src/lib/brewSlots.js';
 import { isOdeStep } from '../../src/lib/brewMethods.js';
 import { espressoSetupKey } from '../../src/lib/espressoRecipes.js';
 
@@ -107,6 +107,37 @@ function historicalTechniqueReadRequired({ userText = '', context = null, toolEv
       && (item?.sourceId || ['v60_technique', 'manual_source_technique'].includes(item?.techniqueExperiment?.kind))
       && (item?.proposalId || item?.artifactId));
   return review ? target : null;
+}
+
+// A destination is an owner-scoped read result, never a URL or action
+// supplied by the model. Only one unambiguous saved card can be opened.
+function savedRecipeLink(context, envelope, toolEvidence, artifacts) {
+  const targets = context?.__ruphusResolvedTargets;
+  if (artifacts.length || context?.currentReview || targets?.size !== 1
+    || (envelope && envelope.state !== 'answered')) return null;
+  const [target] = targets.values();
+  const { coffeeId, slotKey, coffeeRef, sourceHash, readRevision, before } = target;
+  if (!coffeeId || !sourceHash || !HAND_BREW_SLOT_KEYS.includes(slotKey) || !Number.isFinite(before?.coffeeGrams)
+    || (envelope?.coffeeRef && envelope.coffeeRef !== coffeeRef)
+    || (envelope?.slot && envelope.slot !== slotKey)
+    || (context.methodBinding?.slot && context.methodBinding.slot !== slotKey)
+    || (context.turnBinding?.status === 'locked' && context.turnBinding.coffeeRef !== coffeeRef)) return null;
+  const reads = toolEvidence.filter(item => item.name !== 'resolve_coffee');
+  if (reads.length !== 1) return null;
+  const { name, result } = reads[0];
+  if (result?.coffeeRef !== coffeeRef || result.ok === false || result.preparingNewConfiguration || result.currentReview) return null;
+  const selected = name === 'read_recipe' ? result.recipe : name === 'read_coffee_evidence' ? result.selectedRecipe : null;
+  if (!selected || selected.coffeeGrams !== before.coffeeGrams || (result.slot || result.method?.slot) !== slotKey) return null;
+  // "Open that" after discussing a one-off cup must never silently open
+  // today's different saved plan, or log that cup against its revision.
+  const lastCup = result.recentBrews?.find(row => row.status === 'completed');
+  if (name === 'read_coffee_evidence' && lastCup) {
+    const fields = ['coffeeGrams', 'waterGrams', 'kalitaSize', 'variant', 'technique', 'sourceId',
+      'sourceRevision', 'grindSize', 'grind', 'temperature', 'waterTemp', 'steps', 'stages'];
+    const cupIdentity = recipe => canonicalHash(fields.map(key => recipe?.[key] ?? null));
+    if (cupIdentity(lastCup.recipe) !== cupIdentity(selected)) return null;
+  }
+  return { coffeeId, slotKey, sourceHash, revisionId: readRevision || null, dose: before.coffeeGrams };
 }
 
 function cancelledError() {
@@ -1254,7 +1285,9 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
     throwIfCancelled();
     if (checked) send('text_delta', { text: checked });
     const timing = { firstFrameMs: firstFrameAt == null ? null : firstFrameAt - turnStartedAt, checkedReplyMs: performance.now() - turnStartedAt, readRoundMs: readRoundMs || null, regenerationCount: trace.regenerations.length };
-    send('turn_completed', { text: checked, ...(responseEnvelope?.state ? { state: responseEnvelope.state } : {}), timing });
+    const recipeLink = savedRecipeLink(context, responseEnvelope, toolEvidence, artifacts);
+    send('turn_completed', { text: checked, ...(responseEnvelope?.state ? { state: responseEnvelope.state } : {}),
+      ...(recipeLink ? { recipeLink } : {}), timing });
     const emittedArtifacts = artifacts.map((artifact) => ({ type: 'artifact_ready', artifact }));
     return { ok: true, turnId, text: checked, state: responseEnvelope?.state || null, intent: responseEnvelope?.intent || null, artifacts, toolCalls, toolNames, proposalIds, trace, timing, requestId: response?.requestId || null, model: response?.model || null, ...accounting(), grader: gradeReply({ reply: checked, userTurn: userText, trace, frames: emittedArtifacts, previewReady: context?.proposalState?.previewReady === true }) };
     }

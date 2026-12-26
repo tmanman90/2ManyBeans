@@ -667,6 +667,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
         icedError={handBrew.handBrewIcedError}
         icedUnsupported={handBrew.handBrewIcedUnsupported}
         onRetryIced={handBrew.onRetryIced}
+        onOpenSavedIced={handBrew.onOpenSavedIced}
         loading={handBrew.handBrewLoading}
         error={handBrew.handBrewError}
         errorCount={handBrew.handBrewErrorCount}

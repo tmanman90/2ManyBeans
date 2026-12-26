@@ -7,6 +7,14 @@ test('Wave size overrides old focus without treating paper or water as the brewe
   assert.equal(explicitMethodFromText('Use iced Wave 155'), 'kalita_iced');
   assert.equal(resolveMethod({ userText: 'Wave 185 at 20g', launchItem: { method: 'v60_hot' } }).slot, 'kalita_hot');
   assert.equal(explicitMethodFromText('Origami with Wave 155 paper'), null);
+  for (const input of ['Wave', 'My Wave came out flat', 'I brewed it on the Wave', 'Wave recipe for jar 2']) {
+    assert.equal(resolveMethod({ userText: input, launchItem: { method: 'v60_hot' } }).slot, 'kalita_hot');
+  }
+  assert.equal(explicitMethodFromText('The iced Wave recipe'), 'kalita_iced');
+  assert.equal(explicitMethodFromText('V60, not my Wave'), 'v60_hot');
+  for (const input of ['Origami with Wave filters', 'I used Third Wave Water', 'a third wave recipe', 'with Wave 155 paper']) {
+    assert.equal(explicitMethodFromText(input), null);
+  }
   assert.equal(explicitKalitaSizeFromText('Use Wave 185, not Wave 155'), '185');
   assert.equal(explicitKalitaSizeFromText('Kalita Wave 155 or Wave 185?'), null);
   assert.equal(explicitKalitaSizeFromText('Use Wave 155 filters with the Origami S'), null);
