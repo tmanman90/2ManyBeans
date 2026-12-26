@@ -1,6 +1,6 @@
 import { descriptorForMicrons, grinderSettingToMicrons, quantizeGrinderSetting, GRINDER_MICRON_SCALES } from './brewMethods.js';
-import { brewRoastBand } from './recipeEvidence.js';
-import { GLITCH_BED_CUE, GLITCH_BED_CUE_MAX_DOSE, GLITCH_V60_LIFT, MAMEYA_TIP, YIELD_TIP } from './pourOverCoaching.js';
+import { brewRoastBand, isLightRoast } from './recipeEvidence.js';
+import { GLITCH_CARD_GRIND_MICRONS, GLITCH_BED_CUE, GLITCH_BED_CUE_MAX_DOSE, GLITCH_V60_LIFT, MAMEYA_TIP, YIELD_TIP } from './pourOverCoaching.js';
 import { buildTimerSteps, isInstantLift, validTimerEnd } from './brewTimerSteps.js';
 import { V60_DOSE_BOUNDS } from '../data/v60Configuration.js';
 import { V60_SOURCE_REGISTRY_VERSION, V60_RULES, V60_SOURCES, V60_TECHNIQUES, sourceById, isKnownV60ParameterSource } from '../data/v60SourceRegistry.js';
@@ -72,12 +72,6 @@ function executableSourceRecipe(recipe) {
   }
   const expectedWater = round(recipe.doseGrams * recipe.ratio);
   return recipe.steps.at(-1).waterTotal === expectedWater && recipe.guideSeconds > lastTime ? recipe : null;
-}
-
-// The app's hot Classic preference. A process or missing research should
-// never disqualify a light roast. Keep transitional roasts separate.
-function isLightRoast(roast) {
-  return brewRoastBand(roast) === 'light' && !/medium/i.test(roast);
 }
 
 export function isMameyaV60Family(intent = {}) {
@@ -191,7 +185,7 @@ export function v60TechniqueGrindBaselineMicrons(techniqueOrId) {
       : id === 'mameya-three-pour' || id === 'leaves-v60-card' ? 800
       // Glitch names no grind for these; its 2022 guide says medium, the
       // owner's 2023 slide medium-coarse, and its sample bags read medium.
-      : id === 'glitch-card' || id === 'glitch-v60-guide' ? 800
+      : id === 'glitch-card' || id === 'glitch-v60-guide' ? GLITCH_CARD_GRIND_MICRONS
       // Mameya's cards: 中細挽き (medium-fine) for light, 中挽 (medium) for dark.
       : id === 'mameya-card-five' ? 750
       : id === 'mameya-card-six' ? 850

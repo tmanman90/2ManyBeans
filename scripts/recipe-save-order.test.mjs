@@ -9,6 +9,7 @@ import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/technique
 import { generateV60Recipe, generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 import { buildSourceContextHash } from '../src/lib/sourceInsights.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
+import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { generateSd1Recipe } from '../src/lib/sd1Generation.js';
 import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
 
@@ -35,7 +36,7 @@ const entry = `
     window.__refetch = refetch;
     window.__brew = (device) => h.handleBrewHandBrew(beans[0], null, false, device);
     window.__close = h.closeHandBrewModal;
-    window.__minus = () => h.handleCoffeeGramsChange(h.userCoffeeGrams - 1);
+    window.__minus = () => window.__dose(h.userCoffeeGrams - 1);
     window.__sourceDose = h.handleSourceCoffeeGramsChange;
     window.__dose = (grams) => (h.handBrewRecipe.sourceProjection ? h.handleSourceCoffeeGramsChange : h.handleCoffeeGramsChange)(grams);
     window.__update = (fields) => updateBean(beans[0].id, fields);
@@ -45,7 +46,7 @@ const entry = `
     return <HandBrewModal open={h.handBrewModal} onClose={h.closeHandBrewModal} recipe={h.handBrewRecipe} bean={bean}
       loading={h.handBrewLoading} error={h.handBrewError} errorCount={h.handBrewErrorCount} icedRecipe={h.handBrewIcedRecipe} icedLoading={h.handBrewIcedLoading} icedError={h.handBrewIcedError} onRetry={h.onRetry} onRetrySave={h.onRetrySave}
       userCoffeeGrams={h.userCoffeeGrams} onCoffeeGramsChange={h.handleCoffeeGramsChange}
-      onRegenerate={h.onRegenerate} onRetryIced={h.onRetryIced} onKalitaSizeChange={h.handleKalitaSizeChange} onV60VariantChange={h.handleV60VariantChange} onSourceCoffeeGramsChange={h.handleSourceCoffeeGramsChange} onOpenRuphus={() => {}} />;
+      onRegenerate={h.onRegenerate} onRetryIced={h.onRetryIced} onOpenSavedIced={h.onOpenSavedIced} onKalitaSizeChange={h.handleKalitaSizeChange} onV60VariantChange={h.handleV60VariantChange} onSourceCoffeeGramsChange={h.handleSourceCoffeeGramsChange} onOpenRuphus={() => {}} />;
   }
   function Inventory() {
     const { beans, updateBean } = useAppData('user-1');
@@ -72,7 +73,7 @@ const mocks = {
   'useUserProfile.jsx': `const preferences = { brewMethod: new URLSearchParams(location.hash.slice(1)).get('brewer') || 'v60', grinder: 'fellow-ode-gen2', v60Variant: new URLSearchParams(location.hash.slice(1)).get('variant') || 'classic' };
     export const usePreferences = () => ({ preferences, updatePreferences: async () => {} });`,
   'AuthContext.jsx': 'export const useAuthContext = () => ({ user: { uid: "user-1" } });',
-  'usePaywall.jsx': 'export const usePaywall = () => ({ requirePlan: async () => true });',
+  'usePaywall.jsx': 'export const usePaywall = () => ({ hasPro: !window.__limited, requirePlan: async () => { window.__checkedPlan = true; return !window.__limited; } });',
   'SubscriptionContext.jsx': 'export const useSubscription = () => ({ hasPro: true, hasUltra: true, planKnown: true });',
   'beanResearch.js': 'export const researchBean = async () => null; export const buildBeanDescription = () => "";',
 };
@@ -148,7 +149,10 @@ test('recipe saves', async (t) => {
     page.setDefaultTimeout(8000);
     await page.goto(`${url}/?${platform}#variant=${variant}`);
     await page.waitForFunction(() => window.__state?.beans === 1);
-    const saved = () => control.store.getBean(BEAN_ID).handBrewRecipes?.[device]?.coffeeGrams;
+    const saved = () => {
+      const stored = control.store.getBean(BEAN_ID).handBrewRecipes?.[device];
+      return stored?.sourceProjection ? stored.userCoffeeGrams : stored?.coffeeGrams;
+    };
     const ask = page.getByRole('button', { name: 'Ask Ruphus about this recipe' });
     const push = () => page.evaluate(() => Promise.all((window.__push || []).map((send) => send())));
     // Save a first recipe and reopen it, so there is a revision to build on.
@@ -365,14 +369,15 @@ test('recipe saves', async (t) => {
     });
 
     // 2026-12-25: a dose change swapped the card Tal picked for the app's own.
-    const seedOpen = async (sub, device, fields) => {
+    const seedOpen = async (sub, device, fields, { limited = false } = {}) => {
       const { control, server, url } = await startServer(script);
       sub.after(() => { server.closeAllConnections(); server.close(); });
       const bean = control.store.getBean(BEAN_ID);
       const sourceContextHash = buildSourceContextHash({ id: BEAN_ID, ...bean });
-      control.store.seedBean(BEAN_ID, { ...bean, ...fields(sourceContextHash) });
+      control.store.seedBean(BEAN_ID, { ...bean, ...fields(sourceContextHash, bean) });
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       page.setDefaultTimeout(8000);
+      if (limited) await page.addInitScript(() => { window.__limited = true; });
       const launch = async () => {
         await page.goto(`${url}/?native`);
         await page.waitForFunction(() => window.__state?.beans === 1);
@@ -466,6 +471,38 @@ test('recipe saves', async (t) => {
       await until(() => saved().handBrewRecipes.kalita.userCoffeeGrams === 19, 'hot source kept at the chosen dose');
     });
 
+    await t.test('opening a cached light Wave needs no upgrade while Pro access is absent or pending', async (sub) => {
+      const { page, saved } = await seedOpen(sub, 'kalita', (sourceContextHash, bean) => {
+        const old = generateKalitaRecipe(buildExtractionIntent(bean, bean.beanResearch), { size: '185', dose: 20, grinder });
+        const recipe = { ...old, sourceContextHash, userCoffeeGrams: 20, generatedAt: '2026-12-25T00:00:00.000Z', grinder };
+        return { handBrewRecipes: { kalita: recipe } };
+      }, { limited: true });
+      await page.getByRole('button', { name: 'Start brew timer' }).waitFor();
+      assert.ok(!await page.evaluate(() => window.__checkedPlan));
+      assert.equal(saved().handBrewRecipes.kalita.generatedAt, '2026-12-25T00:00:00.000Z');
+    });
+
+    await t.test('an untouched light Wave upgrades once, resizes in either direction and reopens at the chosen dose', async (sub) => {
+      const { page, saved, launch } = await seedOpen(sub, 'kalita', (sourceContextHash, bean) => {
+        const old = generateKalitaRecipe(buildExtractionIntent(bean, bean.beanResearch), { size: '185', dose: 20, grinder });
+        const recipe = { ...old, sourceContextHash, userCoffeeGrams: 20, generatedAt: '2026-12-25T00:00:00.000Z', grinder };
+        return { handBrewRecipes: { kalita: recipe } };
+      });
+      const card = () => saved().handBrewRecipes.kalita;
+      await until(() => card()?.sourceId === 'glitch-origami-wave-185-guide', 'light roast migrated');
+      const revision = saved().activeRevisionIds.kalita_hot;
+      await page.getByText('320g', { exact: true }).waitFor();
+      await page.getByText(/gaps between them/).waitFor();
+      for (const dose of [15, 20, 15]) {
+        await page.evaluate((grams) => window.__dose(grams), dose);
+        await until(() => card().userCoffeeGrams === dose, 'serving dose saved');
+        await launch();
+        await page.getByText(`${dose * 16}g`, { exact: true }).waitFor();
+        await page.getByText(dose === 15 ? /2:20.*2:30/ : /gaps between them/).first().waitFor();
+        assert.equal(saved().activeRevisionIds.kalita_hot, revision);
+      }
+    });
+
     // Tal, 2026-12-25: a hot Kalita at 10g or 11g is drained by 2:00.
     await t.test('a saved 10g Kalita recipe opens with the new time, keeps its grind, and is not rebuilt', async (sub) => {
       const { page, saved, dose, launch } = await seedOpen(sub, 'kalita', (sourceContextHash) => {
@@ -479,6 +516,7 @@ test('recipe saves', async (t) => {
       await page.getByText('This time is our estimate for 10g on a Wave 185. We found no published recipe for it.').waitFor();
       await page.getByText(/Aim to finish by 2:00 \(our estimate for 10g on a Wave 185\)/).waitFor();
       await page.getByText('5.2', { exact: false }).first().waitFor();
+      await page.getByRole('button', { name: 'Use GLITCH Wave recipe' }).waitFor();
       assert.equal(await page.getByText(/2:45|3:05/).count(), 0);
       // Saved again, by a dose write that sends no recipe: the old time in the
       // stored copy does not come back on screen.
@@ -506,9 +544,32 @@ test('recipe saves', async (t) => {
       if (process.env.SHEET_SHOTS) await page.screenshot({ path: `${process.env.SHEET_SHOTS}/kalita-11g-timer.png` });
     });
 
+    await t.test('a saved iced card survives opening and resizing the light Wave until explicitly replaced', async (sub) => {
+      const iced = { ...shop('yamatoya-wave-155-iced-2024', { device: 'kalita', mode: 'iced', size: '155', dose: 20 }) };
+      const { page, saved, launch } = await seedOpen(sub, 'kalita', () => ({ handBrewIcedRecipes: { kalita: iced } }));
+      await until(() => saved().handBrewRecipes?.kalita?.sourceRevision === 2, 'first light Wave card');
+      await launch();
+      await page.evaluate(() => window.__dose(15));
+      await until(() => saved().handBrewRecipes.kalita.userCoffeeGrams === 15, 'new hot serving');
+      await page.getByRole('button', { name: /Iced Kalita/i }).click();
+      await page.getByText(/saved iced card.*20g/).waitFor();
+      assert.deepEqual(saved().handBrewIcedRecipes.kalita, iced);
+      await page.getByRole('button', { name: 'Open saved iced recipe' }).click();
+      await page.getByText('20g', { exact: true }).first().waitFor();
+      await page.getByText(/Wave 155 · Iced/i).waitFor();
+      await page.getByRole('button', { name: 'Start brew timer' }).waitFor();
+      assert.equal(saved().handBrewRecipes.kalita.userCoffeeGrams, 15);
+      assert.deepEqual(saved().handBrewIcedRecipes.kalita, iced);
+      await launch();
+      await page.getByRole('button', { name: /Iced Kalita/i }).click();
+      await page.getByRole('button', { name: 'Replace with app iced recipe' }).click();
+      await until(() => saved().handBrewIcedRecipes.kalita.coffeeGrams === 15, 'iced recipe only replaced on request');
+      assert.equal(saved().handBrewRecipes.kalita.sourceRevision, 2);
+    });
+
     await t.test('a saved iced card survives opening and resizing the hot recipe', async (sub) => {
       const iced = { ...generateManualSourceTechniqueOption('yamatoya-wave-155-iced-2024', {}, { device: 'kalita', variant: 'wave', size: '155', mode: 'iced', grinder }).recipe, grinder };
-      const { page, saved, state, dose, launch } = await seedOpen(sub, 'kalita', () => ({ handBrewIcedRecipes: { kalita: iced } }));
+      const { page, saved, state, dose, launch } = await seedOpen(sub, 'kalita', () => ({ roastLevel: 'Medium', handBrewIcedRecipes: { kalita: iced } }));
       await until(() => saved().handBrewRecipes?.kalita, 'first hot recipe');
       await launch();
       const card = saved().handBrewIcedRecipes.kalita;

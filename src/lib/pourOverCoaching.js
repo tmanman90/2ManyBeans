@@ -1,5 +1,26 @@
 export const MAMEYA_TIP = 'Treat the lift time as a starting point. If you like the cup, keep the recipe even if water sits high. If it tastes too intense, bitter or drying, try a slightly coarser grind with the same pour times.';
 export const WAVE_TIP = 'Lift when the steady stream slows to drips. If you like the cup, keep the recipe even if it drains early or late. If it drains slowly and tastes dry, try one step coarser. If it runs fast and tastes sour, try one step finer.';
+// The printed GLITCH card gives no grind. Both the V60 adaptation and Wave
+// 155 use this home estimate before the bean's grind adjustment.
+export const GLITCH_CARD_GRIND_MICRONS = 800;
+
+// The technique comes from the shop. These are app estimates, including
+// when quantization lands on the same dial mark as the unadjusted target.
+export function waveGrindAdvice(recipe) {
+  const projection = recipe?.sourceProjection;
+  if (!projection?.sourceId?.startsWith('glitch-origami-wave-')) return null;
+  const adaptation = recipe.sourceLineage?.grindAdaptation;
+  if (!adaptation || projection.adaptation?.controls?.grindMicrons != null) return null;
+  const reasons = new Set(Array.isArray(adaptation.reasonCodes) ? adaptation.reasonCodes : []);
+  if (reasons.has('EXPLICIT_FLOW_RISK_GUARD') || reasons.has('LOW_AGITATION_GUIDANCE')) {
+    return 'Keep the spout low and the circles small to help the bed drain evenly.';
+  }
+  if (reasons.has('HIGH_SOLUBILITY_GENTLE_EXTRACTION')) {
+    return 'Use a gentle stream and skip the swirl. Taste for fruit and a clean finish.';
+  }
+  if (adaptation.adjustmentMicrons < 0) return 'This bean gets a slightly finer grind estimate. Taste for sweetness as the cup cools.';
+  return null;
+}
 
 // Glitch at 10-12g ends on the bed, not on the clock: its barista takes the
 // server away with coffee still on the bed, and a thin bed drains at its own

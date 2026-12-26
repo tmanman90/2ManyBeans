@@ -11,7 +11,8 @@ import { generateHandBrewRecipe, repairHandBrewRecipe } from '../lib/handbrew';
 import { buildSourceContextHash } from '../lib/sourceInsights';
 import { normalizeRecipeEvidence } from '../lib/recipeEvidence';
 import { buildExtractionIntent } from '../lib/extractionIntent';
-import { generateKalitaHotForBean } from '../lib/kalitaGeneration.js';
+import { generateKalitaHotForBean, shouldRefreshKalitaDefault } from '../lib/kalitaGeneration.js';
+import { createRecipePreview } from '../lib/ruphus/recipePreview.js';
 import { shopForWaveSource } from '../data/waveSchedules.js';
 import { kalitaDoseBounds } from '../data/kalitaConfiguration.js';
 import { KALITA_ENGINE_VERSION, KALITA_RULES_VERSION, KALITA_PHASE_CONTRACT_VERSION, validateKalitaCandidate, withKalitaDoseFinish } from '../lib/kalitaAdapter';
@@ -60,7 +61,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
   }, []);
 
   const { preferences, updatePreferences } = usePreferences();
-  const { requirePlan } = usePaywall();
+  const { requirePlan, hasPro } = usePaywall();
   const [handBrewModal, setHandBrewModal] = useState(false);
   const [handBrewRecipe, setHandBrewRecipe] = useState(null);
   const [handBrewIcedRecipe, setHandBrewIcedRecipe] = useState(null);
@@ -258,11 +259,11 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
   };
 
   // An iced shop card someone saved stays saved. The app's own iced recipe
-  // replaces it only when they ask for one with Retry.
+  // replaces it only when they explicitly choose the replacement.
   const keepSavedIcedCard = (card) => {
     setHandBrewIcedRecipe(null);
     setHandBrewIcedLoading(false);
-    setHandBrewIcedError(`Your saved iced card, ${card.techniqueLabel || card.title}, is still saved at ${card.userCoffeeGrams ?? card.coffeeGrams}g, but this screen can't show it yet. Retry replaces it with the app's own iced recipe.`);
+    setHandBrewIcedError(`Your saved iced card, ${card.techniqueLabel || card.title}, uses ${card.userCoffeeGrams ?? card.coffeeGrams}g. It has its own dose and pours.`);
   };
 
   // Making a new recipe is Pro. Also false when the user opened another
@@ -370,11 +371,16 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     const cachedCandidate = withKalitaDoseFinish(keyedRecipe ||
       (legacyRecipe && (legacyRecipe.device || 'v60') === device ? legacyRecipe : null));
     const kalitaCacheEligible = device !== 'kalita' || cachedCandidate?.candidate === true;
-    const cached = kalitaCacheEligible
+    let cached = kalitaCacheEligible
       && (recipeMatchesSource(bean, cachedCandidate)
         || (keyedRecipe && !keyedRecipe.sourceContextHash && activeHandBrewChoice(bean, device)))
       && candidateMatchesConfiguration(cachedCandidate, device, candidateDose, activePreferences, bean)
       ? cachedCandidate : null;
+    // Never gate opening a usable card on an automatic recipe upgrade.
+    if (hasPro && cached && device === 'kalita' && !forceRegenerate) {
+      const evidence = normalizeRecipeEvidence(bean, requestResearch);
+      if (shouldRefreshKalitaDefault(bean, cached, buildExtractionIntent(evidence), evidence)) cached = null;
+    }
 
     const candidateIced = bean.handBrewIcedRecipes?.[device];
     // Iced Switch is out of scope (plan Scope Boundaries): a Switch hot
@@ -390,10 +396,12 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
         : undefined;
     if (!forceRegenerate && cachedCandidate?.sourceProjection) {
       const sourceIsSwitch = cachedCandidate.device === 'v60' && cachedCandidate.variant === 'switch';
+      const separateWaveCard = shopForWaveSource(cachedCandidate.sourceId) && candidateIced?.sourceProjection;
       showSavedSourceRecipe(bean, cachedCandidate, {
         icedUnsupported: sourceIsSwitch,
-        icedRecipe: !sourceIsSwitch && (candidateIced?.sourceProjection || candidateIcedValid) ? candidateIced : null,
+        icedRecipe: !sourceIsSwitch && !separateWaveCard && (candidateIced?.sourceProjection || candidateIcedValid) ? candidateIced : null,
       });
+      if (separateWaveCard) keepSavedIcedCard(candidateIced);
       return;
     }
     if (canUseCachedHotRecipe({
@@ -510,10 +518,14 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     let research = requestResearch;
     let generatedAt;
     let immediateKalita = null;
-    const makeKalita = (intent, evidence) => generateKalitaHotForBean({
-      intent, evidence, selectedSourceId: generationOverrides.technique,
-      configuration: { size: activePreferences?.kalitaSize, dose: candidateDose, grinder: grinderKey },
-    });
+    const makeKalita = (intent, evidence) => {
+      const configuration = { size: activePreferences?.kalitaSize, dose: candidateDose, grinder: grinderKey };
+      const prior = generationOverrides.doseRecipe;
+      if (generationOverrides.keepCard && prior?.candidate && !prior.sourceProjection) {
+        return createRecipePreview({ recipe: prior, dose: candidateDose, configuration });
+      }
+      return generateKalitaHotForBean({ intent, evidence, selectedSourceId: generationOverrides.technique, configuration });
+    };
     if (device === 'kalita' && !research) {
       try {
         const evidence = normalizeRecipeEvidence(bean, null);
@@ -572,7 +584,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
           shadowCandidate = immediateKalita?.recipe || makeKalita(sharedIntent, evidence);
           recipe = candidateMode === 'candidate' ? shadowCandidate : null;
         } catch (candidateError) {
-          if (shopForWaveSource(generationOverrides.technique)) throw candidateError;
+          if (generationOverrides.keepCard || shopForWaveSource(generationOverrides.technique)) throw candidateError;
           console.warn('[handBrew] Kalita candidate failed; falling back to GPT:', candidateError?.message || candidateError);
         }
       }
@@ -580,7 +592,9 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       let icedGenerationError = null;
       const preserveIced = !forceRegenerate || generationOverrides.keepCard || shopForWaveSource(recipe?.sourceId);
       const savedIcedCard = !isV60Switch && preserveIced && candidateIced?.sourceProjection ? candidateIced : null;
-      if (device === 'kalita' && candidateMode === 'candidate' && !savedIcedCard) {
+      // A new hot default must not replace a compatible saved iced recipe.
+      const keepIced = !forceRegenerate && candidateIcedValid;
+      if (device === 'kalita' && candidateMode === 'candidate' && !savedIcedCard && !keepIced) {
         const icedResult = generateKalitaIcedWithFallback({
           intent: sharedIntent,
           configuration: {
@@ -597,8 +611,6 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       // request skips iced generation entirely rather than falling through
       // to the classic V60 02 iced engine, which would silently pair a
       // classic-derived iced recipe with a Switch hot recipe.
-      // A new hot default must not replace a compatible saved iced recipe.
-      const keepIced = !forceRegenerate && device === 'v60' && candidateIcedValid;
       if (keepIced) {
         setHandBrewIcedRecipe(candidateIced);
       } else if (device === 'v60' && candidateMode === 'candidate' && !isV60Switch && !savedIcedCard) {
@@ -911,9 +923,14 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       const preview = previewSavedSourceDose(handBrewRecipe, newDose);
       setUserCoffeeGrams(preview.coffeeGrams);
       setHandBrewRecipe(preview);
-      setHandBrewIcedRecipe(null);
-      setHandBrewIcedError(null);
-      setHandBrewIcedLoading(false);
+      const savedIced = handBrewBean?.handBrewIcedRecipes?.kalita;
+      if (shopForWaveSource(preview.sourceId) && savedIced?.sourceProjection) {
+        keepSavedIcedCard(savedIced);
+      } else {
+        setHandBrewIcedRecipe(null);
+        setHandBrewIcedError(null);
+        setHandBrewIcedLoading(false);
+      }
       setHandBrewError(null);
       saveDoseSoon(preview.coffeeGrams, preview);
     } catch (err) {
@@ -947,6 +964,20 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     }
   };
 
+  const separateIced = handBrewBean?.handBrewIcedRecipes?.[handBrewRecipe?.device];
+  const openSavedIced = !attemptContext && handBrewIcedError && !handBrewIcedRecipe
+    && separateIced?.sourceProjection && separateIced.mode === 'iced' && separateIced.device === handBrewRecipe?.device
+    ? () => {
+      // A delayed hot dose write must never reset the open iced sheet.
+      if (doseDebounceRef.current) {
+        clearTimeout(doseDebounceRef.current);
+        doseDebounceRef.current = null;
+        void persistDose(userCoffeeGrams, handBrewRecipe);
+      }
+      setUserCoffeeGrams(separateIced.userCoffeeGrams ?? separateIced.coffeeGrams);
+      showSavedSourceRecipe(handBrewBean, separateIced, { icedUnsupported: true });
+    } : undefined;
+
   const saveTimingEvent = useCallback(async (snapshot) => {
     if (!handBrewBean?.id || !saveHandBrewTiming) return { status: 'ephemeral' };
     if (timingSaveInFlightRef.current) return timingSaveInFlightRef.current;
@@ -976,6 +1007,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     persistDose,
     saveTimingEvent,
     onRetrySave: failedSave ? retrySave : undefined,
+    onOpenSavedIced: openSavedIced,
     onRetryIced: regenerateIced,
     onRetry: handBrewBean ? () => handleBrewHandBrew(handBrewBean, handBrewResearch, false, handBrewRecipe?.device, {
       chillingMethod: handBrewRecipe?.device === 'kalita' ? handBrewIcedRecipe?.chillingMethod : undefined,

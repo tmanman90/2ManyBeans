@@ -2,6 +2,14 @@
 
 26 December 2026
 
+## Which recipe opens
+
+For a light roast from any roaster, a new hot Kalita starts with the GLITCH adaptation. Wave 155 starts at 15 g and Wave 185 at 20 g. A chosen serving overrides those defaults. GLITCH coffees retain their own shop route at other roast levels.
+
+The bean still influences the starting grind and pouring advice. The [selection rule](../../src/lib/kalitaGeneration.js) keeps explicit methods, including Mameya. Brew can update a previous automatic recipe when it can reproduce every original setting. It leaves unverified or customized cards alone. There is no bulk rewrite.
+
+The [Ruphus workflow](ruphus-barista-workflow-2026-12-26.md) explains what chat reads before it advises or opens a saved card.
+
 ## What GLITCH changed at 20 g
 
 GLITCH gave two different recipes for the Origami S. Each uses 16 g of water per gram of coffee. Start the clock with the first water.

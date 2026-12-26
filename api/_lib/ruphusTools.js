@@ -39,7 +39,9 @@ import { RUPHUS_OPENAI_MODEL } from './ruphusProviders/openai.js';
 import { V60_ICED_RULES } from '../../src/data/v60IcedSourceRegistry.js';
 import { KALITA_ICED_RULES } from '../../src/data/kalitaIcedSourceRegistry.js';
 import { manualSourceRecipeView, sourceTemperatureGuidance } from '../../src/lib/manualSourceRecipeView.js';
-import { glitchWaveTemperatureRange, manualSourceGrindGuidance } from '../../src/lib/manualSourceProjection.js';
+import { waveGrindAdvice } from '../../src/lib/pourOverCoaching.js';
+import { shopForWaveSource } from '../../src/data/waveSchedules.js';
+import { glitchWaveTemperatureRange, manualSourceGrindGuidance, sourceGrindBaseline } from '../../src/lib/manualSourceProjection.js';
 import { normalizeRecipeEvidence } from '../../src/lib/recipeEvidence.js';
 import { buildExtractionIntent } from '../../src/lib/extractionIntent.js';
 import { espressoRecipeFingerprint, editEspressoRecipe, resolveEspressoRecipe, validateEspressoRecipe, espressoSetupKey } from '../../src/lib/espressoRecipes.js';
@@ -255,8 +257,9 @@ const sourceControlAvailability = (recipe) => {
   if (Number.isFinite(projection.coffeeGrams) && Number.isFinite(projection.water?.value)) allowedControls.push('ratio');
   const temperatureRange = glitchWaveTemperatureRange(projection.sourceSnapshot);
   if (Number.isFinite(projection.temperature?.value) || temperatureRange) allowedControls.push('temperature');
-  // The SD1 sources give no microns; its grind moves from the app's estimate.
-  if (Number.isFinite(projection.grind?.microns) || Number.isFinite(projection.sourceSnapshot?.appGrindMicrons) || projection.equipment?.brewer === 'sd1') allowedControls.push('grind');
+  // Older saved cards put the grind on the projection. SD1 and GLITCH
+  // can also use an app estimate when the source gives no dial mark.
+  if (Number.isFinite(projection.grind?.microns) || Number.isFinite(sourceGrindBaseline(projection.sourceSnapshot))) allowedControls.push('grind');
   const doseBounds = adaptedDoseBounds(projection.sourceSnapshot);
   if (Number.isFinite(projection.coffeeGrams) && doseBounds) allowedControls.push('servingDoseGrams');
   if (!allowedControls.length) return null;
@@ -512,7 +515,7 @@ function generatedFirstRecipe(context, slotKey, change, servingDose, extraction 
       || text.match(/\bswitch\s*(0?[23])\b/i)?.[1]?.padStart(2, '0') || null;
   const boundKalitaSize = equipmentAnswer?.size
     || boundDisplay.match(/\b(?:kalita|wave)\s*(155|185)\b/i)?.[1]
-    || requestedKalitaSize(text) || null;
+    || requestedKalitaSize(text) || (context.__ruphusServerSnapshot || context.rotationSnapshot)?.setup?.kalitaSize || null;
   const defaultDose = slotKey === 'sd1_hot' ? SD1_CONFIGURATION.defaultDose
     : slotKey === 'kalita_hot' && boundKalitaSize ? kalitaDefaultDose(boundKalitaSize) : 15;
   const dose = servingDose ?? (change?.control === 'dose' ? Number(change.value) : explicitDose ? Number(explicitDose) : defaultDose);
@@ -770,6 +773,19 @@ function modelRecipe(recipe) {
 // The saved recipe as the app shows it. The saved copy, and its hash, keep the
 // finish they were stored with. Brew history stays as brewed.
 const savedModelRecipe = (recipe) => modelRecipe(withKalitaDoseFinish(recipe));
+
+// The projection also contains the unscaled reference and several copies
+// of the stages. Give the coach just the schedule for this cup. Commands
+// and validation continue to use the full, privately held snapshot.
+function recipeForAdvice(recipe) {
+  const projection = recipe?.sourceProjection;
+  if (!projection?.sourceExecution || !shopForWaveSource(projection.sourceId)) return recipe;
+  const result = { ...recipe };
+  delete result.sourceProjection;
+  delete result.sourceLineage;
+  result.adaptation = recipe.sourceLineage?.adaptation || projection.adaptation?.disclosure || null;
+  return result;
+}
 function withoutMethodFocus(ledger) {
   if (!Array.isArray(ledger?.entries)) return ledger;
   return { ...ledger, entries: ledger.entries.filter((entry) => entry?.kind !== 'method_focus') };
@@ -1174,7 +1190,8 @@ function techniqueDraftRecipe(context, saved, slotKey, coffeeId) {
   if (slotKey === 'kalita_hot') {
     const requestedSize = equipmentAnswer?.slot === 'kalita_hot' ? equipmentAnswer.size : requestedKalitaSize(text);
     const size = requestedSize || current?.kalitaSize || current?.size
-      || (context.methodBinding?.slot === slotKey && context.methodBinding.displayName?.match(/Kalita (155|185)$/)?.[1]);
+      || (context.methodBinding?.slot === slotKey && context.methodBinding.displayName?.match(/Kalita (155|185)$/)?.[1])
+      || (context.__ruphusServerSnapshot || context.rotationSnapshot)?.setup?.kalitaSize;
     if (!size) return { needsSize: true, message: 'Which Kalita Wave are you using, the 155 or the 185?' };
     if (current && String(current.kalitaSize || current.size) === String(size)) return { recipe: current, configurationRequested: Boolean(requestedSize) };
     return { recipe: { device: 'kalita', method: 'kalita', mode: 'hot', isIced: false, kalitaSize: String(size), configurationKey: `kalita:${size}:wave-paper:hot`, ...(explicitDose ? { coffeeGrams: Number(explicitDose) } : {}) }, configurationRequested: Boolean(requestedSize) };
@@ -1234,7 +1251,10 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       const brewRef = `brew-${canonicalHash({ id: row.id, snapshot: row.snapshot }).slice(0, 12)}`;
       const recipe = modelRecipe(row.snapshot);
       if (row.completed && recipe && validateExecutableRecipe(recipe, slotKey).valid && (!context.methodBinding?.displayName || methodBindingMatchesRecipe(slotKey, context.methodBinding.displayName, recipe))) completed.set(brewRef, recipe);
-      const publicRecipe = clone(recipe);
+      const publicRecipe = recipeForAdvice(clone(recipe));
+      if (completed.has(brewRef) && shopForWaveSource(recipe.sourceProjection?.sourceId)) {
+        publicRecipe.plannedFinish = manualSourceRecipeView(recipe).sourceFinishLabel;
+      }
       // A planned timer duration is not a measurement of this completed cup.
       // Keep the exact snapshot privately for proposal construction.
       if (publicRecipe) for (const key of ['totalBrewTime', 'totalBrewTimeSeconds', 'guideTargetSeconds', 'drawdownTarget']) delete publicRecipe[key];
@@ -1251,7 +1271,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
   const ownerTechniqueSlots = TECHNIQUE_SLOT_KEYS.filter((key) => ownerSlots.includes(key));
   const refs = context.__ruphusRefs ? { ...context.__ruphusRefs } : { ...(snapshot.refs || {}) };
   const resolveId = (coffeeRef) => refs[coffeeRef] || null;
-  const rememberTarget = (target) => {
+  const rememberTarget = (target, savedRecipe = null) => {
     const key = `${target.coffeeRef}:${target.slotKey}`;
     const previous = context.__ruphusResolvedTargets.get(key);
     // Independent reads can complete in either order. Preserve enrichment
@@ -1259,6 +1279,8 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     const sameSource = previous?.coffeeId === target.coffeeId && previous?.sourceHash === target.sourceHash;
     context.__ruphusResolvedTargets.set(key, {
       ...target,
+      // Read-only hint for opening the exact saved card in this turn.
+      readRevision: savedRecipe?.selectedPath?.match(/^recipeRevisions\/([^/]+)$/)?.[1] || null,
       ...(sameSource && previous.discoveryRecipe && !target.discoveryRecipe ? { discoveryRecipe: previous.discoveryRecipe } : {}),
       ...(sameSource && previous.techniqueOptions && !target.techniqueOptions
         ? { techniqueOptions: previous.techniqueOptions } : {}),
@@ -1301,17 +1323,23 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     const evidence = normalizeRecipeEvidence(bean, bean.beanResearch || null);
     return { evidence, intent: buildExtractionIntent(evidence) };
   };
-  const guidanceForRead = async (recipe, coffeeId, coffeeRef) => {
+  const guidanceForRead = async (recipe, coffeeId, coffeeRef, readBean) => {
     const projection = recipe?.sourceProjection;
     const isWaveLesson = projection?.sourceExecution?.waveSchedule === 'mameya-six';
     if (!isWaveLesson && !projection?.sourceSnapshot?.temperature?.value?.min) return {};
     const coffee = snapshot.coffees?.find(item => item.refKey === coffeeRef);
-    const roast = coffee?.roastLevel || (await trustedExtraction(coffeeId, coffeeRef)).intent.softPriors.roast;
+    // The diagnosis already read the coffee. Never retry an unavailable
+    // coffee reader outside its timeout just to label a kettle setting.
+    const roast = coffee?.roastLevel || (readBean === undefined
+      ? (await trustedExtraction(coffeeId, coffeeRef)).intent.softPriors.roast
+      : buildExtractionIntent(normalizeRecipeEvidence(readBean || {}, readBean?.beanResearch)).softPriors.roast);
     const temperatureGuidance = sourceTemperatureGuidance(projection, roast);
     const guidance = temperatureGuidance ? { temperatureGuidance } : {};
     if (isWaveLesson || projection.sourceId?.startsWith('glitch-origami-wave-')) {
       const view = manualSourceRecipeView(recipe, { roastLevel: roast });
+      const beanAdvice = waveGrindAdvice(recipe);
       guidance.brewGuidance = {
+        ...(beanAdvice ? { beanAdvice } : {}),
         pours: view.steps.filter(step => step.kind === 'pour').map(step => `${step.time} · ${step.action}`),
         finish: view.sourceFinishLabel,
         ...(view.tips ? { tips: view.tips } : {}),
@@ -1632,7 +1660,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       }
       if (exactTarget && context.__ruphusResolvedTargets instanceof Map) {
         const slotKey = recipeSlotKey(exactTarget) || method.slot;
-        rememberTarget({ coffeeRef: args.coffeeRef, coffeeId, slotKey, before: savedModelRecipe(exactTarget), sourceHash: recipeSourceHash(exactTarget, slotKey) });
+        rememberTarget({ coffeeRef: args.coffeeRef, coffeeId, slotKey, before: savedModelRecipe(exactTarget), sourceHash: recipeSourceHash(exactTarget, slotKey) }, exactTarget);
         if (context.proposalState && !context.proposalState.proposalIssued && (!context.proposalState.target || context.methodBinding?.source === 'M2')) context.proposalState.target = { coffeeRef: args.coffeeRef, slot: slotKey };
         setPreviewReadiness(context, { coffeeRef: args.coffeeRef, slotKey, recipe: exactTarget });
       }
@@ -1641,7 +1669,15 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       // result; raw records and source authority remain server-only, not in memory.
       const otherBrewer = exactTarget && needsConfigurationDraft(context, exactTarget, method?.slot);
       const sourceControls = otherBrewer ? null : editableReviewControlAvailability(exactTarget);
-      return { ...publicEvidence(evidence), recentBrews: rememberBrews(evidence, args.coffeeRef, method?.slot), method, coffeeRef: args.coffeeRef, selectedRecipe: otherBrewer ? null : savedModelRecipe(exactTarget), ...(otherBrewer ? { preparingNewConfiguration: true, equipmentMessage: 'The saved recipe uses a different brewer. Use the user’s brew description for advice. Do not infer settings from that saved recipe.' } : {}), ...(sourceControls ? { sourceControls } : currentReview?.sourceControls ? { sourceControls: currentReview.sourceControls } : {}), ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}), ...(absentCreation ? { sourceState: 'absent' } : {}), ...(absentCreation && !compatibleDraft && !currentReview ? { creation: absentCreation } : {}), ...(compatibleDraft ? { draft: { sourceState: 'absent', recipe: modelRecipe(compatibleDraft.after) } } : {}) };
+      // Keep the saved card, untried review and completed cups distinct.
+      // Never borrow settings from the other hardware sharing this slot.
+      const saved = !otherBrewer && exactTarget;
+      const grinderGuidance = saved && sourceGrinderGuidance(saved, snapshot.setup);
+      const savedGuidance = saved
+        ? await guidanceForRead(saved, coffeeId, args.coffeeRef, evidence.coffee?.coffee || null) : {};
+      return { ...publicEvidence(evidence), recentBrews: rememberBrews(evidence, args.coffeeRef, method?.slot), method, coffeeRef: args.coffeeRef,
+        selectedRecipe: otherBrewer ? null : recipeForAdvice(savedModelRecipe(exactTarget)),
+        ...savedGuidance, ...(grinderGuidance ? { grinderGuidance } : {}), ...(otherBrewer ? { preparingNewConfiguration: true, equipmentMessage: 'The saved recipe uses a different brewer. Use the user’s brew description for advice. Do not infer settings from that saved recipe.' } : {}), ...(sourceControls ? { sourceControls } : currentReview?.sourceControls ? { sourceControls: currentReview.sourceControls } : {}), ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}), ...(absentCreation ? { sourceState: 'absent' } : {}), ...(absentCreation && !compatibleDraft && !currentReview ? { creation: absentCreation } : {}), ...(compatibleDraft ? { draft: { sourceState: 'absent', recipe: modelRecipe(compatibleDraft.after) } } : {}) };
     }
     if (name === 'save_espresso_recipe') {
       if (!db?.runTransaction) return { ok: false, code: 'espresso_mutation_unavailable', message: 'Espresso saving is unavailable in this session. Your saved recipe is unchanged.' };
@@ -2219,7 +2255,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       const recentBrews = rememberBrews(brewEvidence, args.coffeeRef, slotKey);
       const currentReview = activeReviewForTarget(context, { coffeeId, slotKey, sourceHash: recipeSourceHash(recipe, slotKey) });
       if (currentReview) context.currentReview = publicCurrentReview(currentReview);
-      rememberTarget({ coffeeRef: args.coffeeRef, coffeeId, slotKey, before: savedModelRecipe(recipe), sourceHash: recipeSourceHash(recipe, slotKey) });
+      rememberTarget({ coffeeRef: args.coffeeRef, coffeeId, slotKey, before: savedModelRecipe(recipe), sourceHash: recipeSourceHash(recipe, slotKey) }, recipe);
       // Evidence may select a recent/default brewer before the agent asks for
       // the exact recipe needed by the conversation. That fallback must not
       // cage a later verified read. An explicit trusted brewer remains locked.
@@ -2245,7 +2281,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       }
       return { ok: true, coffeeRef: args.coffeeRef, slot: slotKey, displayName, recentBrews,
         ...await guidanceForRead(currentReview?.after || recipe, coffeeId, args.coffeeRef),
-        ...(recipe.setupMismatch ? { setupMismatch: true, previousRecipe: modelRecipe(recipe.previousRecipe), equipmentMessage: 'The prior saved recipe belongs to different equipment and remains unchanged. This is a new starting point for the current equipment.' } : {}), ...(grinderGuidance ? { grinderGuidance } : {}), ...(availableSourceControls ? { sourceControls: availableSourceControls } : {}), ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}), ...(reversibleReceipt ? { undoAvailable: true, reversibleAction: { action: 'undo_espresso_recipe', message: 'An authenticated current espresso save receipt is available. If the user explicitly asks to undo or put this save back, call undo_espresso_recipe for this coffee and setup.' } } : {}), summary: slotKey === 'aiden' ? `Aiden profile at 1:${recipe.ratio}; serving size is chosen on Aiden. The complete bloom and pulse settings are included.` : `${displayName} recipe: ${recipeSummary}.${reversibleReceipt ? ' An authenticated current espresso save receipt is available; an explicit undo request can use undo_espresso_recipe.' : ''}`, recipe: savedModelRecipe(recipe) };
+        ...(recipe.setupMismatch ? { setupMismatch: true, previousRecipe: modelRecipe(recipe.previousRecipe), equipmentMessage: 'The prior saved recipe belongs to different equipment and remains unchanged. This is a new starting point for the current equipment.' } : {}), ...(grinderGuidance ? { grinderGuidance } : {}), ...(availableSourceControls ? { sourceControls: availableSourceControls } : {}), ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}), ...(reversibleReceipt ? { undoAvailable: true, reversibleAction: { action: 'undo_espresso_recipe', message: 'An authenticated current espresso save receipt is available. If the user explicitly asks to undo or put this save back, call undo_espresso_recipe for this coffee and setup.' } } : {}), summary: slotKey === 'aiden' ? `Aiden profile at 1:${recipe.ratio}; serving size is chosen on Aiden. The complete bloom and pulse settings are included.` : `${displayName} recipe: ${recipeSummary}.${reversibleReceipt ? ' An authenticated current espresso save receipt is available; an explicit undo request can use undo_espresso_recipe.' : ''}`, recipe: recipeForAdvice(savedModelRecipe(recipe)) };
     }
     const experiment = args.experiment && typeof args.experiment === 'object' && !Array.isArray(args.experiment) ? args.experiment : null;
     const experimentHasSelection = Boolean(experiment?.techniqueId || experiment?.familyId || experiment?.sourceId);

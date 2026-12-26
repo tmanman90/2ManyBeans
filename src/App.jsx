@@ -422,8 +422,19 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
                 dataLoaded={dataLoaded}
                 uid={uid}
                 isActive={tab === 'chat'}
-                onStartTastingSession={handleStartTastingSession}
+                onStartTastingSession={(beanId, attemptId, context) => {
+                  if (!attemptId && (ruphusAttemptRecord?.stage === 'tasting'
+                    || (tastingWizardDraft?.beanId && (context || tastingWizardDraft.beanId !== beanId)))) {
+                    showError('You have an unfinished tasting. Finish or discard it in Tasting before starting a new cup.');
+                    return;
+                  }
+                  handleStartTastingSession(beanId, attemptId, context);
+                }}
                 onNavigateToTasting={() => setTab('tasting')}
+                onOpenSection={(section) => {
+                  if (section === 'settings') setSettingsOpen(true);
+                  else if (['rotation', 'inventory', 'tasting', 'archive'].includes(section)) setTab(section);
+                }}
                 isDemo={isDemo}
                 onDemoAction={onDemoAction}
                 ruphusLaunch={ruphusLaunch}

@@ -122,7 +122,10 @@ const updateBean = async (beanId, updates) => {
   window.__SPY__.updatedBeans.push({ beanId, updates });
   await new Promise(resolve => setTimeout(resolve, 300));
 };
-const onStartTastingSession = (beanId) => { window.__SPY__.startedTasting = beanId; };
+const onStartTastingSession = (beanId, attemptId, context) => {
+  window.__SPY__.startedTasting = beanId;
+  window.__SPY__.tastingContext = context;
+};
 const onNavigateToTasting = () => { window.__SPY__.navigatedToTasting += 1; };
 const chatStorageKey = (uid) => `chat_${uid}`;
 const loadHarnessSession = () => {
@@ -150,7 +153,8 @@ createRoot(document.getElementById('root')).render(
       <PaywallProvider>
         <UserPreferencesProvider value={{ preferences: { brewMethod: 'aiden', canisterCount: 3 } }}>
           <ChatTab
-            beans={beans} tastings={tastings}
+            beans={window.__CHAT_TEST_BEANS__ || beans} tastings={tastings}
+            onOpenSection={section => { window.__SPY__.openedSection = section; }}
             addBean={addBean} updateBean={updateBean} addTasting={noopAsync} updateTasting={noopAsync}
             profile={{ displayName: 'Tal M' }} uid="harness-user"
             chatSessionAdapter={chatSessionAdapter}

@@ -15,7 +15,7 @@ import { manualGuidanceReadiness } from './manualGuidance.js';
 import { SD1_CONFIGURATION } from '../data/sd1Configuration.js';
 import { SWITCH_MAX_HYBRID_WATER } from '../data/v60SwitchConfiguration.js';
 import { wavePourStages } from '../data/waveSchedules.js';
-import { GLITCH_BED_CUE_MAX_DOSE, GLITCH_WAVE_LIFT } from './pourOverCoaching.js';
+import { GLITCH_CARD_GRIND_MICRONS, GLITCH_BED_CUE_MAX_DOSE, GLITCH_WAVE_LIFT } from './pourOverCoaching.js';
 import {
   GRINDER_LABELS,
   GRINDER_MICRON_SCALES,
@@ -416,6 +416,14 @@ const GLITCH_WAVE_PATH = {
   third: 'Start with small circles, then pour straight down the center.',
 };
 
+// Match the existing 155 dial estimate without changing signed source records.
+export function sourceGrindBaseline(source) {
+  if (finite(source?.grind?.microns)) return source.grind.microns;
+  if (source?.equipment?.brewer === 'sd1') return SD1_CONFIGURATION.grindBaselineMicrons;
+  if (source?.id === 'glitch-origami-wave-155-2026') return GLITCH_CARD_GRIND_MICRONS;
+  return source?.appGrindMicrons ?? null;
+}
+
 const GLITCH_WAVE_IDS = ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide'];
 
 // The same printed kettle range applies to both Wave sizes. An explicit
@@ -772,12 +780,8 @@ function applySourceControls(execution, dose, changes, controls = {}, options = 
     if (execution.stages.some((stage) => stage?.grind != null || stage?.grindMicrons != null)) {
       throw new ManualSourceProjectionError('source-grind-adaptation-unsupported', 'This source publishes per-stage grind settings that this control cannot safely adapt yet.');
     }
-    const sourceMicrons = finite(execution.grind?.microns) ? execution.grind.microns : null;
-    // No SD1 source gives microns. Its grind control moves from the app's own
-    // SD1 estimate, recorded as the app's, never as the source's.
-    const appEstimate = sourceMicrons != null ? null : execution.equipment?.brewer === 'sd1'
-      ? SD1_CONFIGURATION.grindBaselineMicrons : execution.appGrindMicrons ?? null;
-    const originalMicrons = sourceMicrons ?? appEstimate;
+    const originalMicrons = sourceGrindBaseline(execution);
+    const appEstimate = finite(execution.grind?.microns) ? null : originalMicrons;
     const targetMicrons = sourceControlNumber(controls.grindMicrons ?? controls.grind);
     if (originalMicrons == null || !finite(targetMicrons) || targetMicrons < 300 || targetMicrons > 1200) {
       throw new ManualSourceProjectionError('source-grind-adaptation-unsupported', 'This source provides a qualitative grind only; it cannot be converted into a numeric grinder setting.');
