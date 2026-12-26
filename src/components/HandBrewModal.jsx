@@ -679,7 +679,7 @@ const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) =>
 };
 
 export const HandBrewModal = ({
-  open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, loading, error, phase, onRetry, onRetrySave = null, onRegenerate,
+  open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, loading, error, errorCount = 0, phase, onRetry, onRetrySave = null, onRegenerate,
   extraFooter, bean, attemptId = null, revisionId = null, provenanceSource = null, recipeProvenance = null, onStartTasting, onOpenRuphus = null, onDismissAttempt = null,
   userCoffeeGrams, onCoffeeGramsChange, onPersistDose,
   deviceKey, onKalitaSizeChange, onV60VariantChange, onKalitaIcedChillingMethodChange, onSaveTimingEvent, onSourceCoffeeGramsChange,
@@ -688,7 +688,7 @@ export const HandBrewModal = ({
 }) => {
   const { preferences } = usePreferences();
   const { text, format } = useTemperature();
-  const errorRef = useMessageInView(error);
+  const errorRef = useMessageInView(error, errorCount);
   const icedErrorRef = useMessageInView(icedError);
   // Older saved recipes hold the number as text, such as "93°C".
   const renderTemp = (waterTemp) => format(Number(String(waterTemp.celsius).replace(/[^\d.]/g, '')));

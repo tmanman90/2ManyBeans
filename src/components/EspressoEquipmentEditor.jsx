@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { C, fonts, radius, type } from '../styles/theme';
 import { usePreferences } from '../hooks/useUserProfile';
 import { ESPRESSO_MACHINES, ESPRESSO_BASKETS, ESPRESSO_GRINDERS } from '../lib/brewMethods';
+import { saveErrorMessage } from '../lib/confirmWrite';
 import { Btn } from './Btn';
 
 const fieldStyle = { width: '100%', minHeight: 48, padding: '10px 12px', border: `1px solid ${C.border}`, borderRadius: radius.sm, background: C.cream, color: C.text, fontFamily: fonts.body, fontSize: 16 };
@@ -62,7 +63,7 @@ export function EspressoEquipmentEditor({ onSaved, onCancel }) {
       await updatePreferences(updates);
       onSaved?.(updates);
     } catch (caught) {
-      setError(caught.message || 'Could not save your espresso equipment. Try again.');
+      setError(saveErrorMessage(caught, 'Could not save your espresso equipment. Try again.'));
     } finally {
       setSaving(false);
     }

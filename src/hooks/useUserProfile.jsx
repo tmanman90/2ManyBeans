@@ -3,6 +3,7 @@ import { doc, getDoc, setDoc, updateDoc, serverTimestamp, onSnapshot } from 'fir
 import { Capacitor } from '@capacitor/core';
 import { auth, db } from '../firebase';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
+import { confirmWrite } from '../lib/confirmWrite';
 import { DEFAULT_ESPRESSO_SETUP } from '../lib/brewMethods';
 import { UserPreferencesContext } from '../contexts/UserPreferencesContext.js';
 
@@ -228,7 +229,7 @@ export const useUserProfile = (uid) => {
     for (const [key, value] of Object.entries(partialPrefs)) {
       updates[`preferences.${key}`] = value;
     }
-    await updateDoc(profileRef, updates);
+    await confirmWrite(() => updateDoc(profileRef, updates));
     // Optimistic local update + cache
     setProfile(prev => {
       if (!prev) return prev;
@@ -244,7 +245,7 @@ export const useUserProfile = (uid) => {
     if (!uid) return;
     if (!localOnly) {
       const profileRef = doc(db, 'users', uid);
-      await updateDoc(profileRef, partialProfile);
+      await confirmWrite(() => updateDoc(profileRef, partialProfile));
     }
     // Optimistic local update + cache
     setProfile(prev => {

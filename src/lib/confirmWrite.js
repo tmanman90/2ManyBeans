@@ -18,6 +18,11 @@ export const saveErrorMessage = (error, fallback = "That didn't save. Please try
 
 const noConnection = (message) => Object.assign(new Error(message), { code: 'no_connection' });
 
+/** The error for a save that got no answer. Offline it was never sent. */
+export const unansweredSaveError = () => noConnection(navigator.onLine === false
+  ? "You're offline, so this is not saved yet. Try again once you're back online."
+  : "We can't tell if this is saved. Check your connection, then try again.");
+
 /**
  * @param {() => Promise} write  starts the Firestore write
  * @param {{ repeatable?: boolean }} options  false when doing the write twice
@@ -27,7 +32,7 @@ const noConnection = (message) => Object.assign(new Error(message), { code: 'no_
 export async function confirmWrite(write, { repeatable = true } = {}) {
   const native = Capacitor.isNativePlatform();
   const offline = navigator.onLine === false;
-  if (native && offline) throw noConnection("You're offline, so this is not saved yet. Try again once you're back online.");
+  if (native && offline) throw unansweredSaveError();
   const pending = write();
   if (native && !repeatable) return pending;
 
@@ -36,5 +41,5 @@ export async function confirmWrite(write, { repeatable = true } = {}) {
   const result = await Promise.race([pending, unanswered]).finally(() => clearTimeout(timer));
   if (result !== UNANSWERED) return result;
   pending.catch((error) => console.error('A late save was refused:', error?.message || error));
-  if (native) throw noConnection("We can't tell if this is saved. Check your connection, then try again.");
+  if (native) throw unansweredSaveError();
 }

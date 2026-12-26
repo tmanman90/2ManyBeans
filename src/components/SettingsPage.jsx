@@ -9,6 +9,7 @@ import { C, fonts, shadows, radius, type as typeScale, glass, motion as motionTo
 import { haptic } from '../lib/haptics';
 import { Toast } from './Toast';
 import { useToast } from '../hooks/useToast';
+import { confirmWrite, saveErrorMessage } from '../lib/confirmWrite';
 import { usePreferences } from '../hooks/useUserProfile';
 import { BREW_DEVICES } from '../lib/brewMethods';
 import { temperatureUnit } from '../lib/temperatureUnit.js';
@@ -164,6 +165,19 @@ const selectStyle = {
   width: 'auto', minWidth: 44, minHeight: 44, boxSizing: 'border-box',
 };
 
+// The shared request errors are worded for the chat, so this form uses its own.
+function fellowConnectError(err) {
+  if (navigator.onLine === false || err.name === 'TypeError' || err.cause?.code === 'auth/network-request-failed') {
+    return "We couldn't reach Fellow. Check your connection, then try again.";
+  }
+  if (err.serverError === 'Invalid Fellow email or password') {
+    return "Fellow didn't accept that email or password. Check them, then try again.";
+  }
+  if (err.code === 'auth_temporarily_limited') return 'Too many tries. Please wait a little, then try again.';
+  if (err.code === 'auth_session_unavailable') return 'Your 2ManyBeans sign-in could not be verified. Please try again.';
+  return "We couldn't connect your Fellow account. Check the email and password, or try again later.";
+}
+
 export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans, refetchBeans }) => {
   const { preferences, updatePreferences } = usePreferences();
   const { logOut } = useAuthContext();
@@ -176,6 +190,8 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
   const [displayNameValue, setDisplayNameValue] = useState('');
   const [editingUsername, setEditingUsername] = useState(false);
   const [usernameValue, setUsernameValue] = useState('');
+  // A custom grinder name that failed to save, so closing Settings keeps it.
+  const [unsavedGrinderName, setUnsavedGrinderName] = useState(null);
   const [canisterConfirm, setCanisterConfirm] = useState(null); // { newCount, overflowBeans }
   const [restoring, setRestoring] = useState(false);
   // Delete Account flow: 'warn' → user reads consequences, 'confirm' → types
@@ -281,7 +297,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setFellowEmailInput('');
       setFellowPasswordInput('');
     } catch (err) {
-      setFellowError(err.message || 'Connection failed');
+      setFellowError(fellowConnectError(err));
     }
     setFellowLoading(false);
   };
@@ -317,20 +333,23 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast('Grinder updated');
     } catch (err) {
       console.error('[Settings] Grinder update failed:', err);
-      showError('Failed to save, try again');
+      showError(saveErrorMessage(err, 'Failed to save, try again'));
     }
   };
 
   const handleCustomGrinderBlur = async (e) => {
     const val = e.target.value.trim();
-    if (val !== (preferences.grinderCustomName || '')) {
+    if (val === (preferences.grinderCustomName || '')) setUnsavedGrinderName(null);
+    else {
       try {
         await updatePreferences({ grinderCustomName: val || null });
+        setUnsavedGrinderName(null);
         haptic.light();
         setToast('Custom grinder saved');
       } catch (err) {
         console.error('[Settings] Custom grinder update failed:', err);
-        showError('Failed to save, try again');
+        setUnsavedGrinderName(val);
+        showError(saveErrorMessage(err, 'Failed to save, try again'));
       }
     }
   };
@@ -343,7 +362,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast('Brew method updated');
     } catch (err) {
       console.error('[Settings] Brew method update failed:', err);
-      showError('Failed to save, try again');
+      showError(saveErrorMessage(err, 'Failed to save, try again'));
     }
   };
 
@@ -355,7 +374,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast('Grind display updated');
     } catch (err) {
       console.error('[Settings] Grind display update failed:', err);
-      showError('Failed to save, try again');
+      showError(saveErrorMessage(err, 'Failed to save, try again'));
     }
   };
 
@@ -367,7 +386,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast('Temperature updated');
     } catch (err) {
       console.error('[Settings] Temperature update failed:', err);
-      showError('Failed to save, try again');
+      showError(saveErrorMessage(err, 'Failed to save, try again'));
     }
   };
 
@@ -392,7 +411,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast(`Jars set to ${newCount}`);
     } catch (err) {
       console.error('[Settings] Jar update failed:', err);
-      showError('Failed to save, try again');
+      showError(saveErrorMessage(err, 'Failed to save, try again'));
     }
   };
 
@@ -414,18 +433,18 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
           updatedAt: serverTimestamp(),
         });
       }
-      await batch.commit();
+      await confirmWrite(() => batch.commit());
       // Update preferences (single Firestore write + optimistic local update)
       await updatePreferences({ canisterCount: newCount });
       // On native, batch bypasses per-hook refetch for beans
       if (Capacitor.isNativePlatform() && refetchBeans) await refetchBeans();
       haptic.light();
       setToast(`Jars set to ${newCount}`);
+      setCanisterConfirm(null);
     } catch (err) {
       console.error('[Settings] Jar batch update failed:', err);
-      showError('Failed to save, try again');
+      showError(saveErrorMessage(err, 'Failed to save, try again'));
     }
-    setCanisterConfirm(null);
   };
 
   const handleUsernameEdit = () => {
@@ -454,14 +473,14 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
           displayName: cleaned,
           source: 'settings',
         }, { merge: true });
-        await batch.commit();
+        await confirmWrite(() => batch.commit());
       }
       haptic.light();
       setToast('Name saved');
       setEditingDisplayName(false);
     } catch (err) {
       console.error('[Settings] Name update failed:', err);
-      showError('Failed to save, try again');
+      showError(saveErrorMessage(err, 'Failed to save, try again'));
     }
   };
 
@@ -478,7 +497,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setEditingUsername(false);
     } catch (err) {
       console.error('[Settings] Username update failed:', err);
-      showError('Failed to save, try again');
+      showError(saveErrorMessage(err, 'Failed to save, try again'));
     }
   };
 
@@ -502,7 +521,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       } else {
         batch.delete(emailRef);
       }
-      await batch.commit();
+      await confirmWrite(() => batch.commit());
       // Optimistic local update
       await updateProfile({
         marketingConsent: newVal,
@@ -512,8 +531,15 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       setToast(newVal ? 'Email updates enabled' : 'Email updates disabled');
     } catch (err) {
       console.error('[Settings] Marketing toggle failed:', err);
-      showError('Failed to save, try again');
+      showError(saveErrorMessage(err, 'Failed to save, try again'));
     }
+  };
+
+  // iOS can leave the field focused when a button is tapped. Leave it first, so a
+  // typed grinder name is saved.
+  const handleClose = () => {
+    document.activeElement?.blur?.();
+    onClose();
   };
 
   const handleSignOut = async () => {
@@ -635,6 +661,9 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
     : (planKnown ? 'Free' : 'Checking…');
 
   return createPortal(
+    <>
+    {/* Outside the page, so a save that fails as Settings closes still says so. */}
+    <Toast {...toastProps} />
     <AnimatePresence>
       {open && (
         <m.div
@@ -697,7 +726,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
             Settings
           </div>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             style={{
               background: C.accentSoft,
               border: 'none',
@@ -887,7 +916,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
                   <span style={rowLabelStyle}>Grinder Name</span>
                   <input
                     type="text"
-                    defaultValue={preferences.grinderCustomName || ''}
+                    defaultValue={unsavedGrinderName ?? preferences.grinderCustomName ?? ''}
                     onBlur={handleCustomGrinderBlur}
                     onFocus={scrollOnFocus}
                     placeholder="e.g., Comandante C40"
@@ -1327,7 +1356,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
                 setToast(newVal ? 'AI data sharing enabled' : 'AI data sharing disabled');
               } catch (err) {
                 console.error('[Settings] AI consent toggle failed:', err);
-                showError('Failed to save, try again');
+                showError(saveErrorMessage(err, 'Failed to save, try again'));
               }
             }}>
               <div>
@@ -1529,7 +1558,6 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
 
         </div>
           </m.div>
-      <Toast {...toastProps} />
 
       {/* Delete Account: step 1 (warning) and step 2 (type DELETE) */}
       <AnimatePresence>
@@ -1808,7 +1836,8 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
       </AnimatePresence>
         </m.div>
       )}
-    </AnimatePresence>,
+    </AnimatePresence>
+    </>,
     document.body
   );
 };
