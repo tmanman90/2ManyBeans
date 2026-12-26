@@ -69,6 +69,12 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
   const [handBrewIcedUnsupported, setHandBrewIcedUnsupported] = useState(false);
   const [handBrewLoading, setHandBrewLoading] = useState(false);
   const [handBrewError, setHandBrewError] = useState(null);
+  // Counts failures, so a second one with the same words is shown again.
+  const [handBrewErrorCount, setHandBrewErrorCount] = useState(0);
+  const reportError = useCallback((message) => {
+    setHandBrewError(message);
+    setHandBrewErrorCount((count) => count + 1);
+  }, []);
   // The recipe write that failed for the sheet on screen, kept for a retry.
   const [failedSave, setFailedSave] = useState(null);
   const [handBrewBean, setHandBrewBean] = useState(null);
@@ -111,10 +117,10 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       await executeRecipeCommand({ actionId: `timer_started_${attemptContext.id}`, mode: 'timer_started', coffeeId: handBrewBean.id, slotKey: attemptContext.slotKey, attemptId: attemptContext.id, expectedRevisionId: attemptContext.revisionId || undefined });
       return true;
     } catch (error) {
-      if (mountedRef.current) setHandBrewError(`Could not start this brew timer: ${error.message || 'try again.'}`);
+      if (mountedRef.current) reportError(`Could not start this brew timer: ${error.message || 'try again.'}`);
       return false;
     }
-  }, [attemptContext, handBrewBean?.id]);
+  }, [attemptContext, handBrewBean?.id, reportError]);
 
   const queueLatestRecipeWrite = useCallback((beanId, payload) => {
     return recipeWriteQueueRef.current.enqueue(beanId, {
@@ -133,7 +139,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       console.warn('[handBrew] recipe save failed:', writeError?.message || writeError);
       if (isActive(rid)) {
         setFailedSave({ beanId, payload });
-        setHandBrewError('This recipe is not saved yet. You can still brew it.');
+        reportError('This recipe is not saved yet. You can still brew it.');
       }
       return false;
     }
@@ -230,7 +236,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       setHandBrewError(null);
     } catch (sourceError) {
       setHandBrewRecipe(null);
-      setHandBrewError(`Could not open this source recipe: ${sourceError.message || sourceError}`);
+      reportError(`Could not open this source recipe: ${sourceError.message || sourceError}`);
     }
     if (icedRecipe?.sourceProjection) {
       try {
@@ -288,7 +294,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       setHandBrewBean(bean);
       setHandBrewModal(true);
       setHandBrewRecipe(null);
-      setHandBrewError(`Could not prepare the SD1 recipe: ${error.message || error}`);
+      reportError(`Could not prepare the SD1 recipe: ${error.message || error}`);
       return;
     }
     showSavedSourceRecipe(bean, recipe, { icedUnsupported: true });
@@ -677,7 +683,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       if (!isActive(rid)) return;
       setHandBrewIcedLoading(false);
       generatedAt = null;
-      setHandBrewError(err.message || "Couldn't generate a recipe");
+      reportError(err.message || "Couldn't generate a recipe");
     }
     if (isActive(rid)) {
       setHandBrewLoading(false);
@@ -791,7 +797,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       await updatePreferences({ kalitaSize: nextSize });
     } catch (err) {
       console.warn('[handBrew] Kalita size preference failed:', err?.message || err);
-      setHandBrewError('Could not save the Wave size. Try again.');
+      reportError('Could not save the Wave size. Try again.');
       return;
     }
 
@@ -813,7 +819,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       await updatePreferences({ v60Variant: nextVariant });
     } catch (err) {
       console.warn('[handBrew] V60 variant preference failed:', err?.message || err);
-      setHandBrewError('Could not save the V60 variant. Try again.');
+      reportError('Could not save the V60 variant. Try again.');
       return;
     }
 
@@ -908,7 +914,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       setHandBrewError(null);
       saveDoseSoon(preview.coffeeGrams, preview);
     } catch (err) {
-      setHandBrewError(err?.message || 'Could not resize this source recipe.');
+      reportError(err?.message || 'Could not resize this source recipe.');
     }
   };
 
@@ -951,7 +957,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
   }, [handBrewBean?.id, saveHandBrewTiming]);
 
   return {
-    handBrewModal, handBrewRecipe, handBrewIcedRecipe, handBrewIcedLoading, handBrewIcedError, handBrewIcedUnsupported, handBrewLoading, handBrewError,
+    handBrewModal, handBrewRecipe, handBrewIcedRecipe, handBrewIcedLoading, handBrewIcedError, handBrewIcedUnsupported, handBrewLoading, handBrewError, handBrewErrorCount,
     handBrewPhase, handBrewBean, handBrewResearch, attemptContext,
     autoStartAttempt: attemptContext?.autoStart === true,
     handleBrewHandBrew, closeHandBrewModal, openAttempt,

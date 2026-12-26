@@ -1920,6 +1920,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         onRetryIced={handBrew.onRetryIced}
         loading={handBrew.handBrewLoading}
         error={handBrew.handBrewError}
+        errorCount={handBrew.handBrewErrorCount}
         phase={handBrew.handBrewPhase}
         onRetry={handBrew.onRetry}
         onRetrySave={handBrew.onRetrySave}

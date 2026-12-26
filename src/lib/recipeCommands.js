@@ -2,6 +2,7 @@ import { getAuth } from 'firebase/auth';
 import { ruphusApiUrl } from './apiBase.js';
 import { RUPHUS_CLIENT_COMMAND_CAPABILITIES, ruphusClientVersion } from './ruphus/census.js';
 import { canonicalHash } from './ruphus/contracts.js';
+import { unansweredSaveError } from './confirmWrite.js';
 import { recipePreviewErrorMessage } from './ruphus/recovery.js';
 import { HAND_BREW_SLOT_KEYS, SLOTLESS_DEVICES, slotStoragePath } from './brewSlots.js';
 
@@ -76,12 +77,15 @@ export function createSaveIds() {
 export async function executeRecipeCommand(command) {
   const user = getAuth().currentUser;
   if (!user?.uid) throw new Error('Sign in to save recipe changes.');
-  const token = await user.getIdToken();
+  // Without this the user reads the phone's own words, such as "Load failed".
+  const token = await user.getIdToken().catch((error) => {
+    throw error?.code === 'auth/network-request-failed' ? unansweredSaveError() : error;
+  });
   const response = await fetch(ruphusApiUrl('/api/recipe-command'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ ...command, clientVersion: ruphusClientVersion(), commandCapabilities: RUPHUS_CLIENT_COMMAND_CAPABILITIES }),
-  });
+  }).catch(() => { throw unansweredSaveError(); });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(result.message || result.error || 'Recipe command failed.'), { code: result.error || 'command_failed', details: result.details });
   return result;

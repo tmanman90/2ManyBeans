@@ -556,6 +556,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
             onRetryIced={handBrew.onRetryIced}
             loading={handBrew.handBrewLoading}
             error={handBrew.handBrewError}
+            errorCount={handBrew.handBrewErrorCount}
             phase={handBrew.handBrewPhase}
             onRetry={handBrew.onRetry}
             onRegenerate={handBrew.onRegenerate}
