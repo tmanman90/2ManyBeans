@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { assetUrl } from "../lib/assetUrl";
 import { useCelebrationClose } from '../hooks/useCelebrationClose';
+import { useMessageInView } from '../hooks/useMessageInView';
 import { ArrowLeft } from 'lucide-react';
 import { C, fonts, type, radius } from '../styles/theme';
 import { haptic } from '../lib/haptics';
@@ -22,6 +23,7 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [celebrating, setCelebrating] = useState(false);
+  const errorRef = useMessageInView(error);
   const savedTastingId = useRef(null); // the tasting saved by a try whose finish then failed
 
   // Reset state when the modal opens, and end any celebration when it closes,
@@ -49,6 +51,8 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
   if (!bean) return null;
 
   const beanLabel = bean.roaster ? `${bean.name} -- ${bean.roaster}` : bean.name;
+
+  const showView = (next) => { setError(null); setView(next); };
 
   // A second try updates the tasting the first one saved, so it is never doubled.
   const saveTasting = async (data) => {
@@ -140,7 +144,7 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
       <Modal open={open} onClose={() => onClose()} title="Full Review">
         <div style={{ marginBottom: 12 }}>
           <span
-            onClick={() => setView('prompt')}
+            onClick={() => showView('prompt')}
             style={{
               ...type.body,
               color: C.accent,
@@ -156,24 +160,13 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
             <ArrowLeft size={14} /> Back
           </span>
         </div>
-        {error && (
-          <div style={{
-            background: C.redBg,
-            color: C.red,
-            padding: '10px 14px',
-            borderRadius: radius.sm,
-            ...type.body,
-            marginBottom: 14,
-          }}>
-            {error}
-          </div>
-        )}
         <TastingForm
           beanId={bean.id}
           beanLabel={beanLabel}
           onSubmit={handleFullReview}
           submitLabel="Save & Finish"
           disabled={saving}
+          error={error}
         />
       </Modal>
     );
@@ -230,7 +223,7 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
       </div>
 
       {error && (
-        <div style={{
+        <div ref={errorRef} role="alert" style={{
           background: C.redBg,
           color: C.red,
           padding: '10px 14px',
@@ -272,7 +265,7 @@ export const FinishBagPrompt = ({ open, onClose, bean, onFinish, onAddTasting, o
       {/* Full Review */}
       <Btn
         variant="secondary"
-        onClick={() => setView('fullReview')}
+        onClick={() => showView('fullReview')}
         disabled={saving}
         style={{ width: '100%', justifyContent: 'center', marginBottom: 20 }}
       >

@@ -18,6 +18,7 @@ import { Modal } from './Modal';
 import { Btn } from './Btn';
 import { useSubscription } from '../contexts/SubscriptionContext';
 import { usePaywall } from '../hooks/usePaywall.jsx';
+import { useMessageInView } from '../hooks/useMessageInView';
 import { FREE_LIMITS } from '../lib/subscriptionConfig';
 import { haptic } from '../lib/haptics';
 
@@ -28,6 +29,7 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
   const [photos, setPhotos] = useState([]);
   const [step, setStep] = useState('photo'); // photo | scanning | researching | saving
   const [scanError, setScanError] = useState(null);
+  const scanErrorRef = useMessageInView(scanError);
   const fileRef = useRef(null);
   const genCounter = useRef(0);
   const pendingBeanIdRef = useRef(null);
@@ -402,7 +404,7 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
           )}
 
           {scanError && (
-            <m.div {...popIn} style={{
+            <m.div ref={scanErrorRef} role="alert" {...popIn} style={{
               padding: '10px 14px', borderRadius: radius.md,
               ...type.body, fontSize: 13, background: C.amberBg,
               color: C.amber, marginTop: 14,

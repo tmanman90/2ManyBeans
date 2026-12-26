@@ -6,6 +6,7 @@ import { Btn } from './Btn';
 import { EspressoEquipmentEditor } from './EspressoEquipmentEditor';
 import { usePreferences } from '../hooks/useUserProfile';
 import { useTemperature } from '../hooks/useTemperature.js';
+import { useMessageInView } from '../hooks/useMessageInView.js';
 import { espressoSetupDescription } from '../lib/espressoRecipes';
 import { espressoHasUnsavedEdits } from '../lib/espressoUi';
 
@@ -21,6 +22,7 @@ export function EspressoModal({
   extraFooter = null,
 }) {
   const temperature = useTemperature();
+  const errorRef = useMessageInView(error);
   const { preferences } = usePreferences();
   const [editingEquipment, setEditingEquipment] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -68,7 +70,7 @@ export function EspressoModal({
           </div>
         </div>
         {loading && <p role="status" style={{ ...type.body, color: C.textMuted }}>Checking this coffee’s espresso recipe…</p>}
-        {error && <div role="alert" style={{ ...card, borderColor: C.red, color: C.red, marginBottom: 14 }}>
+        {error && <div ref={errorRef} role="alert" style={{ ...card, borderColor: C.red, color: C.red, marginBottom: 14 }}>
           <div style={type.body}>{error}</div>
           {onRetry && <Btn variant="secondary" onClick={() => runAction(onRetry)} disabled={loading} style={{ minHeight: 44, marginTop: 10 }}>Try again</Btn>}
         </div>}

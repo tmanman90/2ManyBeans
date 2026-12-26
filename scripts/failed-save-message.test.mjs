@@ -31,6 +31,9 @@ test('a failed save says why, with the red mark, and a second try never doubles 
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     import { Toast } from './src/components/Toast.jsx';
+    import { BeanDetailCard } from './src/components/BeanDetailCard.jsx';
+    import { EspressoModal } from './src/components/EspressoModal.jsx';
+    import { resolveEspressoRecipe } from './src/lib/espressoRecipes.js';
     import { FinishBagPrompt } from './src/components/FinishBagPrompt.jsx';
     import { useToast } from './src/hooks/useToast.js';
     import { confirmWrite, saveErrorMessage } from './src/lib/confirmWrite.js';
@@ -39,10 +42,20 @@ test('a failed save says why, with the red mark, and a second try never doubles 
     function App() {
       const { toastProps, setToast, showError } = useToast();
       const [open, setOpen] = React.useState(false);
+      const [espresso, setEspresso] = React.useState(false);
+      const [espressoError, setEspressoError] = React.useState(null);
+      const [espressoRecipe] = React.useState(() => resolveEspressoRecipe({ bean, setup: {} }).recipe);
+      const [card, setCard] = React.useState(false);
       return <>
         <button onClick={() => setToast('Saved')}>good</button>
         <button onClick={() => confirmWrite(async () => {}).catch((err) => showError(saveErrorMessage(err)))}>bad</button>
         <button onClick={() => setOpen(true)}>prompt</button>
+        <button onClick={() => setEspresso(true)}>espresso</button>
+        <EspressoModal open={espresso} bean={bean} recipe={espressoRecipe} error={espressoError} onClose={() => setEspresso(false)}
+          onSave={async () => { setEspressoError(null); await new Promise((done) => setTimeout(done, 50)); setEspressoError('This recipe is not saved.'); }} />
+        <button onClick={() => setCard(true)}>card</button>
+        {card && <BeanDetailCard bean={bean} preferences={{}} onClose={() => setCard(false)}
+          onFreeze={() => confirmWrite(async () => {}).catch((err) => showError(saveErrorMessage(err)))} />}
         <div data-toast={toastProps.variant || ''}><Toast {...toastProps} /></div>
         <FinishBagPrompt open={open} bean={bean} onClose={() => setOpen(false)}
           onFinish={() => confirmWrite(async () => { window.calls.push('finish'); if (window.finishFails) throw Object.assign(new Error('No answer'), { code: 'no_connection' }); })}
@@ -57,6 +70,8 @@ test('a failed save says why, with the red mark, and a second try never doubles 
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
     plugins: [{ name: 'phone', setup(builder) {
       builder.onResolve({ filter: /^@capacitor\/core$/ }, () => ({ path: 'capacitor', namespace: 'stub' }));
+      builder.onLoad({ filter: /\/(useUserProfile|firebase)\.jsx?$/ }, () => ({
+        contents: 'export const usePreferences = () => ({ preferences: {} }); export const auth = {}; export const db = {}; export const storage = {};' }));
       builder.onResolve({ filter: /\/(haptics|professorRuphus)$/ }, ({ path }) => ({ path, namespace: 'stub' }));
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({ contents: path === 'capacitor'
         ? 'export const Capacitor = { isNativePlatform: () => true, getPlatform: () => "ios" }; export const registerPlugin = () => new Proxy({}, { get: () => async () => ({ remove() {} }) }); export class WebPlugin {}'
@@ -73,10 +88,31 @@ test('a failed save says why, with the red mark, and a second try never doubles 
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
     page.setDefaultTimeout(5000);
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    page.on('pageerror', (error) => console.error(error.message));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    await page.route((url) => url.origin !== base, (route) => route.abort());
+    await page.goto(base);
     const setOffline = (offline) => page.evaluate((value) => {
       Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => !value });
     }, offline);
+    const inView = (locator) => locator.evaluate((element) => {
+      let area = element.parentElement;
+      while (!/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+      const [box, frame] = [element.getBoundingClientRect(), area.getBoundingClientRect()];
+      return box.top >= frame.top && box.bottom <= frame.bottom;
+    });
+    // The toast ignores taps, so let it take them while asking what is on top.
+    const onTop = (locator) => locator.evaluate((element) => {
+      const layers = [];
+      for (let node = element; node !== document.body; node = node.parentElement) {
+        layers.push([node, node.style.pointerEvents]);
+        node.style.pointerEvents = 'auto';
+      }
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+      for (const [node, value] of layers) node.style.pointerEvents = value;
+      return element === hit || element.contains(hit);
+    });
     const offlineText = page.getByText("You're offline, so this is not saved yet.");
 
     await t.test('the toast is red for a failure and green for a success', async () => {
@@ -97,6 +133,18 @@ test('a failed save says why, with the red mark, and a second try never doubles 
       await offlineText.waitFor();
       assert.deepEqual(await page.evaluate(() => window.calls), []);
     });
+    await t.test('Full Review shows the message beside its button, again on a second try', async () => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await page.getByRole('button', { name: 'Full Review' }).click();
+      assert.equal(await page.getByRole('alert').count(), 0, 'the message from the short form is gone');
+      for (const attempt of ['first', 'second']) {
+        await page.getByRole('button', { name: 'Save & Finish' }).click();
+        await offlineText.waitFor();
+        await page.waitForTimeout(500);
+        assert.ok(await inView(page.getByRole('alert')), `${attempt} try`);
+      }
+      await page.getByText('Back', { exact: true }).click();
+    });
     await t.test('the finish failing after the rating is saved does not add a second rating', async () => {
       await setOffline(false);
       await page.evaluate(() => { window.finishFails = true; });
@@ -106,6 +154,33 @@ test('a failed save says why, with the red mark, and a second try never doubles 
       await page.getByRole('button', { name: 'Quick Save' }).click();
       await page.getByText('Bag finished!').waitFor();
       assert.deepEqual(await page.evaluate(() => window.calls), ['add 4', 'finish', 'update tasting-1 4', 'finish']);
+    });
+    await t.test('a message at the top of a long sheet scrolls into view', async () => {
+      await page.reload();
+      await page.getByRole('button', { name: 'espresso', exact: true }).click();
+      await page.getByLabel('Espresso dose in grams').fill('18');
+      const save = page.getByRole('button', { name: /save/i }).last();
+      for (const attempt of ['first', 'second']) {
+        await save.scrollIntoViewIfNeeded();
+        await save.click();
+        await page.getByText('This recipe is not saved.').waitFor();
+        await page.waitForTimeout(700);
+        assert.ok(await inView(page.getByRole('alert')), `${attempt} try`);
+      }
+    });
+    await t.test('a failed freeze shows over the open bean card', async () => {
+      await setOffline(true);
+      await page.reload();
+      await setOffline(true);
+      await page.getByRole('button', { name: 'card', exact: true }).click();
+      await page.waitForTimeout(1200); // the card flies in
+      await page.getByRole('button', { name: 'VIEW STAT SHEET' }).click();
+      await page.waitForTimeout(900);
+      await page.getByText('Freeze', { exact: true }).click();
+      await offlineText.waitFor();
+      await page.waitForTimeout(500);
+      if (process.env.MESSAGE_SHOTS) await page.screenshot({ path: `${process.env.MESSAGE_SHOTS}/freeze.png` });
+      assert.ok(await onTop(offlineText), 'nothing covers the message');
     });
   } finally {
     await browser?.close();

@@ -10,6 +10,7 @@ import { DoseStepperCard } from './DoseStepperCard';
 import { Coffee, Droplets, Thermometer, RefreshCw, Play, Scale, Snowflake, ArrowLeft } from 'lucide-react';
 import { usePreferences } from '../hooks/useUserProfile';
 import { useTemperature } from '../hooks/useTemperature.js';
+import { useMessageInView } from '../hooks/useMessageInView.js';
 import { GRINDER_LABELS } from '../lib/brewMethods';
 import { timerRecipeForMode } from '../lib/brewTimerRecipe';
 import { transformToFlashBrew } from '../lib/flashBrewTransform';
@@ -145,6 +146,7 @@ const sourceFinishGuidance = (finish, clockOrigin, brewer) => {
 
 const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferences, onStart, onCoffeeGramsChange, onPreviewSave, disabled, previewPending, previewError, previewDoseError, previewStale, previewMode, error, onClose, attemptId, extraFooter }) => {
   const { text } = useTemperature();
+  const errorRef = useMessageInView(error);
   const source = projection?.sourceSnapshot || projection?.sourceExecution || {};
   const display = manualSourceDisplay(projection);
   const stages = display.stages?.length
@@ -270,7 +272,7 @@ const SourceProjectionPreview = ({ projection, grinderKey, grinderName, preferen
         </div>
       )}
       {error && !previewMode && attemptId && (
-        <div role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 12, lineHeight: 1.45 }}>
+        <div ref={errorRef} role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 12, lineHeight: 1.45 }}>
           Could not start this brew: {error}
         </div>
       )}
@@ -685,6 +687,8 @@ export const HandBrewModal = ({
 }) => {
   const { preferences } = usePreferences();
   const { text, format } = useTemperature();
+  const errorRef = useMessageInView(error);
+  const icedErrorRef = useMessageInView(icedError);
   // Older saved recipes hold the number as text, such as "93°C".
   const renderTemp = (waterTemp) => format(Number(String(waterTemp.celsius).replace(/[^\d.]/g, '')));
   const grinderKey = preferences?.grinder || 'fellow-ode-gen2';
@@ -954,7 +958,7 @@ export const HandBrewModal = ({
 
       {/* The recipe is on screen, but saving it (or its brewer setting) failed */}
       {error && recipe && !previewMode && !attemptId && (
-        <div role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 12, lineHeight: 1.45 }}>
+        <div ref={errorRef} role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 12, lineHeight: 1.45 }}>
           {error}
           {onRetrySave && <Btn variant="secondary" onClick={onRetrySave} style={{ width: '100%', justifyContent: 'center', marginTop: 10, minHeight: 44 }}>Try saving again</Btn>}
         </div>
@@ -1099,7 +1103,7 @@ export const HandBrewModal = ({
             </div>
           )}
 
-          {error && recipe && !previewMode && attemptId && <div role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 12 }}>Could not start this brew: {error}</div>}
+          {error && recipe && !previewMode && attemptId && <div ref={errorRef} role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 12 }}>Could not start this brew: {error}</div>}
 
           {/* Grind card */}
           {displayRecipe.grindSize && (
@@ -1431,7 +1435,7 @@ export const HandBrewModal = ({
             />
           )}
           {icedError && (
-            <div role="alert" style={{ ...type.caption, color: C.red, lineHeight: 1.45, margin: '-5px 4px 14px' }}>
+            <div ref={icedErrorRef} role="alert" style={{ ...type.caption, color: C.red, lineHeight: 1.45, margin: '-5px 4px 14px' }}>
               {icedError}
             </div>
           )}
