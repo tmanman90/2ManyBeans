@@ -46,8 +46,9 @@ async function newSmallPhone() {
 }
 
 // Walk a whole brew and return the most cramped moment: the space left under the
-// pause button, the ring's size, whether the ring's text stays inside it, and
-// whether one block's text runs into the block below.
+// pause button, the ring's size, whether the ring's text stays inside it and
+// (without a scale) clear of the round line, and whether one block's text runs
+// into the block below.
 async function walkBrew(query, withScale) {
   const phone = await newSmallPhone();
   await phone.goto(url + '?' + query);
@@ -61,7 +62,7 @@ async function walkBrew(query, withScale) {
     await phone.clock.runFor(3500);
   }
   await phone.getByRole('button', { name: 'Pause', exact: true }).waitFor();
-  const worst = { spare: Infinity, ringSpare: Infinity, ringSize: Infinity, gap: Infinity };
+  const worst = { spare: Infinity, ringSpare: Infinity, lineSpare: Infinity, ringSize: Infinity, gap: Infinity };
   for (let second = 0; second < 200; second += 3) {
     const now = await phone.evaluate(() => {
       const pause = document.querySelector('[aria-label="Pause"]')?.getBoundingClientRect();
@@ -70,6 +71,19 @@ async function walkBrew(query, withScale) {
       const box = ring?.getBoundingClientRect();
       const text = ring && [...ring.querySelectorAll('[data-brew-ring-text] *')].map((item) => item.getBoundingClientRect());
       const width = document.documentElement.clientWidth;
+      // Each written line's corners, against the inside edge of the round line.
+      const lines = [];
+      if (ring) {
+        const walker = document.createTreeWalker(ring.querySelector('[data-brew-ring-text]'), NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(walker.currentNode);
+          for (const line of range.getClientRects()) lines.push({ line, copy: walker.currentNode.data });
+        }
+      }
+      const radius = box && Math.min(...[...ring.querySelectorAll('circle')].map((circle) => circle.r.baseVal.value - parseFloat(getComputedStyle(circle).strokeWidth) / 2)) * (box.height / ring.querySelector('svg').viewBox.baseVal.height);
+      const tightest = lines.map(({ line, copy }) => ({ copy, spare: radius - Math.max(...[line.left, line.right].flatMap((x) => [line.top, line.bottom].map((y) => Math.hypot(x - box.left - box.width / 2, y - box.top - box.height / 2)))) }))
+        .sort((left, right) => left.spare - right.spare)[0];
       const blocks = [...document.querySelector('[data-brew-stage]').firstElementChild.children].map((block) => {
         const parts = [block, ...block.querySelectorAll('div, span, button')].map((item) => item.getBoundingClientRect()).filter((item) => item.height > 0);
         return { top: Math.min(...parts.map((item) => item.top)), bottom: Math.max(...parts.map((item) => item.bottom)) };
@@ -78,6 +92,8 @@ async function walkBrew(query, withScale) {
         spare: innerHeight - pause.bottom,
         ringSpare: ring ? Math.min(...text.flatMap((item) => [item.top - box.top, box.bottom - item.bottom, item.left, width - item.right])) : Infinity,
         ringSize: box?.height,
+        lineSpare: tightest?.spare ?? Infinity,
+        lineCopy: tightest?.copy,
         gap: Math.min(...blocks.slice(1).map((block, index) => block.top - blocks[index].bottom)),
         copy: document.querySelector('[data-brew-timer-overlay]').innerText.replace(/\s+/g, ' ').slice(0, 260),
       };
@@ -88,6 +104,7 @@ async function walkBrew(query, withScale) {
       if (shots) await phone.screenshot({ path: `${shots}/se-${withScale ? 'scale' : 'plain'}-${query || 'kalita'}.png`, animations: 'disabled' });
     }
     worst.ringSpare = Math.min(worst.ringSpare, now.ringSpare);
+    if (now.lineSpare < worst.lineSpare) Object.assign(worst, { lineSpare: now.lineSpare, lineCopy: now.lineCopy });
     worst.gap = Math.min(worst.gap, now.gap);
     await phone.clock.fastForward(2800);
     await phone.clock.runFor(200);
@@ -596,13 +613,13 @@ try {
   await plain.getByText(/Lift when the flow slows to drips/).waitFor();
   // Pause stays whole on an iPhone SE for every step of every kind of recipe.
   const cramped = [];
-  const recipes = ['', 'glitch12', 'glitchV60=12', 'glitchV60=20', 'mameyaV60', 'leaves20', 'leavesWave', 'kasuya', 'openBloom=15', 'openBloom=20', 'glitchCard=12', 'sd1'];
+  const recipes = ['', 'dose=10', 'glitch12', 'glitchV60=12', 'glitchV60=20', 'mameyaV60', 'leaves20', 'leavesWave', 'kasuya', 'openBloom=15', 'openBloom=20', 'glitchCard=12', 'sd1'];
   for (const withScale of [true, false]) {
     const walks = await Promise.all(recipes.map((query) => walkBrew(query, withScale)));
     for (const [index, worst] of walks.entries()) {
       const query = recipes[index];
       if (process.env.SCALE_SHOTS) console.log(withScale ? 'scale' : 'plain', query || 'kalita', JSON.stringify(worst));
-      if (worst.spare < 0 || worst.ringSpare < 0 || worst.gap < -1) cramped.push([withScale ? 'scale' : 'plain', query, worst]);
+      if (worst.spare < 0 || worst.ringSpare < 0 || (!withScale && worst.lineSpare < 0) || worst.gap < -1) cramped.push([withScale ? 'scale' : 'plain', query, worst]);
     }
   }
   assert.deepEqual(cramped, [], 'every control and line must stay whole on an iPhone SE');

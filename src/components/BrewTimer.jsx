@@ -30,6 +30,7 @@ import {
 import { acquireWakeLock, releaseWakeLock } from '../lib/wakeLock';
 import { timingContextFromRecipe } from '../lib/brewTimingMemory';
 import { glitchLiftWindow } from '../lib/manualSourceProjection';
+import { kalitaDrainedBy } from '../lib/kalitaAdapter';
 import { useScaleBrew } from '../hooks/useScaleBrew';
 import { useTemperature } from '../hooks/useTemperature.js';
 import { holdForPour, lastScaleCurve, liftStepEndMs, nextPourStartedAt, pourProgress, stepAfterLastPour, targetState } from '../lib/scale/scaleSession';
@@ -625,9 +626,10 @@ const BrewTimerShell = ({
   const liftHint = bedLift ? `Lift at a thin layer of water · ~${liftAtText}` : timedLift ? `Lift at ${liftAtText}` : null;
   const liftNowText = bedLift ? 'Lift at a thin layer' : `Lift the ${pullNoun} now`;
   // Wave recipes without a clock cut finish when the bed drains. Keep
-  // the projected time visible without calling for an early lift.
+  // the projected time visible without calling for an early lift. Under 12g
+  // that time is a limit.
   const waveDrainHint = recipe?.device === 'kalita' && !recipe.isIced && !finishIsPull && !isConfirmedSource && guideWindowText
-    ? `Lift when the flow slows to drips · ~${guideWindowText}` : null;
+    ? `Lift when the flow slows to drips · ${kalitaDrainedBy(recipe) ? 'by ' : '~'}${guideWindowText}` : null;
   // A drain with no published length: the brewer says when it is done.
   const untilDrained = drainsUntilDone(timerSteps?.at(-1)?.step)
     || (isConfirmedSource && recipe.sourceProjection?.sourceSnapshot?.timedAtSourceDoseOnly === true);
@@ -1270,6 +1272,10 @@ const BrewTimerShell = ({
               fontWeight: 500,
               marginTop: 4,
               letterSpacing: '0.01em',
+              // A long hint wraps, so it stays inside the round line.
+              maxWidth: '70%',
+              textAlign: 'center',
+              textWrap: 'balance',
             }}>
               {(timedLift ? (liftNow ? liftNowText : bedLift ? `Lift ~${liftAtText}` : liftHint) : waveDrainHint) || (!hasGuideWindow
                 ? isConfirmedSource && timer.sourceReadiness?.status === 'awaiting-observation'

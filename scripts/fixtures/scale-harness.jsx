@@ -36,7 +36,7 @@ const recipe = params.has('kasuya')
   ? generateManualSourceTechniqueOption('glitch-origami-wave-155-2026', {}, {
     device: 'kalita', size: '155', mode: 'hot', dose: 12, grinder: 'fellow-ode-gen2',
   }).recipe
-  : generateKalitaRecipe({}, { size: '185', dose: 20, grinder: 'fellow-ode-gen2' });
+  : generateKalitaRecipe({}, { size: '185', dose: Number(params.get('dose')) || 20, grinder: 'fellow-ode-gen2' });
 // Simulate a 28s or 5s final pour while keeping the planned 9s step.
 if (params.has('finalRate')) recipe.steps.find(step => step.name === 'Close and pour').gramsPerSecond = Number(params.get('finalRate'));
 // Finish a V60 recipe's last pour faster or slower than planned.

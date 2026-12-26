@@ -11,7 +11,7 @@ import { generateHandBrewRecipe, repairHandBrewRecipe } from '../lib/handbrew';
 import { buildSourceContextHash } from '../lib/sourceInsights';
 import { normalizeRecipeEvidence } from '../lib/recipeEvidence';
 import { buildExtractionIntent } from '../lib/extractionIntent';
-import { generateKalitaRecipe, KALITA_ENGINE_VERSION, KALITA_RULES_VERSION, KALITA_PHASE_CONTRACT_VERSION, validateKalitaCandidate } from '../lib/kalitaAdapter';
+import { generateKalitaRecipe, KALITA_ENGINE_VERSION, KALITA_RULES_VERSION, KALITA_PHASE_CONTRACT_VERSION, validateKalitaCandidate, withKalitaDoseFinish } from '../lib/kalitaAdapter';
 import { KALITA_ICED_ENGINE_VERSION, KALITA_ICED_RULES_VERSION, KALITA_ICED_PHASE_CONTRACT_VERSION, kalitaIcedConfigurationKey, validateKalitaIcedCandidate } from '../lib/kalitaIcedAdapter';
 import { KALITA_ICED_SOURCE_REGISTRY_VERSION } from '../data/kalitaIcedSourceRegistry';
 import { generateKalitaIcedWithFallback } from '../lib/kalitaIcedGeneration';
@@ -364,8 +364,8 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     // Check keyed cache first, fall back to legacy single-recipe field
     const keyedRecipe = bean.handBrewRecipes?.[device];
     const legacyRecipe = bean.handBrewRecipe;
-    const cachedCandidate = keyedRecipe ||
-      (legacyRecipe && (legacyRecipe.device || 'v60') === device ? legacyRecipe : null);
+    const cachedCandidate = withKalitaDoseFinish(keyedRecipe ||
+      (legacyRecipe && (legacyRecipe.device || 'v60') === device ? legacyRecipe : null));
     const kalitaCacheEligible = device !== 'kalita' || cachedCandidate?.candidate === true;
     const cached = kalitaCacheEligible
       && (recipeMatchesSource(bean, cachedCandidate)

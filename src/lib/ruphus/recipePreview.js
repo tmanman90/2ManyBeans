@@ -5,7 +5,7 @@
 // this module validates the source, derives every water quantity together,
 // and fails closed when the route cannot preserve its timing contract.
 
-import { generateKalitaRecipe, kalitaDoseProfile } from '../kalitaAdapter.js';
+import { generateKalitaRecipe, kalitaDoseProfile, withKalitaDoseFinish } from '../kalitaAdapter.js';
 import { validTimerEnd } from '../brewTimerSteps.js';
 import { createV60RatioExperiment, cardAtSourceDose, generateV60RecipeForTechnique, isTimedShopCard, matchesPreviousMameyaSchedule, resizeShopV60, resizeV60Card, usesShopDoseSchedule, V60_EXPLICIT_RATIO_RULE_ID } from '../v60Adapter.js';
 import { generateV60SwitchRecipe, resizeSwitchHybrid, switchResizeRatio } from '../v60SwitchAdapter.js';
@@ -533,7 +533,7 @@ export function createRecipePreview({ recipe, dose, requestedDose, ratio, target
   if (!allowIced && route?.endsWith('iced')) throw new RecipePreviewError('iced-preview-disabled', 'This iced route is kept read-only until its complete water and ice contract is enabled.');
   const sourceRecipe = recipe;
   const normalized = normalizePreviewGrind(sourceRecipe, { grinder: configuration?.grinder });
-  recipe = normalized.recipe;
+  recipe = withKalitaDoseFinish(normalized.recipe);
   const checked = validateRecipePreview(recipe, { dose: requested, ratio, targetRatio });
   if (!checked.valid) throw new RecipePreviewError(checked.errors[0], `Recipe preview is unavailable: ${checked.errors.join(', ')}.`, checked);
   const targetDose = checked.dose;
@@ -649,6 +649,7 @@ export function createRecipePreview({ recipe, dose, requestedDose, ratio, target
     };
   }
   delete preview._previewSourceTotalWater;
+  preview = withKalitaDoseFinish(preview);
   const checkedPreview = validateRecipePreview(preview, { dose: targetDose, targetRatio: targetRatioValue });
   if (!checkedPreview.valid) throw new RecipePreviewError('invalid-derived-recipe', `Derived recipe preview is unavailable: ${checkedPreview.errors.join(', ')}.`, checkedPreview);
   return annotate(preview, sourceRecipe, targetDose, targetRatioValue, route, false, normalized.normalization);

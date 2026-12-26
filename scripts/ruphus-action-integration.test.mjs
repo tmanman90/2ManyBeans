@@ -111,6 +111,21 @@ test('Kalita update request produces a persisted card, then explicit Apply chang
   assert.equal(resolveLegacyRecipe(store.getBean('bean-1'), 'kalita_hot').recipe.waterGrams, 215);
 });
 
+test('Ruphus reads a 10g Kalita saved with the old time the way the sheet shows it', async () => {
+  const current = generateKalitaRecipe({}, { dose: 10, size: '185' });
+  const saved = { ...current, totalBrewTime: '2:45', totalBrewTimeSeconds: 165, guideTargetSeconds: 165 };
+  const store = createMemoryCommandStore({ uid: 'user-1' });
+  store.seedBean('bean-1', { name: 'El Vergel', handBrewRecipes: { kalita: saved }, handBrewRecipe: saved });
+  const stored = resolveLegacyRecipe(store.getBean('bean-1'), 'kalita_hot').recipe;
+  const context = { userText: 'What is my Kalita recipe?', conversation: [], ledger: { entries: [] }, sessionId: 'kalita-10g', rotationSnapshot: { coffees: [{ refKey: 'c1', name: 'El Vergel' }], refs: { c1: 'bean-1' } }, __ruphusResolvedTargets: new Map(), proposalState: { target: null } };
+  const tools = createRuphusTools({ uid: 'user-1', context, readers: { readRecipe: async () => stored } });
+  const { recipe } = await tools.call('read_recipe', { coffeeRef: 'c1', slot: 'kalita_hot' });
+  assert.deepEqual([recipe.totalBrewTime, recipe.totalBrewTimeSeconds, recipe.guideTargetSeconds], ['2:00', 120, 120]);
+  assert.match(recipe.tips, /finish by 2:00 \(our estimate for 10g on a Wave 185\)/);
+  assert.equal(stored.totalBrewTimeSeconds, 165, 'the saved copy is untouched');
+  assert.equal(context.__ruphusResolvedTargets.get('c1:kalita_hot').before.totalBrewTimeSeconds, 120);
+});
+
 test('native watery Kalita prompt binds a generic pour-over recipe across two reads before proposing', async () => {
   const recipe = generateKalitaRecipe({}, { dose: 13, size: '155' });
   const userText = 'I brewed the coffee in Jar #1 with the hot Kalita 155 recipe. It tasted watered down: thin but sweet and clean, not sour. What would you change?';

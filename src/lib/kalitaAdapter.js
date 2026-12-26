@@ -99,9 +99,9 @@ function bloomAction(key, bloom) {
 // finishes 2:30-3:00 (Ozone, Drop, Foundation), 185 at 20-22g 2:45-3:45
 // (Onyx, Madcap), 185 at 25-30g 3:00-4:00 (Drop, Onyx, Ozone, George Howell).
 // Doses above 22g split the water into four pours like Drop's 30g Wave 185
-// recipe so no single pour overfills the brewer. Below 15g the 185 bed is
-// thinner than the 155's at the same dose and drains at least as fast, so it
-// takes the 155's shorter clock (app estimate, no published 185 recipe there).
+// recipe so no single pour overfills the brewer. From 12g to 14g no published
+// recipe names a 185, so it takes the 155's clock (app estimate). Below 12g
+// the finish is SMALL_DOSE_DRAINED_SECONDS on both sizes.
 const KALITA_SCHEDULES = {
   '155-small': { pours: [[40, 0.45], [75, 1]], totalSeconds: 165 },
   '185-small': { pours: [[40, 0.45], [75, 1]], totalSeconds: 165 },
@@ -110,6 +110,57 @@ const KALITA_SCHEDULES = {
   '185-large': { pours: [[45, 0.4], [70, 0.6], [95, 0.8], [120, 1]], totalSeconds: 225 },
   'large-185': { pours: [[45, 0.4], [70, 0.6], [95, 0.8], [120, 1]], totalSeconds: 240 },
 };
+
+// REC COFFEE's 10g Wave recipe is fully drained within 2:00. It names no size,
+// and no source times 11g or a 185 this small, so those two are estimates (Tal
+// chose this on 2026-12-25; docs/data/small-dose-sources-2026-12-25.md). The
+// bean's contact-time adjustment does not move this limit.
+const SMALL_DOSE_LIMIT = 12;
+const SMALL_DOSE_DRAINED_SECONDS = 120;
+
+const isGeneratedWave = (recipe) => recipe?.device === 'kalita' && recipe.mode === 'hot' && !recipe.isIced
+  && recipe.candidate === true && !recipe.sourceProjection && recipe.doseTimingPolicy === 'generated-dose-v1';
+
+/** True when the finish is a limit ("drained by") and not a target. */
+export const kalitaDrainedBy = (recipe) => isGeneratedWave(recipe) && recipe.coffeeGrams < SMALL_DOSE_LIMIT
+  && recipe.totalBrewTimeSeconds === SMALL_DOSE_DRAINED_SECONDS;
+
+/** True when no published recipe backs that limit for this size and dose. */
+export const kalitaFinishEstimated = (recipe) => kalitaDrainedBy(recipe)
+  && !(String(recipe.kalitaSize) === '155' && recipe.coffeeGrams === 10);
+
+function finishFields(size, dose, scheduleSeconds) {
+  const drainedBy = dose < SMALL_DOSE_LIMIT;
+  const seconds = drainedBy ? SMALL_DOSE_DRAINED_SECONDS : scheduleSeconds;
+  const estimated = String(size) !== '155' || dose !== 10;
+  return {
+    totalBrewTime: timeLabel(seconds), totalBrewTimeSeconds: seconds, guideTargetSeconds: seconds,
+    drawdownTarget: drainedBy ? `by ${timeLabel(seconds)}` : `${timeLabel(seconds - 25)}-${timeLabel(seconds + 20)}`,
+    tips: `${drainedBy
+      ? `Aim to finish by ${timeLabel(seconds)}${estimated ? ` (our estimate for ${dose}g on a Wave ${size})` : ''}.`
+      : `Aim for ${timeLabel(seconds - 25)} to ${timeLabel(seconds + 20)}.`} ${WAVE_TIP}`,
+  };
+}
+
+const STOCK_AIM = /^Aim (?:for \d+:\d\d to \d+:\d\d|to finish by \d+:\d\d(?: \(our estimate [^)]*\))?)\. /;
+
+/**
+ * Gives a saved or resized recipe the finish that belongs to its dose. Pours,
+ * grind and everything else stay as saved, so an older 10g or 11g recipe takes
+ * the new time without being rebuilt. Pours someone moved keep their own time.
+ */
+export function withKalitaDoseFinish(recipe) {
+  if (!isGeneratedWave(recipe)) return recipe;
+  const schedule = KALITA_SCHEDULES[recipe.doseProfile];
+  if (!schedule || recipe.steps?.at(-1)?.timeSeconds !== schedule.pours.at(-1)[0]) return recipe;
+  if (recipe.coffeeGrams >= SMALL_DOSE_LIMIT && recipe.totalBrewTimeSeconds !== SMALL_DOSE_DRAINED_SECONDS) return recipe;
+  const { tips, ...finish } = finishFields(recipe.kalitaSize, recipe.coffeeGrams, schedule.totalSeconds);
+  return {
+    ...recipe,
+    ...finish,
+    ...(typeof recipe.tips === 'string' ? { tips: recipe.tips.replace(STOCK_AIM, tips.match(STOCK_AIM)[0]) } : {}),
+  };
+}
 
 function firstPourAction(key, target) {
   if (key === 'center-to-spiral-pulse') return `Start in the center, then pour in a controlled spiral outward to ${target}g total; keep the stream on the coffee bed, not the paper walls.`;
@@ -169,7 +220,7 @@ export function generateKalitaRecipe(intent = {}, configuration = {}) {
   const targetMicrons = kalitaGrindBaselineMicrons(config.size) + kalitaGrindAdjustmentMicrons(intent);
   const bloom = Math.round(config.dose * 3);
   const schedule = KALITA_SCHEDULES[config.doseProfile];
-  const totalBrewTimeSeconds = schedule.totalSeconds + clamp(intent.contactTimeAdjustmentSeconds || 0, -15, 30);
+  const scheduleSeconds = schedule.totalSeconds + clamp(intent.contactTimeAdjustmentSeconds || 0, -15, 30);
   const reasonCodes = [
     ...(intent.reasonCodes || []), technique.code,
     config.doseProfile === '155-extended' ? 'WAVE_155_EXTENDED_DOSE_PROFILE' : config.size === '155' ? 'WAVE_155_SMALL_BED_PROFILE' : config.doseProfile === '185-small' ? 'WAVE_185_SMALL_DOSE_PROFILE' : 'WAVE_185_DEEPER_BED_PROFILE',
@@ -196,12 +247,10 @@ export function generateKalitaRecipe(intent = {}, configuration = {}) {
     doseTimingPolicy: 'generated-dose-v1',
     coffeeGrams: config.dose, waterGrams, ratio: `1:${ratio}`, waterTemp: { celsius: temperature, fahrenheit: Math.round(temperature * 9 / 5 + 32) },
     grindSize: buildGrind(configuration.grinder || 'fellow-ode-gen2', targetMicrons), technique: technique.key,
-    drawdownTarget: `${timeLabel(totalBrewTimeSeconds - 25)}-${timeLabel(totalBrewTimeSeconds + 20)}`,
     prepSteps, steps, postBrewSteps: [], phaseContractVersion: KALITA_PHASE_CONTRACT_VERSION,
-    techniqueInstruction, totalBrewTime: timeLabel(totalBrewTimeSeconds), totalBrewTimeSeconds, guideTargetSeconds: totalBrewTimeSeconds, timerReady: true,
+    techniqueInstruction, ...finishFields(config.size, config.dose, scheduleSeconds), timerReady: true,
     reasonCodes, confidence: intent.confidence || 'low', evidenceHash: intent.evidenceHash || null,
     reasoning: `For this bean, the Wave ${config.size} recipe uses a ${technique.key.replaceAll('-', ' ')} profile based on the coffee's extraction characteristics. Adjust one lever at a time from drawdown and taste.`,
-    tips: `Aim for ${timeLabel(totalBrewTimeSeconds - 25)} to ${timeLabel(totalBrewTimeSeconds + 20)}. ${WAVE_TIP}`,
     title: `Kalita Wave ${config.size} recipe`,
   };
   const validation = validateKalitaCandidate(recipe);
