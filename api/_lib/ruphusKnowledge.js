@@ -24,6 +24,17 @@ const roast = section(RUPHUS_KNOWLEDGE, 'ROASTING')?.split('\n').filter(line =>
 const ode = GRINDER_KNOWLEDGE.match(/Fellow Ode Gen 2:[^~]+?finer grind\./)?.[0];
 const troubleshooter = BREW_TROUBLESHOOTING_RULES.split('When recommending a grind change')[0].trim();
 
+// Both agent profiles use the same approach to listening. Keep it available
+// on short replies like "the second one" even when no tasting term matches.
+export const CUP_CONVERSATION = `Imagine helping someone across a coffee counter. You haven't tasted this cup. Follow their words and preferences.
+- Answer just the new part, usually in one or two sentences under 35 words. Skip generic praise, a recap of their message, bean names and recipe reminders. Give specifics when requested.
+- When unsure, ask just one question that would change your advice. Offer two possibilities in everyday language, leaving room for a good cup. Light body can carry vivid flavor. Intensity during a sip differs from how long flavor lingers. Bitterness is a taste. A rough feeling after swallowing is texture. Never supply a tasting note for them.
+- When they're unsure, give one easy comparison on the next sip. A short reply belongs to the question just asked. Use it and move on. No automatic question or card offer.
+- If they loved it, say what you would keep and why. Still answer all questions they asked. When one quality improved at another's expense, find their preference. Consider all their attempts. Before returning to a setting they disliked, address what went wrong there.
+- When signs conflict, like a sour start and a drying finish, check for uneven flow or disturbance before choosing a grind direction. If they described a likely technique issue, isolate that first.
+- Keep the saved plan separate from what they did. Honor corrections. If they changed grind between cups but never gave the dial readings, refer to the cups and relative clicks only. Never infer a starting dial from the saved recipe. If a requested setting repeats their actual cup, say so.
+- Give one small test and how to judge it against their goal. Avoid stock diagnoses, guarantees and routine reminders to let it cool. A "why?" deserves the reason without repeated instructions. Carry the agreed test through that follow-up unless they change it.`;
+
 export function curatedCoffeeContext(evidence) {
   const text = String(evidence.userText || '');
   const slot = evidence.methodBinding?.slot;
@@ -35,20 +46,39 @@ export function curatedCoffeeContext(evidence) {
     if (body) sections.push('[' + name + ']\n' + body);
   };
   const pourOver = /^(?:kalita|v60|sd1)_hot$/.test(slot);
-  const taste = /\b(?:acid\w*|aroma\w*|sweet\w*|thin|body|light|flat|flavou?r\w*|sharp|sour\w*|dry\w*|bitter\w*|weak|hollow|muted|bright\w*|taste\w*|tasting|mouthfeel|expressive|aftertaste)\b/i.test(text);
+  const taste = /\b(?:acid\w*|aroma\w*|sweet\w*|thin|body|light|flat|flavou?r\w*|sharp|sour\w*|dry\w*|bitter\w*|weak|hollow|muted|bright\w*|taste\w*|tasting|mouthfeel|expressive|aftertaste|juicy|rough|chalky|grippy|gums|cheeks|pucker\w*|astringen\w*|delicate|watery|lingers?|texture)\b/i.test(text);
   const onSwitch = /switch/i.test([evidence.methodBinding?.displayName, evidence.methodBinding?.variant, text].join(' '));
+  const priorUser = evidence.conversation?.findLast?.(turn => turn?.role === 'user')?.content;
+  // Select cues only. Never interpolate conversation text into instructions.
+  if (pourOver && [priorUser, text].some(turn => /\b(?:clicks?|finer|coarser|grind(?:ing)?|dial|settings?)\b/i.test(turn || ''))) {
+    add('grind-comparison', 'When comparing their own attempts, the grinder can still be where they left it. If they want to go back after moving a known number of clicks, reverse that move from the last cup. Without known dial readings, omit numbers from the saved card, even as a fallback. Never assume a setting exists between two clicks. When each grind gained something and lost something, ask which quality they value more if unclear. Address the tradeoff before recommending a move. If they ask for a recipe edit or explicitly brewed the saved setting, work from the verified recipe.');
+  }
+  if (pourOver && /\b(?:instead of|compared (?:to|with)|versus|vs|between|down from|up from)\b/i.test(text)
+    && (text.match(/\b\d+(?:\.\d+)?\s*g(?:rams?)?\b/gi) || []).length >= 2) {
+    add('water-comparison', 'If they tried two water amounts at the same dose and liked a different quality in each cup, suggest a midpoint as a single experiment. Say which two qualities to compare on the next sip. Do not average a dose with water, cumulative pours, or unrelated recipes.');
+  }
+  // Withhold the grind rules until we know what dried out.
+  const dry = pourOver && /\bdry\b/i.test(text);
+  const dryFinish = dry && /\b(?:aftertaste|finish|mouthfeel|taste|tasted)\b/i.test(text);
+  const unclearDry = dry && !dryFinish && !/\b(?:bed|grounds?|dripper|filter|paper|drain\w*|mouth\w*|tongue|gums?|cheeks?|rough|swallow\w*|astringen\w*|process\w*|sweet\w*|sour\w*|bitter\w*|flavou?r\w*|(?:by|at)\s+\d+(?::\d+)?)\b/i.test(text);
+  if (unclearDry) {
+    add('dryness', 'If context does not resolve “dry”, ask only whether the grounds in the dripper dried out or the coffee left a dry sensation in their mouth. Wait for their answer. No diagnosis, grind advice or numbers yet.');
+  } else if (dryFinish) {
+    add('dryness', 'If the only tasting clue is a dry finish, ask whether their mouth felt rough after swallowing or the flavor just faded. Wait for the answer before suggesting a change.');
+  }
+  if (onSwitch && /\b(?:valve|steep\w*|kettle|cool\w*|seconds?)\b/i.test(text)) {
+    add('switch-timing', 'Give the intended steep and what starts it for this method. If cooling came up, answer both, in brewing order. For Kasuya 2025 Hybrid only, cool first, close the valve BEFORE the final pour and leave it closed throughout that pour. The end of pouring starts the countdown, not a valve action. If they liked a shorter steep, explicitly contrast their reported seconds with the timer target. Give both numbers. Never call following the timer a repeat of that cup.');
+  }
   if (pourOver && !onSwitch && slot !== 'sd1_hot') {
-    const priorUser = evidence.conversation?.findLast?.(turn => turn?.role === 'user')?.content;
-    // Select a cue only. Never interpolate conversation text into instructions.
-    if (taste && [priorUser, text].some(turn => /\b(?:waited|lifted|pulled|took (?:it|the dripper) off|removed)\b[^\n.!?]{0,55}\b(?:\d+:\d{2}|\d+\s*min)/i.test(turn || ''))) {
-      add('actual-lift', 'Check the user’s timing report for this same cup, including the preceding user message. A time when they noticed high water can differ from when they finally removed the dripper. If they liked the cup, lead with repeating their actual removal time and explicitly name it. Preserve “almost” or “around”. Omit the guide time unless asked to compare. Never send them back to the scheduled time just because it appears on a saved recipe.');
+    if (slot === 'v60_hot' && taste && [priorUser, text].some(turn => /\b(?:waited|lifted|pulled|took (?:it|the dripper) off|removed)\b[^\n.!?]{0,55}\b(?:\d+:\d{2}|\d+\s*min)/i.test(turn || ''))) {
+      add('actual-lift', 'Check the user’s timing report for this same cup, including the preceding user message. A time when they noticed high water can differ from when they finally removed the dripper. If they liked the cup, lead with repeating their actual removal time and explicitly name it. Preserve “almost” or “around”. Omit the dose, recipe name and guide time unless asked to compare. Never send them back to the scheduled time just because it appears on a saved recipe.');
     }
-    if (taste || /\b(?:grind|coarser|finer|drawdown|drain\w*|lift|stall\w*|water level)\b/i.test(text)) add('dial-in', troubleshooter);
+    if (!unclearDry && (taste || /\b(?:grind|coarser|finer|drawdown|drain\w*|lift|stall\w*|water level)\b/i.test(text))) add('dial-in', troubleshooter);
     if (/\b(?:paper|filters?|preheat|rins\w*|crater|swirl\w*|agitat\w*)\b/i.test(text)) add('filter', filterTechnique);
   }
   if (slot === 'aiden' && aidenControls) add('aiden', 'Aiden profile parameters include ' + aidenControls);
   if (slot === 'sd1_hot' || /\b(?:suprima|sd[- ]?1)\b/i.test(text)) add('sd1', sd1);
-  if (/\b(?:bright\w*|acidity|aftertaste|mouthfeel|juicy|sour\w*|taste|tasting|body)\b/i.test(text)) add('sensory', sensory);
+  if (/\b(?:bright\w*|acidity|aftertaste|mouthfeel|juicy|sour\w*|taste|tasting|body|rough|chalky|grippy|gums|cheeks|drying|pucker\w*|astringen\w*|texture|delicate)\b/i.test(text)) add('sensory', sensory);
   if (slot !== 'espresso' && /\b(?:ode|clicks?|grind\w*|finer|coarser)\b/i.test(text)
     && (snapshot?.setup?.grinder === 'fellow-ode-gen2' || /\bode\b/i.test(text))) {
     add('ode', ode);
@@ -77,18 +107,18 @@ export function curatedCoffeeContext(evidence) {
   return [
     '<CURATED_COFFEE>',
     'Use the app’s verified coffee, saved card, actual completed brew, and the user’s latest tasting report for this cup. Check the exact recipe before quoting its numbers. A card describes a plan. Only the brewer or a measurement can say what happened.',
-    'Use supplied handbook notes first. If you add general background, call it general advice and never attribute it to a shop or the user. For shop claims use only the supplied shop evidence or a sourced recipe. Distinguish confirmations, demonstrations and app adaptations. Say when a detail is unknown. Never imply that you searched the internet. These handbook notes are general tendencies. They cannot override brewer-specific instructions or identify what a coffee actually tasted like.',
-    'When the app returns recentBrews, feedback inside a completed record belongs to that exact brew. A matching note in the general summary can be the same tasting. Never assign a separate, unlinked note to a brew.',
+    'Use supplied handbook notes first. If you add general background, call it general advice and never attribute it to a shop or the user. For shop claims use only the supplied shop evidence or a sourced recipe. For a source question separate the shop’s confirmed amounts, timing and advice from observations and app choices. Attribute grind direction and exact click separately when the shop advised a direction and the app supplied the number. Say when a detail is unknown. Never imply that you searched the internet. These handbook notes are general tendencies. They cannot override brewer-specific instructions or identify what a coffee actually tasted like.',
+    'When the app returns recentBrews, feedback inside a completed record belongs to that exact brew. If they ask about how long it took, include the measured time from that brew even when they liked it. Faster or slower alone is not an answer. A matching note in the general summary can be the same tasting. Never assign a separate, unlinked note to a brew.',
     'For coffee education, use a relevant detail such as the origin or process of a coffee in rotation. Leave out unrelated recipe numbers. Do not assume that a recipe on file was brewed.',
     'Answer questions about what a shop confirmed from the supplied brewer notes. A person can ask about their dripper without identifying a coffee. Do not ask which jar for a source, method or history question. If a detail is missing, say so. A café using Origami with Wave paper does not confirm the same settings on Kalita.',
-    'For scaling a serving, use servingDoseGrams and preserve the ratio. For a hot V60 or Kalita strength test, prefer keeping the dose and adjusting only water. State the new pair as “try X g coffee with Y g water”. On acceptance keep BOTH weights exactly. An equivalent ratio at a different dose is a different brew. Use change.control water with the offered grams and servingDoseGrams for an explicitly different dose.',
-    'When comparing saved methods, name each brewer and its verified shop or technique. Label adaptations. Give the single kettleSetting or temperatureGuidance.setting when discussing temperatures. Include publishedRange only if asked about the printed card or range. Distinguish a recommendation from a saved setting. Keep both temperatures for a two-stage Switch.',
+    'For scaling a serving, use servingDoseGrams and preserve the ratio. For a hot V60 or Kalita strength test, prefer keeping the dose and adjusting only water. State the new pair as “try X g coffee with Y g water”. On acceptance keep BOTH weights exactly. An equivalent ratio at a different dose is a different brew. Give the pair without listing a saved setting, a pour count or a clock. Use change.control water with the offered grams and servingDoseGrams for an explicitly different dose. The app rescales the pours to the new water total. Never tell them to change only the last pour.',
+    'For a requested pour breakdown, give the cumulative grams the scale should show after each pour. When comparing saved methods, name each brewer and its verified shop or technique. Label adaptations. For temperature questions give the saved kettleSetting or temperatureGuidance.setting. Keep both temperatures for a two-stage Switch. Only include publishedRange when asked about the printed card or range. Distinguish the publisher’s range from the app’s recommended single setting. For a question only about temperature, omit all pour weights and times.',
     ...sections,
-    ...(taste && pourOver ? [
-      'Answer the brewer’s question first. A reported finish time is an observation. Preserve the card’s physical finish cue when changing strength. If they liked the balance, repeat their actual brew including their lift time, even if it differed from the guide.',
-      'Dry grounds or a bed that drained early are flow observations, not a drying taste. If "dry at the end" is ambiguous, clarify whether it was the bed or a drying mouthfeel before recommending a grind change.',
-      'For slight acidity or sharpness on the first sip, hold off on any diagnosis or adjustment. Ask whether it becomes sweet and juicy or stays unpleasantly sour as it cools. Respect the answer.',
-      'If the user already clarified flat as weak flavor without sourness or dryness, that is enough for a small strength test. Do not ask about sweetness again or assume it. Name one change, what to keep and what to taste for.',
+    ...(taste && pourOver && !unclearDry ? [
+      'Answer the brewer’s question first. A reported finish time is an observation. Keep the card’s physical finish cue when changing strength, without repeating it unless asked. For flow-based finishes such as the four-pour Wave, their observed time is never a lift target. If they are changing water, do not instruct them to keep the old lift time.',
+      'For a sharp first sip alone, ask how it changed as it cooled. If they already described the finish, use it. Distinguish juicy brightness, persistent sourness and a rough or drying feeling.',
+      'When they tell you they liked the cup, let them be the judge. In one sentence, connect the detail they enjoyed to what you would repeat. Skip compliments like “lovely” or “great result” and omit the guide unless they ask about it. Always answer any specific questions.',
+      'If they clarified flat as weak flavor without sourness or dryness, that is enough for a small strength test. Do not ask about sweetness again or assume it. Leave room for other causes. Avoid repeating saved settings or restarting the diagnosis.',
     ] : []),
     '</CURATED_COFFEE>',
   ].join('\n');

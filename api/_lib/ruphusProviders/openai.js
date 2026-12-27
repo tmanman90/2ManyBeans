@@ -26,18 +26,15 @@ export function ruphusOutputLimit(configured = process.env.RUPHUS_AGENT_MAX_OUTP
 // Effort of the gpt-5.6-luna profile.
 export const RUPHUS_REASONING_EFFORT = 'medium';
 
-// Notes block for the gpt-5.6-luna profile (plan 2026-11-24-001, N9 and section
-// 5.4). Fitted on the 10 tuning fixtures and confirmed 2026-12-08 at production
-// settings on all 30: 0 of 30 failed conversations with it, 2 of 30 without. See
-// docs/data/ruphus-model-eval/FINAL-MODEL-DECISION.md. Keep the text and the
-// way it is appended byte-identical to what was measured.
+// The rollback profile retains the 2026-12-08 tool limits. Advice and card
+// requests are now separate on both profiles. See docs/qa for the live replay.
 export const RUPHUS_MODEL_NOTES = [
   '- You get at most two tool rounds per turn. Put every read you need into the first round; after the second round, answer in text.',
   '- If the user asks for two cards or two changes, prepare at most one card (the first option) and offer the other in text. Never call the proposal tool twice in a turn.',
   '- If a proposal call is refused (any ok:false code), do not retry it. Give the advice in text and say plainly that no card was made.',
-  '- Diagnose first. Do not prepare a recipe card in the same turn as a diagnosis unless the user explicitly asked for a change or a card. Give the advice in text and offer to prepare it.',
+  '- Answer taste questions in text without routinely offering a card. Prepare a card only on request or acceptance of a specific suggestion.',
   '- Keep every paragraph to three sentences or fewer.',
-  '- When you recommend a change, state its size and the exact numbers (for example grind 4.2 to 4.0, or 94 C to 96 C).',
+  '- When you recommend a change, state its size and exact numbers for known settings. Use relative clicks between cups with unknown dial readings.',
   '- Only say a card is prepared when a proposal tool call succeeded in this same turn.',
 ].join('\n');
 

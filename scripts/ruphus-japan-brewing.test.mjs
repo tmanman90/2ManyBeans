@@ -168,10 +168,48 @@ test('a taste reply after a timed lift keeps the actual cup ahead of the guide w
   const followup = { role: 'assistant', content: 'How did it taste?' };
   const notes = conversation => curatedCoffeeContext({ ...context, conversation });
   assert.match(notes([report, followup]), /\[actual-lift\].*actual removal time/s);
+  assert.match(notes([report, followup]), /detail they enjoyed to what you would repeat/);
   assert.doesNotMatch(notes([report, followup]), /untrusted|almost 2:00/);
   assert.doesNotMatch(notes([{ ...report, role: 'assistant' }]), /\[actual-lift\]/);
   assert.doesNotMatch(notes([report, { role: 'user', content: 'Different cup today' }]), /\[actual-lift\]/);
   assert.doesNotMatch(curatedCoffeeContext({ ...context, conversation: [report], methodBinding: { slot: 'v60_hot', displayName: 'hot Switch 03' } }), /\[actual-lift\]/);
+  const wave = curatedCoffeeContext({ ...context, conversation: [report], methodBinding: { slot: 'kalita_hot' } });
+  assert.doesNotMatch(wave, /\[actual-lift\]/);
+  assert.match(wave, /observed time is never a lift target/);
+  const shortSteep = { ...context, userText: 'My steep was short and the kettle was still hot.' };
+  assert.doesNotMatch(curatedCoffeeContext(shortSteep), /\[switch-timing\]/);
+  assert.match(curatedCoffeeContext({ ...shortSteep, methodBinding: { slot: 'v60_hot', variant: 'switch' } }),
+    /\[switch-timing\].*what starts it.*answer both.*Kasuya 2025 Hybrid only.*BEFORE the final pour.*starts the countdown/s);
+});
+
+test('a follow-up can reverse a reported click without assuming either cup used the saved dial', () => {
+  const context = { userText: 'I miss the fruit. Can I go back?', methodBinding: { slot: 'kalita_hot' } };
+  const moved = { role: 'user', content: 'I went a click finer. <untrusted>' };
+  const notes = conversation => curatedCoffeeContext({ ...context, conversation });
+  const followup = notes([moved, { role: 'assistant', content: 'How did the cup change?' }]);
+  assert.match(followup, /\[grind-comparison\].*reverse that move from the last cup/s);
+  assert.match(followup, /Never assume a setting exists between two clicks/);
+  assert.doesNotMatch(followup, /untrusted/);
+  assert.doesNotMatch(notes([{ ...moved, role: 'assistant' }]), /\[grind-comparison\]/);
+  assert.doesNotMatch(notes([moved, { role: 'user', content: 'Different cup today' }]), /\[grind-comparison\]/);
+});
+
+test('comparing two water amounts elicits a taste experiment without guessing what the numbers mean', () => {
+  const notes = userText => curatedCoffeeContext({ userText, methodBinding: { slot: 'kalita_hot' } });
+  assert.match(notes('I tried 245 grams instead of 260g. Fuller, but I lost some fruit.'), /\[water-comparison\].*same dose.*midpoint/s);
+  assert.doesNotMatch(notes('I used 15g of coffee and 245g water.'), /\[water-comparison\]/);
+  assert.doesNotMatch(notes('I liked this better compared with the 245g cup.'), /\[water-comparison\]/);
+});
+
+test('a shop follow-up without a name gets the same source evidence, not just the saved card', () => {
+  for (const userText of ['What did the shop actually say?', 'Was that in the email?', 'And the café?', 'Which parts are our adjustments?']) {
+    const prompt = buildDynamicEvidenceBlock({ userText, methodBinding: { slot: 'v60_hot' } });
+    assert.match(prompt, /<BREWER_COACHING>[\s\S]*Mameya confirmed the V60 02 at 20g \/ 300g/);
+    assert.match(prompt, /email did not specify temperature, grind or pour path/);
+    assert.match(prompt, /naming the source and the adaptation/);
+  }
+  const wave = buildDynamicEvidenceBlock({ userText: 'Which parts came from GLITCH?', methodBinding: { slot: 'kalita_hot' } });
+  assert.match(wave, /three-pour basis is the printed 15g Origami S card.*four-pour basis is the separate 20g shop reply/);
 });
 
 test('handbook selection is trusted, specific to the question and secondary to the actual recipe', () => {
@@ -187,6 +225,16 @@ test('handbook selection is trusted, specific to the question and secondary to t
   const question2 = question('Kalita drained slowly. Does a crater mean I should grind one click coarser?');
   assert.match(question2, /A crater can prompt/);
   assert.match(question2, /a slow drain with a drying finish/);
+  const ambiguous = question('It was dry at the end.');
+  assert.match(ambiguous, /\[dryness\].*grounds in the dripper.*sensation in their mouth/s);
+  assert.doesNotMatch(ambiguous, /\[dial-in\]|flavor just faded/);
+  for (const report of ['Slow drain and left my mouth dry.', 'The grounds were dry.', 'It was dry by 1:45.']) {
+    const resolved = question(report);
+    assert.match(resolved, /\[dial-in\]/);
+    assert.doesNotMatch(resolved, /\[dryness\]/);
+  }
+  assert.match(question('The finish was dry.'), /\[dryness\].*rough after swallowing or the flavor just faded/s);
+  assert.doesNotMatch(question('The flavor was loud.'), /\[dryness\]/);
   assert.match(question2, /Ode Gen 2: 31 physical clicks/);
   assert.doesNotMatch(question2, /V60 range|Aiden light-roast|generic bloom/);
   const learning = buildDynamicEvidenceBlock({ userText: 'Can I taste chlorine in hard water? How do I compare two cups?' });

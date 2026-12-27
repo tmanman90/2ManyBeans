@@ -57,7 +57,7 @@ test('prompt uses held brew details and deterministic focus before asking', () =
   assert.match(RUPHUS_SYSTEM_PROMPT, /never send two consecutive question-only replies/);
   assert.match(RUPHUS_SYSTEM_PROMPT, /do not add that there is no separate tasting unless the checked evidence explicitly establishes that absence/);
   assert.match(RUPHUS_SYSTEM_PROMPT, /locked binding says Colombia La Esperanza for “the other Colombia,” answer about Colombia La Esperanza/);
-  assert.match(RUPHUS_SYSTEM_PROMPT, /ready to review—not applied/);
+  assert.match(RUPHUS_SYSTEM_PROMPT, /the app states the exact change and that it is ready for review/);
   assert.match(RUPHUS_SYSTEM_PROMPT, /Technique requests are a separate typed experiment/);
   assert.match(RUPHUS_SYSTEM_PROMPT, /Use fresh, fresher, and freshest only for literal roast age/);
   assert.match(RUPHUS_SYSTEM_PROMPT, /Never call a coffee or brewer a “slot”/);
@@ -297,7 +297,7 @@ test('a successful recipe proposal ends with one truthful review handoff', async
   let providerCalls = 0; const frames = [];
   const current = { ...base, proposalState: { target: { coffeeRef: 'c1', slot: 'v60_hot' }, diagnosisReady: true, userAgreed: true, proposalIssued: false } };
   const result = await runRuphusTurn({ turnId: 'proposal-complete', context: current, userText: 'Yes, make that change.', provider: { async runTurn() { providerCalls += 1; return { toolCalls: [{ callId: 'proposal-1', name: 'propose_recipe_change', args: { coffeeRef: 'c1', slot: 'v60_hot', afterRecipe: {} } }], usage: { input_tokens: 10, output_tokens: 2 } }; } }, tools: { names: ['propose_recipe_change'], definitions: [], call: async () => ({ ok: true, proposal: { id: 'p1' }, artifact: { type: 'recipe_proposal', id: 'p1', changedPaths: ['grind'], before: { coffeeGrams: 15, waterGrams: 250, grind: '4.2', temperature: 94 }, after: { coffeeGrams: 15, waterGrams: 250, grind: '4.0', temperature: 94 } } }) }, emit: (frame) => frames.push(frame) });
-  assert.equal(providerCalls, 1); assert.equal(result.ok, true); assert.equal(result.text, 'Prepared: change the grind from 4.2 to 4.0. Dose, water, and temperature stay the same. Review it before applying.');
+  assert.equal(providerCalls, 1); assert.equal(result.ok, true); assert.equal(result.text, 'The draft changes the grind from 4.2 to 4.0. Review it before saving.');
   assert.equal(frames.filter((frame) => frame.type === 'artifact_ready').length, 1); assert.equal(frames.at(-1).type, 'turn_completed');
   assert.deepEqual(result.artifacts, frames.filter(frame => frame.type === 'artifact_ready').map(frame => frame.artifact), 'Server persistence receives the exact card delivered to the client');
 });
@@ -311,8 +311,8 @@ test('a function-only proposal preserves its rationale before the deterministic 
   } }, tools: { names: ['propose_recipe_change'], definitions: [], call: async () => ({ ok: true, artifact: { type: 'recipe_proposal', id: 'p1', changedPaths: ['grind'], explanation, before: { coffeeGrams: 15, waterGrams: 250, grind: '4.2', temperature: 94 }, after: { coffeeGrams: 15, waterGrams: 250, grind: '4.0', temperature: 94 } } }) }, emit: (frame) => frames.push(frame) });
   assert.equal(providerCalls, 1);
   assert.equal(result.ok, true);
-  assert.match(result.text, new RegExp(`${explanation} Prepared:`));
-  assert.ok(result.text.indexOf(explanation) < result.text.indexOf('Prepared:'));
+  assert.match(result.text, new RegExp(`${explanation} The draft changes the grind`));
+  assert.ok(result.text.indexOf(explanation) < result.text.indexOf('The draft changes'));
   assert.equal(result.artifacts[0].explanation, explanation);
   assert.equal(frames.at(-1).type, 'turn_completed');
 });
@@ -453,8 +453,8 @@ test('conditional sensory diagnosis cannot mint proposal authority', async () =>
 test('proposal handoff names the exact change and makes review authority explicit', () => {
   assert.equal(proposalHandoff({ changedPaths: ['dose'], before: { coffeeGrams: 15, waterGrams: 250, grind: '4.2', temperature: 94 }, after: { coffeeGrams: 16, waterGrams: 250, grind: '4.2', temperature: 94 } }), 'Try a 1:15.6 ratio instead of 1:16.7. That changes your dose from 15 g to 16 g for the same water. Open the recipe to choose your dose and review the pours; nothing is saved yet.');
   assert.equal(proposalHandoff({ changedPaths: ['water'], before: { coffeeGrams: 13, waterGrams: 215, ratio: '1:16.53846153846154', grind: '5.8', temperature: 96 }, after: { coffeeGrams: 13, waterGrams: 202, ratio: '1:15.538461538461538', grind: '5.8', temperature: 96 } }), "Try a 1:15.5 ratio instead of 1:16.5. At your current 13 g dose, that's 202 g of water. Open the recipe to choose your dose and review the pours; nothing is saved yet.");
-  assert.match(proposalHandoff({ changedPaths: ['grind'], before: { coffeeGrams: 15, waterGrams: 250, grind: '4.2' }, after: { coffeeGrams: 15, waterGrams: 250, grind: '4.0' } }), /change the grind from 4\.2 to 4\.0/);
-  assert.match(proposalHandoff({ explanation: 'Your saved Switch recipe needs a valve.', changedPaths: ['grind'], before: { coffeeGrams: 15, waterGrams: 250, grind: '4.2' }, after: { coffeeGrams: 15, waterGrams: 250, grind: '4.0' } }), /^Your saved Switch recipe needs a valve\. Prepared:/);
+  assert.match(proposalHandoff({ changedPaths: ['grind'], before: { coffeeGrams: 15, waterGrams: 250, grind: '4.2' }, after: { coffeeGrams: 15, waterGrams: 250, grind: '4.0' } }), /changes the grind from 4\.2 to 4\.0/);
+  assert.match(proposalHandoff({ explanation: 'Your saved Switch recipe needs a valve.', changedPaths: ['grind'], before: { coffeeGrams: 15, waterGrams: 250, grind: '4.2' }, after: { coffeeGrams: 15, waterGrams: 250, grind: '4.0' } }), /^Your saved Switch recipe needs a valve\. The draft changes/);
 });
 test('the same recipe advice is idempotent within one session but distinct across chats', async () => {
   const before = generateV60Recipe({}, { dose: 15 });

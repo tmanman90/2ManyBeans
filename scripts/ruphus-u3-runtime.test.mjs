@@ -36,7 +36,7 @@ test('source quantity handoffs preserve native units and never stringify structu
     assert.doesNotMatch(text, /\[object Object\]/);
   }
   const range = proposalHandoff({ changedPaths: ['temperature'], before: { temperature: { value: { min: 195, max: 205 }, unit: 'F' } }, after: { temperature: { value: 205, unit: 'F' } } });
-  assert.match(range, /one recipe change.*review/);
+  assert.equal(range, 'The draft uses 205°F. Review it before saving.');
   assert.doesNotMatch(range, /\[object Object\]/);
   const unknown = proposalHandoff({changedPaths:['water'],before:{water:{value:10,unit:'oz'}},after:{water:{value:11,unit:'oz'}}});
   assert.doesNotMatch(unknown, /10g|11g/);

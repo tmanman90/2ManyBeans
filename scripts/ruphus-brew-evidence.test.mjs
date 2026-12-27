@@ -94,6 +94,23 @@ test('opaque brew references remain stable across reads and cannot cross equipme
   assert.equal(result.code, 'brew_baseline_unavailable');
   await assert.rejects(h.tools.call('propose_recipe_change', { coffeeRef: 'foreign', slot: 'kalita_hot', baseline: first.recentBrews[0].brewRef, change: { control: 'grind', value: 6 } }), { code: 'cross_owner_or_context' });
 });
+test('restating the completed dose while accepting a grinder click leaves that trial intact', async () => {
+  const h = harness();
+  const target = { coffeeRef: 'c1', slot: 'kalita_hot' };
+  const evidence = await h.tools.call('read_coffee_evidence', { ...target, now });
+  const brew = evidence.recentBrews[0];
+  assert.notEqual(h.saved.coffeeGrams, brew.recipe.coffeeGrams);
+  const result = await h.tools.call('propose_recipe_change', {
+    ...target, baseline: brew.brewRef, intent: 'recipe_preview',
+    servingDoseGrams: brew.recipe.coffeeGrams, change: { control: 'grind', value: 6 },
+  });
+  assert.equal(result.ok, true, result.code);
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].after.coffeeGrams, 18);
+  assert.equal(h.writes[0].after.waterGrams, 279);
+  assert.equal(h.writes[0].after.grindSize.setting, '6');
+  assert.deepEqual(h.writes[0].after.steps, h.executed.steps);
+});
 test('one-control trial cannot silently pair a serving resize with grind', async () => {
   const h = harness();
   const evidence = await h.tools.call('read_recipe', { coffeeRef: 'c1', slot: 'kalita_hot', now });

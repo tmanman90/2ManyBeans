@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { buildOpenAIRequest, createOpenAIProvider, outputParts, RUPHUS_MODEL_NOTES, RUPHUS_MODEL_PROFILES, RUPHUS_OPENAI_MODEL } from '../api/_lib/ruphusProviders/openai.js';
 import { RUPHUS_SYSTEM_PROMPT } from '../api/_lib/ruphusPrompt.js';
+import { CUP_CONVERSATION } from '../api/_lib/ruphusKnowledge.js';
 import { RUPHUS_GPT6_LUNA_PROMPT, RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS, RUPHUS_GPT6_LUNA_REASONING_EFFORT, RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS } from '../api/_lib/ruphusPromptGpt6Luna.js';
 
 const responseEnvelope = (text, intent = 'information', state = 'answered', coffeeRef = null, slot = null) => JSON.stringify({ intent, state, text, coffeeRef, slot });
@@ -26,23 +27,29 @@ test('provider instructions preserve partial sensory answers and evidence-backed
   // The production model reads its own prompt; the same two rules live there.
   assert.doesNotMatch(RUPHUS_GPT6_LUNA_PROMPT, /ask whether they used Aiden, V60, or Kalita/i);
   assert.match(RUPHUS_GPT6_LUNA_PROMPT, /"Thin" alone does not mean sweet, clean, or not sour/);
+  for (const prompt of [instructions, RUPHUS_GPT6_LUNA_PROMPT]) {
+    assert.ok(prompt.includes(CUP_CONVERSATION));
+    assert.doesNotMatch(prompt, /end with exactly this offer|give the advice in text and offer to prepare|open with what the taste points to/i);
+  }
+  assert.match(requests[0].input[0].content, /Earlier chat messages omit the lookups/);
 });
 
-test('gpt-5.6-luna profile keeps the notes block measured in the 2026-12-08 confirmation run', () => {
-  assert.equal(createHash('sha256').update(RUPHUS_MODEL_NOTES).digest('hex'), 'a7b957dd8d9fa746612910c0d9928eb70919ff89f12d41ceaf22761f61d208a9');
+test('gpt-5.6-luna profile keeps the notes block measured in the December taste replay', () => {
+  assert.equal(createHash('sha256').update(RUPHUS_MODEL_NOTES).digest('hex'), '05aea61e0af92ced9674b39ec3679e6a153863b8bc0cdf01e8d574fdda96e855');
   const request = buildOpenAIRequest({ instructions: 'coach', input: [], tools: [], model: 'gpt-5.6-luna', maxOutputTokens: 1 });
   assert.equal(request.model, 'gpt-5.6-luna');
   assert.equal(request.reasoning.effort, 'medium');
   assert.equal(request.instructions, `coach\n\nMODEL NOTES (apply to this conversation):\n${RUPHUS_MODEL_NOTES}`);
 });
 
-test('production profile is the exact gpt-6-luna prompt, tool wording and effort measured on the 2026-12 held-out suite', () => {
+test('production profile is the exact gpt-6-luna prompt, tool wording and effort measured in the December live taste replay', () => {
   const sha = (value) => createHash('sha256').update(value).digest('hex');
   assert.equal(RUPHUS_OPENAI_MODEL, 'gpt-6-luna');
   assert.deepEqual(Object.keys(RUPHUS_MODEL_PROFILES).sort(), ['gpt-5.6-luna', 'gpt-6-luna']);
-  assert.equal(sha(RUPHUS_GPT6_LUNA_PROMPT), '1f56094ce87cc4eb254342ca35eaeafc47c3ad265db6502901d166320aef6c56');
-  assert.equal(sha(JSON.stringify(RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS)), '9aaea07a779b3aa4d4d4f1f4af0124a8a5720ceee5e603ea28a045c5c69c30c5');
-  assert.equal(sha(JSON.stringify(RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS)), 'a34a49dc692ea633eada5a3e898922d10db59d980fa02933b68b18237a2eb9e0');
+  assert.equal(sha(RUPHUS_GPT6_LUNA_PROMPT), '48baad47e49a8408e057f068abf6f3e515ae33037cd9a603b5f92fcff6fa57b8');
+  assert.doesNotMatch(RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS.propose_recipe_change, /offer the card/i);
+  assert.equal(sha(JSON.stringify(RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS)), '6013603af9ebcfaf6588e638deefb16a168df1f137d0b02547eb431bf478e079');
+  assert.equal(sha(JSON.stringify(RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS)), 'c13306b35b8181f46a1b38b0089fbb8d4ff8b3d947fa02c72a1c345500bcec5b');
   assert.equal(RUPHUS_GPT6_LUNA_REASONING_EFFORT, 'medium');
   const proposal = { type: 'function', name: 'propose_recipe_change', description: 'old', strict: true, parameters: { type: 'object', additionalProperties: false, required: ['baseline', 'explanation', 'dose'], properties: {
     baseline: { anyOf: [{ type: 'string', description: 'old baseline' }, { type: 'null' }] },
