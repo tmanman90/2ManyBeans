@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createMemoryRuphusRepository } from '../api/_lib/ruphusRepository.js';
 import { createRuphusTools } from '../api/_lib/ruphusTools.js';
 import { generateKalitaHotForBean, shouldRefreshKalitaDefault } from '../src/lib/kalitaGeneration.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
@@ -9,6 +10,7 @@ import { firestoreReaders } from '../api/ruphus-agent.js';
 import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
+import { proposalHandoff } from '../api/_lib/ruphusOrchestrator.js';
 import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
 import { buildTimerSteps, activePourCue } from '../src/lib/brewTimerSteps.js';
@@ -17,14 +19,14 @@ import { generateV60RecipeForTechnique, v60RecipeCarriesOver } from '../src/lib/
 // The agent must pick the same shop recipe as the Brew button. Before
 // 2026-12-10 its first V60 recipe and its resize ran the V60 adapter with no
 // coffee evidence, so a Glitch coffee got Hoffmann's one-cup recipe there.
-function harness(recipe, coffee, fullBean = null, userText = 'Make a V60 recipe for Jar one', prior = []) {
+function harness(recipe, coffee, fullBean = null, userText = 'Make a V60 recipe for Jar one', prior = [], proposalStore) {
   const context = {
     userText, sessionId: 'shop-recipes', conversation: [],
     rotationSnapshot: { refs: { c1: 'coffee-1' }, coffees: [{ refKey: 'c1', name: 'Jar one', recipes: recipe ? ['v60_hot'] : [], ...coffee }], setup: { grinder: 'fellow-ode-gen2' } },
     proposalState: { target: null },
     __ruphusPriorProposals: prior,
   };
-  return createRuphusTools({ uid: 'owner', context, readers: { readRecipe: async () => recipe, ...(fullBean ? { readCoffee: async () => fullBean } : {}) } });
+  return createRuphusTools({ uid: 'owner', context, proposalStore, readers: { readRecipe: async () => recipe, ...(fullBean ? { readCoffee: async () => fullBean } : {}) } });
 }
 
 test('fresh GLITCH Wave cards agree in Brew and Ruphus, while a chosen lesson wins', async () => {
@@ -64,6 +66,51 @@ function wave(bean, size, dose, selectedSourceId) {
   const configuration = { size, dose, grinder: 'fellow-ode-gen2' };
   return generateKalitaHotForBean({ configuration, intent, evidence, selectedSourceId });
 }
+
+test('a second resize compares the saved Wave dose to storage, even when the open draft has another dose', async () => {
+  const bean = { id: 'coffee-1', name: 'Jar one', roastLevel: 'Light' };
+  const source = { ...wave(bean, '185', 20), userCoffeeGrams: 20 };
+  const target = { coffeeRef: 'c1', slot: 'kalita_hot' };
+  const db = createMemoryRuphusRepository();
+  const prior = [];
+  async function preview(dose, storedDose) {
+    db.seedBean('owner', { ...bean, handBrewRecipes: { kalita: { ...source, userCoffeeGrams: storedDose } } });
+    const tools = harness(source, bean, bean, `Scale that to ${dose} grams`, prior, input => db.createProposal(input));
+    const read = await tools.call('read_recipe', target);
+    if (prior.length) assert.equal(read.currentReview?.editable, true);
+    const result = await tools.call('propose_recipe_change', { ...target, intent: 'recipe_preview',
+      baseline: prior.length ? 'current_review' : 'saved_recipe',
+      change: null, servingDoseGrams: dose, aidenProfile: null, experiment: null, explanation: null });
+    assert.equal(result.ok, true, result.message || result.code);
+    assert.equal(result.proposal.before.userCoffeeGrams, 20);
+    assert.equal(result.artifact.after.userCoffeeGrams, dose);
+    prior.push(result.artifact);
+  }
+  await preview(15, 20);
+  await assert.rejects(preview(20, 15), { code: 'stale' });
+  await preview(20, 20);
+  assert.deepEqual(buildTimerSteps(prior.at(-1).after), buildTimerSteps(source));
+});
+
+test('a serving resize changes the Wave finish cue with the pour count in both directions', async () => {
+  const bean = { id: 'one', jarSlot: 1, name: 'Example', status: 'ACTIVE', roastLevel: 'Light' };
+  const target = { coffeeRef: 'c1', slot: 'kalita_hot' };
+  for (const [from, dose] of [[20, 15], [15, 20]]) {
+    const source = { ...wave(bean, '185', from), userCoffeeGrams: from };
+    const tools = harness(source, bean, bean, `Scale the Kalita 185 to ${dose} grams.`);
+    await tools.call('read_recipe', target);
+    const result = await tools.call('propose_recipe_change', { ...target, intent: 'recipe_preview',
+      change: null, servingDoseGrams: dose, aidenProfile: null, experiment: null, explanation: null });
+    assert.equal(result.ok, true, result.message || result.code);
+    const recipe = result.artifact.after;
+    assert.equal(recipe.coffeeGrams, dose);
+    assert.equal(recipe.userCoffeeGrams, dose);
+    const baseline = createRecipePreview({ recipe: source, dose });
+    assert.match(manualSourceRecipeView(recipe).sourceFinishLabel, dose === 15 ? /2:20/ : /gaps between/);
+    assert.deepEqual(recipe.sourceProjection.finish, baseline.sourceProjection.finish);
+    assert.deepEqual(buildTimerSteps(recipe), buildTimerSteps(baseline));
+  }
+});
 
 test('light Wave default follows roast, not origin or process, with an independent grind for each bean', () => {
   const bean = { roaster: 'Other', roastLevel: 'Light', process: 'Washed' };
@@ -152,6 +199,9 @@ test('one feedback read gives the same Wave, finish, kettle and physical grinder
     assert.equal(diagnosis.method.slot, slot);
     assert.equal(diagnosis.selectedRecipe.coffeeGrams, dose);
     assert.equal(diagnosis.temperatureGuidance.setting, '90°C');
+    assert.equal(diagnosis.selectedRecipe.kettleSetting, '90°C');
+    assert.equal(diagnosis.selectedRecipe.temperature, undefined);
+    assert.equal(diagnosis.temperatureGuidance.publishedRange, '86–92°C');
     assert.equal(diagnosis.grinderGuidance.setting, recipe.grindSize.setting);
     assert.ok(diagnosis.grinderGuidance.oneClickCoarser > Number(recipe.grindSize.setting));
     assert.equal(diagnosis.brewGuidance.finish, manualSourceRecipeView(recipe).sourceFinishLabel);
@@ -159,6 +209,8 @@ test('one feedback read gives the same Wave, finish, kettle and physical grinder
     assert.match(diagnosis.brewGuidance.beanAdvice, /gentle stream/);
     assert.match(buildDynamicEvidenceBlock({ ...context, methodBinding: diagnosis.method }), /GLITCH Origami S adaptation/);
     const read = await tools.call('read_recipe', { coffeeRef: 'c1', slot });
+    assert.equal(read.recipe.kettleSetting, '90°C');
+    assert.equal(read.recipe.temperature, undefined);
     assert.deepEqual(diagnosis.brewGuidance, read.brewGuidance);
     assert.deepEqual(diagnosis.grinderGuidance, read.grinderGuidance);
   }
@@ -194,6 +246,53 @@ test('first Wave drafts use the saved Wave size unless corrected and can move on
     assert.equal(change.artifact.after.grindSize.setting, String(finer));
     assert.equal(change.artifact.before.grindSize.setting, recipe.grindSize.setting);
     assert.deepEqual(change.artifact.after.stages, recipe.stages);
+  }
+});
+
+test('Ruphus describes the actual GLITCH Wave pours and lift after crossing the dose threshold in either direction', () => {
+  const bean = { roastLevel: 'Light', process: 'Washed' };
+  for (const size of ['155', '185']) {
+    const twenty = wave(bean, size, 20);
+    const fifteen = createRecipePreview({recipe: twenty, dose: 15});
+    const small = proposalHandoff({ slotKey: 'kalita_hot', before: twenty, after: fifteen, explanation: 'Keep four pours.' });
+    assert.match(small, /40 g at 0:00, 140 g at 0:35, 240 g at 1:20/);
+    assert.match(small, /2:20.*2:30/);
+    assert.doesNotMatch(small, /four pours|320 g/);
+    const large = proposalHandoff({ slotKey: 'kalita_hot', before: fifteen, after: twenty });
+    assert.match(large, /50 g at 0:00, 140 g at 0:30, 230 g at 1:00, 320 g at 1:30/);
+    assert.match(large, /drops/);
+    assert.doesNotMatch(large, /2:20|2:30/);
+  }
+});
+
+test('a direct water request uses the same full pour schedule as the equivalent ratio for Wave and V60', async () => {
+  const bean = { roastLevel: 'Light', process: 'Washed' };
+  for (const [recipe, slot, dose, targetGrams] of [
+    [wave(bean, '185', 20), 'kalita_hot', 20, 310],
+    [wave(bean, '155', 15), 'kalita_hot', 15, 225],
+    [wave(bean, '185', 15), 'kalita_hot', 20, 310],
+    [generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 20, grinder: 'fellow-ode-gen2' }), 'v60_hot', 20, 310],
+    [generateV60RecipeForTechnique('leaves-v60-card', {}, { dose: 20, grinder: 'fellow-ode-gen2' }), 'v60_hot', 20, 300],
+  ]) {
+    const text = slot === 'kalita_hot' ? 'Change only my Kalita water' : 'Change only my V60 water';
+    const target = { coffeeRef: 'c1', slot };
+    const tools = harness(recipe, bean, bean, text);
+    await tools.call('read_recipe', target);
+    const result = await tools.call('propose_recipe_change', {
+      ...target, intent: 'recipe_preview', change: { control: 'water', value: targetGrams },
+      servingDoseGrams: dose === recipe.coffeeGrams ? null : dose,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result).slice(0, 300));
+    const after = result.artifact.after;
+    const expected = createRecipePreview({ recipe, dose, ratio: targetGrams / dose, configuration: { grinder: 'fellow-ode-gen2' } });
+    assert.equal(after.waterGrams, targetGrams);
+    assert.equal(after.coffeeGrams, dose);
+    assert.equal(after.technique, recipe.technique);
+    assert.deepEqual(buildTimerSteps(after), buildTimerSteps(expected));
+    if (slot === 'kalita_hot') {
+      assert.equal(after.sourceProjection.water.value, targetGrams);
+      assert.equal(manualSourceRecipeView(after).steps.filter(s => s.kind === 'pour').at(-1).waterTotal, targetGrams);
+    }
   }
 });
 
@@ -257,13 +356,53 @@ test('resizing a saved shop recipe keeps that shop\'s method', async () => {
   assert.match(result.artifact.after.steps[0].action, /stir 5 times/);
 });
 
-test('Ruphus uses the actual coffee when making a first single-temperature Switch recipe', async () => {
-  for (const [roastLevel, process, temp] of [['Light', 'Washed', 94], ['Dark', 'Natural', 88], ['Light', 'Anaerobic', 91]]) {
+test('Ruphus and Brew both start the Switch on the newer Kasuya Hybrid with bean context', async () => {
+  for (const [roastLevel, process] of [['Light', 'Washed'], ['Dark', 'Natural'], ['Light', 'Anaerobic']]) {
     const recipe = await firstRecipe({}, 20, { roastLevel, process }, 'Make a V60 Switch 03 recipe for Jar one');
     assert.equal(recipe.variant, 'switch');
-    assert.equal(recipe.waterTemp.celsius, temp);
-    assert.equal(recipe.waterTemp2, undefined);
+    assert.equal(recipe.technique, 'kasuya-new-hybrid-2025');
+    assert.equal(recipe.roastPreset, roastLevel.toLowerCase());
+    assert.equal(recipe.process, process.toLowerCase());
+    assert.equal(recipe.waterTemp.celsius, 90);
+    assert.equal(recipe.waterTemp2.celsius, 80);
   }
+});
+
+test('Switch changes rebuild the executable schedule and deliberately clear an unsupported drain clock', async () => {
+  const recipe = await firstRecipe({}, 20, null, 'Make a V60 Switch 03 recipe for Jar one');
+  async function change(control, value, servingDoseGrams = null) {
+    const tools = harness(recipe, {}, null, 'Change the Switch 03 recipe for Jar one');
+    await tools.call('read_recipe', { coffeeRef: 'c1', slot: 'v60_hot' });
+    return tools.call('propose_recipe_change', {
+      coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview', baseline: 'saved_recipe',
+      change: control ? { control, value } : null, servingDoseGrams,
+    });
+  }
+  for (const [control, value, dose] of [['water', 320, null], ['ratio', '1:16', null],
+    ['temperature', 92, null], ['temperature', 92, 23.3], [null, null, 23.3]]) {
+    const result = await change(control, value, dose);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const after = result.artifact.after;
+    assert.equal(after.technique, recipe.technique);
+    assert.deepEqual(JSON.parse(JSON.stringify(after)), after);
+    const editedWater = control === 'water' || control === 'ratio';
+    const hot = control === 'temperature' ? 92 : 90;
+    assert.equal(after.waterTemp.celsius, hot);
+    assert.equal(after.waterTemp2.celsius, 80);
+    for (const step of after.steps.slice(0, 3)) assert.ok(step.action.includes(hot + '°C'));
+    assert.ok(after.prepSteps[1].action.includes(hot + '°C'));
+    assert.match(after.steps[4].action, /80°C/);
+    if (editedWater) assert.deepEqual(after.steps.map(step => step.waterTotal), [40, 128, 213, 213, 320, 320, 320]);
+    if (dose) assert.equal(after.waterGrams, 350);
+    if (dose || editedWater) {
+      assert.equal(after.steps[6].untilDrained, true);
+      assert.equal(after.totalBrewTimeSeconds, null);
+      assert.equal(after.guideTargetSeconds, null);
+    }
+    assert.equal(after.steps[6].timeSeconds - after.steps[5].timeSeconds, 24);
+  }
+  assert.equal((await change('water', 600)).ok, false);
+  assert.equal((await change('temperature', 65)).ok, false);
 });
 
 test('the agent reads the full bean, research included, like the Brew button', async () => {

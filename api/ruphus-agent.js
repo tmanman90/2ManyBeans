@@ -64,7 +64,10 @@ export function persistedMessagesForTurn({ priorMessages = [], suppliedMessages 
     ...(!turnResult?.ok ? { errored: true, retry: { kind: 'agent', text: userText, contextRef } } : {}),
   } : null;
   return [
-    ...priorMessages,
+    // The app can have persisted the in-flight question before the server
+    // loaded this thread. Pair only this exact turn with its answer.
+    ...(priorMessages.at(-1)?.role === 'user' && turnId && priorMessages.at(-1).turnId === turnId
+      ? priorMessages.slice(0, -1) : priorMessages),
     ...suppliedMessages,
     { id: `${turnId}-user`, role: 'user', text: userText, createdAt: startedAt, turnId },
     ...(assistant ? [assistant] : []),

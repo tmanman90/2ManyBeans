@@ -6,7 +6,7 @@ import { bindRuphusTurn } from './ruphusTurnBinder.js';
 import { equipmentClarificationAnswer, explicitKalitaSizeFromText, explicitMethodFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
 import { brewRoastBand } from '../../src/lib/recipeEvidence.js';
-import { requestedMameyaPourCount, requestedShopRecipe } from '../../src/lib/ruphus/conversationContract.js';
+import { recommendedSwitchFollowup, requestedMameyaPourCount, requestedShopRecipe } from '../../src/lib/ruphus/conversationContract.js';
 import { SLOT_DISPLAY, slotForDevice } from '../../src/lib/brewSlots.js';
 
 function safeDynamic({ userText, launchContext, conversation, ledger }, maxBytes) {
@@ -97,7 +97,14 @@ function mameyaCorrection(text, proposals) {
   const count = { 'mameya-three-pour': 3, 'mameya-card-five': 5, 'mameya-card-six': 6 }[last?.after?.technique];
   if (!count || last.type !== 'recipe_proposal' || last.slotKey !== 'v60_hot'
     || !last.coffeeId || last.after.variant === 'switch') return null;
-  const command = text.toLowerCase().trim().split(/(?:[!?…]+|\.(?!\d))\s*/).filter(Boolean).at(-1) || '';
+  const phrase = text.toLowerCase().replace(/\s+/g, ' ').trim().split(/(?:[!?…]+|\.(?!\d))\s*/).filter(Boolean).at(-1) || '';
+  // Strip only an explicit rejected count from a correction. Questions,
+  // negated commands, comparisons and a new target still go to the model.
+  const command = phrase
+    .replace(/^not (?:the )?(?:three|five|six|[356])[- ]pours?,\s*/, '')
+    .replace(/,?\s+(?:not|instead of) (?:the )?(?:three|five|six|[356])[- ]pours?$/, '')
+    .replace(/^i (?:said|meant) /, 'send ')
+    .replace(/^(?:ok(?:ay)?|yes|yeah|ya)[, ]+/, '');
   if (!/^(?:please )?(?:send|give|show|make)(?: me)? (?:the |that |it |this )?(?:(?:\d+(?:\.\d+)?\s*(?:grams?|g)\s+)?(?:three|five|six|[356])[- ]pours?(?: recipe)?|(?:recipe (?:at |for )?)?\d+(?:\.\d+)?\s*(?:grams?|g)(?: recipe)?)(?: please)?$/.test(command)) return null;
   return { coffeeId: last.coffeeId, count: requestedMameyaPourCount(command) || count, dose: last.after.coffeeGrams };
 }
@@ -257,6 +264,10 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   if (methodBinding?.slot?.startsWith('kalita')) {
     const explicitKalitaSize = explicitKalitaSizeFromText(userText);
     if (explicitKalitaSize && !equipmentAnswer) methodBinding = { ...methodBinding, displayName: `${methodBinding.slot.endsWith('_iced') ? 'iced' : 'hot'} Kalita ${explicitKalitaSize}` };
+  }
+  const switchFollowUp = !equipmentAnswer && recommendedSwitchFollowup(userText, conversation);
+  if (switchFollowUp && turnBinding.status === 'locked' && (!methodBinding || methodBinding.source === 'M2' || methodBinding.slot === 'v60_hot')) {
+    methodBinding = { status: 'locked', slot: 'v60_hot', displayName: ['hot Switch', switchFollowUp.size].filter(Boolean).join(' '), source: 'shop-default' };
   }
   if (!methodBinding && turnBinding.status === 'locked' && !carriedReview) {
     methodBinding = mameyaDefaultMethod(userText, coffees.find(item => item.id === snapshot.refs?.[boundCoffeeRef]), commandCapabilities);

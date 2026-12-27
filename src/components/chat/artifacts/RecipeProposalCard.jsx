@@ -96,6 +96,7 @@ export const reconcileUndoneProposalHistory = (messages) => {
 
 export const mergeUndoneProposalCanonical = (artifact, canonical) => {
   if (!canonical) return artifact;
+  if (canonical.status === 'proposed' && artifact?.status === 'applied') return artifact;
   const merged = { ...artifact, ...canonical };
   // The server's before-state is the saved revision for commit/undo authority.
   // A conversation edit may instead compare against the preceding unsaved

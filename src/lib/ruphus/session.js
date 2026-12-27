@@ -1,5 +1,6 @@
 import { SLOT_KEYS, slotDisplay } from '../brewSlots.js';
 import { cleanBeanCardLaunch } from './launch.js';
+import { createKeyedLatestWriteQueue } from '../latestWriteQueue.js';
 
 const AGENT_PROTOCOL_VERSION = 1;
 const MAX_LEDGER_ENTRIES = 8;
@@ -94,7 +95,7 @@ export function retainActionReceipt(messages, receipt, proposalStatus, exchange 
     messages = messages.map(message => !message.artifacts?.some(item => item.id === source.id) ? message : {
       ...message,
       artifacts: message.artifacts.map(item => item.type === 'recipe_proposal' && item.id === source.id
-        ? { ...item, id: prepared.id, after: prepared.after } : item),
+        ? { ...item, id: prepared.id, after: prepared.after, ...(prepared.recipeHash ? { recipeHash: prepared.recipeHash } : {}) } : item),
     });
   }
   receipt = Object.fromEntries(Object.entries(receipt).filter(([, value]) => value !== undefined));
@@ -132,6 +133,14 @@ export function retainActionReceipt(messages, receipt, proposalStatus, exchange 
 
 // UI transcript saves must not replace evidence and lifecycle state written by
 // the endpoint after each turn. Explicit New chat/Continue remain reset paths.
+// Firestore retries transactions independently. A slow question or draft
+// write must not land after its answer, save or undo from this client,
+// even if navigating away and back creates a new adapter in between.
+const sessionWrites = createKeyedLatestWriteQueue();
+export function orderedSessionWriter(uid, write) {
+  return (...args) => sessionWrites.enqueue(uid, { write: () => write(...args) });
+}
+
 export function clientSessionWrite(session, { resetContext = false, archiveActive = false, remoteSession = null } = {}) {
   if (session.protocolVersion !== AGENT_PROTOCOL_VERSION || (resetContext && !archiveActive)) return { data: session, merge: false };
   const data = resetContext ? { ...session } : Object.fromEntries(['protocolVersion', 'messages', 'pendingActionIds', 'updatedAt']
@@ -140,6 +149,11 @@ export function clientSessionWrite(session, { resetContext = false, archiveActiv
   // server's boundary indexes; otherwise even a valid first message is denied.
   if (remoteSession?.protocolVersion === AGENT_PROTOCOL_VERSION && Array.isArray(data.messages)) {
     const remote = normalizeAgentSession(remoteSession);
+    const pending = data.messages.at(-1);
+    if (!resetContext && pending?.role === 'user' && pending.turnId
+      && remote.messages.some(item => item.turnId === pending.turnId && item.role === 'assistant')) {
+      return { skip: true };
+    }
     const prefix = remote.messages.slice(0, remote.boundaryIndex);
     const archivedIds = new Set(prefix.map(message => message.id).filter(Boolean));
     data.messages = [...prefix, ...data.messages.filter(message => !resetContext || !message.id || !archivedIds.has(message.id))];

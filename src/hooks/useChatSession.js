@@ -5,7 +5,7 @@ import { cacheRead, cacheWrite, chatKey } from '../lib/offlineCache';
 import { resolveTerminal } from '../lib/streamChat';
 import { parseBeanScan, parseRecipeCard } from '../lib/chatParse';
 import { recipeSummary } from '../components/chat/RecipeCard';
-import { normalizeAgentSession, inflateAgentSession, startNewChat, clientSessionWrite, reconcileChatSession } from '../lib/ruphus/session.js';
+import { normalizeAgentSession, inflateAgentSession, startNewChat, clientSessionWrite, reconcileChatSession, orderedSessionWriter } from '../lib/ruphus/session.js';
 import { reconcileProposalArtifacts } from '../lib/ruphus/proposalArtifacts.js';
 
 const MAX_MESSAGES = 50;
@@ -67,24 +67,34 @@ function createDefaultAdapter(uid) {
       const snap = await getDoc(ref);
       return snap.exists() ? snap.data() : null;
     },
-    saveRemote(session, options) {
+    saveRemote: orderedSessionWriter(uid, (session, options) => {
       if (session.protocolVersion === AGENT_PROTOCOL_VERSION) {
         return runTransaction(db, async transaction => {
           const snapshot = await transaction.get(ref);
           const write = clientSessionWrite(session, { ...options, remoteSession: snapshot.exists() ? snapshot.data() : null });
-          transaction.set(ref, write.data, { merge: write.merge });
+          if (!write.skip) transaction.set(ref, write.data, { merge: write.merge });
         });
       }
       const write = clientSessionWrite(session, options);
       return setDoc(ref, write.data, { merge: write.merge });
-    },
+    }),
     async loadRemoteArtifacts(session) {
       const proposals = collection(db, 'users', uid, 'proposals');
+      const readMatches = async (ref, field, ids) => {
+        const results = [];
+        for (let i = 0; i < ids.length; i += 25) {
+          const batch = await getDocs(query(ref, where(field, 'in', ids.slice(i, i + 25))));
+          results.push(...batch.docs.map(item => ({ ...item.data(), id: item.id })));
+        }
+        return results;
+      };
       // Older cards were written before the proposal session identity was
       // copied into the artifact. Reconcile their exact owner-scoped records
       // by ID so relaunch can recover the server-issued session binding.
       return reconcileProposalArtifacts({
         session,
+        loadByTurns: ids => readMatches(proposals, 'sessionId', ids),
+        loadReceipts: ids => readMatches(collection(db, 'users', uid, 'receipts'), 'proposalId', ids),
         loadBySession: async (sessionId) => {
           const records = await getDocs(query(proposals, where('sessionId', '==', sessionId)));
           return records.docs.map(item => ({ id: item.id, ...item.data() }));

@@ -22,6 +22,7 @@ import { SD1_CONFIGURATION } from '../../data/sd1Configuration.js';
 import { deviceForSourceBrewer, variantForSourceBrewer } from '../brewSlots.js';
 import { V60_SWITCH_DOSE_BOUNDS } from '../../data/v60SwitchConfiguration.js';
 import {
+  KASUYA_HYBRID,
   V60_SWITCH_SOURCE_REGISTRY_VERSION,
   V60_SWITCH_SOURCES,
 } from '../../data/v60SwitchSourceRegistry.js';
@@ -278,12 +279,24 @@ export function listV60TechniqueReferences() {
 
 const SWITCH_REFERENCE_SOURCE_IDS = Object.freeze(['kasuya-hybrid-resolved']);
 
-/**
- * Project the one resolved dual-temperature Switch source as read-only
- * guidance. It is intentionally separate from executable options: the
- * current Switch workflow is single-temperature and cannot execute this
- * source faithfully without inventing an adaptation.
- */
+// This is the same native recipe as the Switch Brew button. Its separate
+// heat, steep and drain phases cannot be expressed by the older sources.
+export function kasuyaSwitchOption() {
+  const source = V60_SWITCH_SOURCES.find(item => item.id === KASUYA_HYBRID);
+  const { author, canonicalUrl, publication, evidenceType, status } = source;
+  return {
+    id: source.id, familyId: source.id, sourceId: source.id, name: 'Kasuya Hybrid',
+    sourceDoseGrams: source.doseGrams, sourceRatio: source.ratio,
+    sourceRegistryVersion: V60_SWITCH_SOURCE_REGISTRY_VERSION,
+    attribution: { author, canonicalUrl, publication, evidenceType, status },
+    differences: ['Closed bloom, two open pours, then close for a cooler final pour and steep.'],
+    adaptation: 'The app adapts the timing of the 2025 Hybrid video to the selected dose on the Switch 03.',
+    temperaturePhases: { phase1C: source.temperaturePhase1C, phase2C: source.temperaturePhase2C },
+    executable: true, timerReady: true,
+  };
+}
+
+// God/Devil remains discussion-only, separate from the new Hybrid.
 export function listV60SwitchTechniqueReferences() {
   return SWITCH_REFERENCE_SOURCE_IDS.flatMap((sourceId) => {
     const source = V60_SWITCH_SOURCES.find((candidate) => candidate.id === sourceId);
@@ -324,7 +337,7 @@ export function listV60SwitchTechniqueReferences() {
       executable: false,
       timerReady: false,
       referenceOnly: true,
-      reason: `Reference-only: this source specifies ${phaseSummary || 'multiple temperature'} phases; the supported Switch workflow is single-temperature, so it must not be executed as the original or silently approximated.`,
+      reason: `Reference-only: this source specifies ${phaseSummary || 'multiple temperature'} phases; the God/Devil schedule must not be silently approximated with the single-temperature Tokyo hybrid or the 2025 Kasuya Hybrid.`,
     }];
   });
 }

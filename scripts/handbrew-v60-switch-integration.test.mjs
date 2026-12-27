@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { v60VariantForOpen } from '../src/lib/handBrewCachePolicy.js';
 import { readFileSync } from 'node:fs';
 import { generateV60Recipe } from '../src/lib/v60Adapter.js';
 import { generateKasuyaSwitch, generateV60SwitchRecipe, resizeSwitchHybrid, V60_SWITCH_RULES_VERSION } from '../src/lib/v60SwitchAdapter.js';
@@ -15,6 +16,22 @@ const profile = readFileSync(new URL('../src/hooks/useUserProfile.jsx', import.m
 assert.match(profile, /v60Variant: 'classic'/);
 
 // --- Hook wiring: variant reaches the adapter and drives the cache key --
+assert.match(hook, /v60VariantForOpen\(bean, preferences\?\.v60Variant, generationOverrides\.v60Variant\)/);
+for (const source of ['apply', 'promote']) {
+  const reviewed = {
+    activeRevisionIds: { v60_hot: 'current' },
+    recipeProvenance: { v60_hot: { source, revisionId: 'current' } },
+    handBrewRecipes: { v60: { variant: 'switch' } },
+  };
+  assert.equal(v60VariantForOpen(reviewed, 'classic'), 'switch');
+  assert.equal(v60VariantForOpen(reviewed, 'classic', 'classic'), 'classic');
+  assert.equal(v60VariantForOpen({ ...reviewed, activeRevisionIds: { v60_hot: 'changed' } }, 'classic'), 'classic');
+  reviewed.handBrewRecipes.v60 = {};
+  assert.equal(v60VariantForOpen(reviewed, 'switch'), 'classic');
+  assert.equal(v60VariantForOpen(reviewed, 'classic', 'switch'), 'switch');
+}
+assert.equal(v60VariantForOpen({}, 'switch'), 'switch');
+assert.equal(v60VariantForOpen({}, undefined), 'classic');
 assert.match(hook, /handleV60VariantChange/);
 assert.match(hook, /const v60Variant = activePreferences\?\.v60Variant === 'switch' \? 'switch' : 'classic'/);
 assert.match(hook, /generateV60HotWithFallback\(\{/);

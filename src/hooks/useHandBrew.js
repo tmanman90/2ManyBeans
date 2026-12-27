@@ -33,7 +33,7 @@ import { generateV60HotWithFallback, generateV60IcedWithFallback, v60DoseForRequ
 import { usePreferences } from './useUserProfile';
 import { usePaywall } from './usePaywall.jsx';
 import { createKeyedLatestWriteQueue } from '../lib/latestWriteQueue';
-import { activeHandBrewChoice, handBrewDose, canUseCachedHotRecipe, kalitaDefaultDose, sd1DoseForRequest, v60SwitchDefaultDose, resolveIcedRetryConfiguration } from '../lib/handBrewCachePolicy';
+import { activeHandBrewChoice, v60VariantForOpen, handBrewDose, canUseCachedHotRecipe, kalitaDefaultDose, sd1DoseForRequest, v60SwitchDefaultDose, resolveIcedRetryConfiguration } from '../lib/handBrewCachePolicy';
 import { generateSd1Recipe } from '../lib/sd1Generation';
 import { generateManualSourceTechniqueOption } from '../lib/ruphus/techniqueOptions';
 import { hydrateSavedSourceDose, previewSavedSourceDose, savedSourceDosePersistence } from '../lib/savedSourceDose';
@@ -339,7 +339,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     const activePreferences = {
       ...preferences,
       ...(device === 'kalita' ? { kalitaSize: generationOverrides.kalitaSize || preferences?.kalitaSize || '185' } : {}),
-      ...(generationOverrides.v60Variant ? { v60Variant: generationOverrides.v60Variant } : {}),
+      ...(device === 'v60' ? { v60Variant: v60VariantForOpen(bean, preferences?.v60Variant, generationOverrides.v60Variant) } : {}),
     };
     const grinderKey = activePreferences?.grinder || 'fellow-ode-gen2';
     if (device === 'sd1') {

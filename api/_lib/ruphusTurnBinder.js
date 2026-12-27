@@ -199,7 +199,10 @@ function referenceCertainty(value, reference) {
   // A target in an imperative clause is explicit even when the sentence is
   // politely phrased ("Could you make jar 3 ..."). Suffix hedges describe
   // the report, not the identity ("jar 3 tasted muted, I guess").
-  const prefix = normalizedValue.slice(0, start);
+  // “What did I think of jar 2?” asks about taste. Keep any independent
+  // uncertainty about the coffee, such as “I think it was jar 2”.
+  const prefix = normalizedValue.slice(0, start)
+    .replace(/\bwhat (?:did|do|would) (?:i|you|we) think (?:of|about)\b/g, '');
   if (IDENTITY_HEDGE.test(prefix)) return 'conditional';
   if (explicitOrdinalReference(value)
     || /\b(?:use|make|brew|try|pick|choose|switch\s+to|tell\s+me\s+about|update|change|save|apply|open|show)\b(?:\s+[a-z0-9]+){0,4}$/i.test(prefix)) return 'explicit';

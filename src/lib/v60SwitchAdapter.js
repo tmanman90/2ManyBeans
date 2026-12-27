@@ -461,7 +461,7 @@ export function resizeSwitchHybrid(recipe, dose, ratio, temperatureC = recipe.wa
     const next = generateKasuyaSwitch({}, {
       dose, roast: recipe.roastPreset, process: recipe.process, reviewedRatio: ratio, reviewedTemperatureC: temperatureC,
     });
-    return { ...recipe, ...next, grindSize: recipe.grindSize, evidenceHash: recipe.evidenceHash, confidence: recipe.confidence };
+    return { ...recipe, ...next, grindSize: recipe.grindSize, evidenceHash: recipe.evidenceHash ?? next.evidenceHash, confidence: recipe.confidence ?? next.confidence };
   }
   const codes = recipe.reasonCodes || [];
   const intent = codes.includes('SWITCH_CHRONICLER_TIMING_CLARITY')
@@ -474,7 +474,7 @@ export function resizeSwitchHybrid(recipe, dose, ratio, temperatureC = recipe.wa
     reviewedRatio: ratio, reviewedTemperatureC: temperatureC,
     closedBloomSeconds: recipe.steps[0]?.phase === 'immersion' ? recipe.steps[1]?.timeSeconds : 0,
   });
-  return { ...recipe, ...next, grindSize: recipe.grindSize, evidenceHash: recipe.evidenceHash, confidence: recipe.confidence };
+  return { ...recipe, ...next, grindSize: recipe.grindSize, evidenceHash: recipe.evidenceHash ?? next.evidenceHash, confidence: recipe.confidence ?? next.confidence };
 }
 
 export function generateV60SwitchFallback(configuration = {}, reason = 'candidate-failed') {

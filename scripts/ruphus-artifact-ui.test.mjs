@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { buildRuphusOpening } from '../src/lib/ruphus/opening.js';
 import { buildRecipeLaunchContext, handBrewRevisionReady, resolveTastingLaunchMethod } from '../src/lib/ruphus/launch.js';
 import { validateLaunchContext } from '../src/lib/ruphus/conversationContract.js';
-import { reconcileProposalArtifacts } from '../src/lib/ruphus/proposalArtifacts.js';
+import { reconcileProposalArtifacts, recoverSavedReviews, visibleReview } from '../src/lib/ruphus/proposalArtifacts.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 test('U4 proposal UI exposes only registered native actions and no machine controls', () => {
@@ -127,6 +127,82 @@ test('hydration avoids exact rereads for records already returned by the session
   });
   assert.equal(exactReads, 0);
   assert.deepEqual(recovered, [{ id: 'current-proposal', sessionId: 'current-session' }]);
+});
+
+const pendingReview = {
+  id: 'draft', sessionId: 'turn', coffeeId: 'bean', slotKey: 'v60_hot', status: 'proposed',
+  ownerId: 'owner', sourceHash: 'original', sourceRevisionId: 'previous', type: 'recipe_proposal',
+  after: { coffeeGrams: 15 }, recipeHash: 'hash15',
+};
+const previewSave = {
+  ...pendingReview, id: 'preview', after: { coffeeGrams: 20 }, recipeHash: 'hash20',
+  status: 'applied', preview: { sourceProposalId: 'draft' }, appliedRevisionId: 'current',
+};
+const savedReceipt = {
+  id: 'receipt', ownerId: 'owner', mode: 'apply_proposal', coffeeId: 'bean', slotKey: 'v60_hot',
+  status: 'succeeded', proposalId: 'preview', revisionId: 'current', executionAvailable: true, undoAvailable: true,
+};
+const savedBeans = [{ id: 'bean', activeRevisionIds: { v60_hot: 'current' } }];
+const reviewMessages = [{ role: 'assistant', artifacts: [pendingReview] }];
+
+test('hydrate only visible turns and recover the exact committed dose after an interrupted transcript write', async () => {
+  const archived = { ...pendingReview, id: 'archived', sessionId: 'previous' };
+  const session = { contextRef: { sessionId: 'chat' }, boundaryIndex: 1,
+    messages: [{ artifacts: [archived] }, ...reviewMessages] };
+  const restored = await reconcileProposalArtifacts({
+    session, loadBySession: assert.fail, loadById: assert.fail,
+    loadByTurns: async turns => {
+      assert.deepEqual(turns, ['turn']);
+      return [pendingReview, previewSave, { ...previewSave, id: 'unrelated', preview: null }];
+    },
+    loadReceipts: async ids => {
+      assert.deepEqual(ids, ['preview']);
+      return [savedReceipt, { ...savedReceipt, status: 'failed' }];
+    },
+  });
+  assert.equal(restored.length, 4);
+  const recovered = recoverSavedReviews(reviewMessages, restored, savedBeans, 'owner');
+  const [card, receipt] = recovered[0].artifacts;
+  assert.equal(card.id, 'preview');
+  assert.equal(card.after.coffeeGrams, 20);
+  assert.equal(card.recipeHash, 'hash20');
+  assert.equal(card.status, 'applied');
+  assert.equal(card.revisionId, 'current');
+  assert.equal(receipt.type, 'action_receipt');
+  assert.equal(receipt.undoAvailable, true);
+  assert.equal(recoverSavedReviews(recovered, restored, savedBeans, 'owner'), recovered);
+  assert.equal(pendingReview.after.coffeeGrams, 15);
+  await reconcileProposalArtifacts({ session: { messages: recovered },
+    loadByTurns: async () => [pendingReview, previewSave], loadReceipts: assert.fail });
+  const direct = { ...previewSave, id: 'draft', preview: undefined };
+  const applied = recoverSavedReviews(reviewMessages, [direct, { ...savedReceipt, proposalId: 'draft' }], savedBeans, 'owner');
+  assert.equal(applied[0].artifacts[1].proposalId, 'draft');
+});
+
+test('a stale, unrelated, unverified or undone save never gains authority on reload', () => {
+  const saved = [pendingReview, previewSave, savedReceipt];
+  for (const records of [
+    saved.slice(1), saved.slice(0, 2), [pendingReview, savedReceipt],
+    ...['ownerId', 'coffeeId', 'slotKey', 'sourceRevisionId', 'sourceHash', 'sessionId', 'appliedRevisionId', 'status']
+      .map(key => [pendingReview, { ...previewSave, [key]: 'wrong' }, savedReceipt]),
+    ...['ownerId', 'coffeeId', 'slotKey', 'status', 'proposalId', 'revisionId']
+      .map(key => [pendingReview, previewSave, { ...savedReceipt, [key]: 'wrong' }]),
+  ]) assert.equal(recoverSavedReviews(reviewMessages, records, savedBeans, 'owner'), reviewMessages);
+  for (const invalid of [{ status: 'undone' }, { sessionId: 'other' }, { coffeeId: 'other' }, { slotKey: 'kalita_hot' }]) {
+    const messages = [{ artifacts: [{ ...pendingReview, ...invalid }] }];
+    assert.equal(recoverSavedReviews(messages, saved, savedBeans, 'owner'), messages);
+  }
+  const undone = [...reviewMessages, { artifacts: [{ mode: 'undo_revision', undoneRevisionId: 'current' }] }];
+  assert.equal(recoverSavedReviews(undone, saved, savedBeans, 'owner'), undone);
+  const changed = [{ id: 'bean', activeRevisionIds: { v60_hot: 'later' } }];
+  assert.equal(recoverSavedReviews(reviewMessages, saved, changed, 'owner'), reviewMessages);
+  const item = { type: 'action_receipt', ...savedReceipt };
+  assert.equal(visibleReview(item, savedBeans), item);
+  assert.equal(visibleReview(item, changed).undoAvailable, false);
+  assert.equal(visibleReview(item, changed).executionAvailable, false);
+  assert.equal(visibleReview(previewSave, changed).status, 'stale');
+  assert.equal(visibleReview(pendingReview, changed), pendingReview);
+  assert.equal(item.undoAvailable, true);
 });
 
 test('Agent chat sends recent conversation, follows selected-coffee artifacts, and strips markdown', () => {
