@@ -14,7 +14,7 @@ import { proposalHandoff } from '../api/_lib/ruphusOrchestrator.js';
 import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
 import { buildTimerSteps, activePourCue } from '../src/lib/brewTimerSteps.js';
-import { generateV60RecipeForTechnique, v60RecipeCarriesOver } from '../src/lib/v60Adapter.js';
+import { generateV60Recipe, generateV60RecipeForTechnique, v60RecipeCarriesOver } from '../src/lib/v60Adapter.js';
 
 // The agent must pick the same shop recipe as the Brew button. Before
 // 2026-12-10 its first V60 recipe and its resize ran the V60 adapter with no
@@ -28,6 +28,47 @@ function harness(recipe, coffee, fullBean = null, userText = 'Make a V60 recipe 
   };
   return createRuphusTools({ uid: 'owner', context, proposalStore, readers: { readRecipe: async () => recipe, ...(fullBean ? { readCoffee: async () => fullBean } : {}) } });
 }
+
+test('accepted taste tests name the real change, even when source metadata differs first', async () => {
+  const bean = { roastLevel: 'Light', origin: 'Ethiopia', process: 'Natural' };
+  const evidence = normalizeRecipeEvidence(bean, null);
+  const grinder = 'fellow-ode-gen2';
+  const v60 = generateV60Recipe(buildExtractionIntent(evidence), { size: '02', dose: 20, grinder }, evidence);
+  const kalita = wave(bean, '185', 20);
+  for (const [source, slot, control, value, expected] of [
+    [v60, 'v60_hot', 'grind', '6.6', /grind from 7 to 6\.6/],
+    [kalita, 'kalita_hot', 'grind', '7', /grind from 6\.6 to 7/],
+    [kalita, 'kalita_hot', 'temperature', 91, /uses 91°C/],
+    [v60, 'v60_hot', 'water', 310, /20 g of coffee and 310 g of water/],
+    [kalita, 'kalita_hot', 'water', 315, /20 g of coffee and 315 g of water/],
+  ]) {
+    const target = { coffeeRef: 'c1', slot };
+    const userText = 'Ok ya make that change for me';
+    const tools = harness({ ...source, grinder, device: slot.split('_')[0], userCoffeeGrams: 20 }, bean, bean, userText);
+    await tools.call('read_recipe', target);
+    const result = await tools.call('propose_recipe_change', {
+      ...target, intent: 'recipe_preview', baseline: 'saved_recipe', change: { control, value },
+    });
+    assert.equal(result.ok, true, result.code);
+    const text = proposalHandoff(result.artifact, { userText });
+    assert.match(text, expected);
+    assert.match(text, /review.*before saving/i);
+    assert.doesNotMatch(text, /stay the same|pour to|0:00|sourceLineage|one recipe change/i);
+    const changedPaths = ['sourceLineage', ...result.artifact.changedPaths];
+    assert.equal(proposalHandoff({ ...result.artifact, changedPaths }, { userText }), text);
+    const approved = proposalHandoff({ ...result.artifact, explanation: 'Repetition from the earlier reply.' },
+      { userText: 'Ya can you make that change?' });
+    assert.equal(approved, text);
+    if (control === 'water') {
+      assert.equal(result.artifact.after.waterGrams, value);
+      assert.match(proposalHandoff(result.artifact, { userText: 'Show me the pours' }), /Pour to .*0:00.*lift/i);
+    } else {
+      const rationale = 'Check the next cup for a softer finish.';
+      assert.match(proposalHandoff({ ...result.artifact, explanation: rationale }, { userText: 'Why try this change?' }),
+        /^Check the next cup for a softer finish\./);
+    }
+  }
+});
 
 test('fresh GLITCH Wave cards agree in Brew and Ruphus, while a chosen lesson wins', async () => {
   const bean = { roaster: 'GLITCH COFFEE & ROASTERS', roastLevel: 'Light', origin: 'Colombia' };
@@ -278,6 +319,13 @@ test('accepting a strength test preserves both offered weights, not just the rat
     const mismatch = await tools.call('propose_recipe_change', { ...target, intent: 'recipe_preview', change: { control: 'ratio', value: '1:15.2' } });
     assert.equal(mismatch.code, 'strength_offer_mismatch');
     assert.equal(mismatch.artifact, undefined);
+    const accepted = harness(recipe, bean, bean, 'Could you make that change?', [], undefined, [{ role: 'assistant', content: offer }]);
+    await accepted.call('read_recipe', target);
+    const mismatchQuestion = await accepted.call('propose_recipe_change', {
+      ...target, intent: 'recipe_preview', change: { control: 'ratio', value: '1:15.2' },
+    });
+    assert.equal(mismatchQuestion.code, 'strength_offer_mismatch');
+    assert.equal(mismatchQuestion.artifact, undefined);
     const resized = await tools.call('propose_recipe_change', { ...target, intent: 'recipe_preview', servingDoseGrams: 21 });
     assert.equal(resized.code, 'strength_offer_mismatch');
     const corrected = await tools.call('propose_recipe_change', { ...target, intent: 'recipe_preview',

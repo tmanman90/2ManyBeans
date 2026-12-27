@@ -331,7 +331,7 @@ function changedPaths(before, after, prefix = '') {
   const present = new Set(Object.keys(after));
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((key) => present.has(key) ? changedPaths(before[key], after[key], prefix ? `${prefix}.${key}` : key) : []);
 }
-function recipeControl(path = '') {
+export function recipeControl(path = '') {
   const root = String(path).split('.')[0];
   if (['coffeeGrams', 'userCoffeeGrams', 'dose'].includes(root)) return 'dose';
   if (['waterGrams', 'water'].includes(root)) return 'water';
@@ -412,12 +412,16 @@ function doseRecipeIntent(before, dose) {
   };
 }
 
+export function isBriefRecipeAcceptance(text) {
+  const reply = String(text || '').trim().toLowerCase().replace(/[,.!?]+/g, '').replace(/\s+/g, ' ');
+  return /^(?:(?:ok(?:ay)?|ya|yeah|yes|please|sure) )*(?:(?:(?:can|could|would|will) you )?(?:make|prepare|do|try|update|apply|save|change) (?:it|this|that|the)(?: (?:recipe|change|one|card))?|go ahead|yes|sure|ok(?:ay)?|ya|yeah)(?: for me)?(?: please)?$/.test(reply);
+}
+
 // An assistant message cannot select the target, authorize a change or
 // supply tool arguments. It can veto a card that contradicts the single
 // weight pair the user just agreed to. A new instruction takes precedence.
 function conflictsWithStrengthOffer(context, after) {
-  const reply = String(context.userText || '').trim().toLowerCase().replace(/[,.!]+/g, '').replace(/\s+/g, ' ');
-  if (!/^(?:(?:ok(?:ay)?|ya|yeah|yes|please|sure) )*(?:(?:make|prepare|do|try|update|apply|save|change) (?:it|this|that|the)(?: (?:recipe|change|one|card))?|go ahead|yes|sure|ok(?:ay)?|ya|yeah)(?: for me)?(?: please)?$/.test(reply)) return false;
+  if (!isBriefRecipeAcceptance(context.userText)) return false;
   const prior = context.conversation?.at(-1);
   if (prior?.role !== 'assistant' || typeof prior.content !== 'string') return false;
   const pairs = [...prior.content.replaceAll('*', '').matchAll(/\b(?:try|test|use|recommend|suggest|aim for)\s+(\d+(?:\.\d+)?)\s*g(?:rams?)?(?: (?:of )?coffee)?\s+(?:to|with|and|in)\s+(?:(?:the )?same\s+)?(\d+(?:\.\d+)?)\s*g(?:rams?)?\b/gi)];
@@ -2432,7 +2436,11 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     }
     const reviewContinuation = Boolean(compatibleReview && args.intent !== 'information' && (args.change || args.servingDoseGrams != null));
     const typedPreview = args.intent === 'recipe_preview' || reviewContinuation;
-    const servingDose = args.servingDoseGrams;
+    // The model can echo the dose when asked to keep the tasted cup.
+    // Only an exact match to the verified trial is a no-op, never a resize.
+    const sameBrewDose = completedRecipe && args.change && args.change.control !== 'dose'
+      && Number.isFinite(args.servingDoseGrams) && args.servingDoseGrams === completedRecipe.coffeeGrams;
+    const servingDose = sameBrewDose ? null : args.servingDoseGrams;
     if (completedRecipe && args.change && servingDose != null) return { ok: false, code: 'one_change_required', message: 'Keep the completed brew dose fixed for a one-control experiment; resize separately.' };
     if (servingDose != null && (!Number.isFinite(servingDose) || servingDose <= 0)) {
       return { ok: false, code: 'invalid_serving_dose', message: 'The serving dose must be a positive number within this brewer’s supported range.' };

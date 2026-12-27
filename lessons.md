@@ -2,6 +2,14 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2026-12-26 Check the grind Ruphus names when accepting a suggestion
+
+The Mameya V60 draft moved the Ode from 7 to 6.6. The reply said only “one recipe change” because the first changed field described the recipe source. Skip source lineage when identifying the control.
+
+Test the default generated V60 and a Wave with a published temperature range. Compare the advice, the app’s reply, the draft and the saved setting. Include a “why?” between advice and acceptance.
+
+When the brewer says “keep the dose I brewed,” the model sometimes repeats it in the serving field. Compare that number with the verified completed brew. On a 15 g trial from a 20 g recipe, repeating 15 g leaves grind as the only change. A request for 20 g plus a grind change still needs two steps.
+
 ## 2026-12-26 Check a saved action after interrupting the chat write
 
 The server committed the recipe before Chat persisted its receipt. A dose preview also changed the proposal ID. Reopening the app could show an unsaved card or lose Undo.

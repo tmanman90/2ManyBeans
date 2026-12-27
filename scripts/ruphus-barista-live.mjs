@@ -262,6 +262,7 @@ function checkRequests() {
   for (const call of calls) {
     assert.equal(call.status, 200);
     assert.equal(call.returned, 'gpt-6-luna');
+    assert.equal(call.effort, 'medium');
     assert.ok(Number.isFinite(call.cost));
     assert.ok(call.tags.includes('CURATED_COFFEE'));
     assert.ok(call.tools.every((tool) => !/web|internet|browse/.test(tool)));
@@ -294,6 +295,10 @@ const cards = {
   resize: [[hybrid, 23.3, 350]],
   starter: [[hybrid, 20, 300]],
   intensity: [null, null, [wave, 20]],
+  tradeoff: [null, null, [wave, 20, 315, '6.6']],
+  reason: [null, null, [mameya, 20, 300, '6.6']],
+  chalk: [null, null, [wave, 20, 320, '7']],
+  recant: [null, null, null, [mameya, 20, 300, '6.6']],
   flat: [null, null, [wave, 20]],
   cup: [[mameya, 15, 225]],
   'cup-next': [null, [mameya, 15, 225, '6.6']],
@@ -340,7 +345,18 @@ function checkCard(id, index, artifacts, answer) {
   if (water) assert.equal(actual.water, water);
   else assert.ok(actual.water < 320 && actual.water >= 280);
   if (setting) assert.equal(String(actual.grind), setting);
-  if (id === 'waveKettle') assert.equal(actual.temp, 91);
+  if (id === 'waveKettle') {
+    assert.equal(actual.temp, 91);
+    assert.match(answer, /91°C/);
+  }
+  if (['flat', 'intensity', 'tradeoff'].includes(id)) {
+    assert.ok(answer.includes(actual.water + ' g'));
+    assert.doesNotMatch(answer, /pour to|0:00/iu);
+  }
+  if (['reason', 'recant', 'grind', 'chalk', 'cup-next'].includes(id)) {
+    assert.ok(answer.includes('to ' + actual.grind + '.'));
+    assert.doesNotMatch(answer, /stay the same|one recipe change/i);
+  }
   if (method === wave && ['sizing', 'scale'].includes(id)) {
     assert.deepEqual(actual.targets, dose === 15 ? [40, 140, 240] : [50, 140, 230, 320]);
     for (const grams of actual.targets) assert.ok(answer.includes(grams + ' g at '));
@@ -369,10 +385,63 @@ function checkCard(id, index, artifacts, answer) {
 // Anchor factual replies to the supplied brew or source. Review taste
 // judgments separately instead of scoring them by exact sentence matches.
 function checkAdvice(id, turn, answer, state) {
+  if (id === 'aroma') {
+    assert.doesNotMatch(answer, /\b(?:card|draft|prepare|save)\b|\d+\s*g\b/i);
+    if (turn === 2) assert.match(answer, /jasmine|aroma|floral|smell|fragrance/i);
+  }
+  const liked = (['delicate', 'sharp', 'aftertaste', 'holdoff', 'lift', 'finishCorrection', 'clarity'].includes(id) && turn === 2)
+    || (id === 'learn' && turn === 3);
+  if (liked || (turn === 1 && ['flat', 'sharp', 'aftertaste', 'chalk', 'learn'].includes(id))) {
+    assert.doesNotMatch(answer, /\b\d+(?:\.\d+)?\s*(?:g(?:rams?)?|°[CF])\b|\bOde\s*\d|prepare.*card/iu);
+    assert.equal((answer.match(/\?/g) || []).length, liked ? 0 : 1);
+    if (liked) assert.doesNotMatch(answer, /\b(?:finer|coarser|change the grind)\b/i);
+  }
+  if (['aftertaste', 'chalk'].includes(id) && turn === 1) {
+    // "Dry at the end" can mean the bed. "A weird dry finish" can
+    // already be about taste. Both need a concrete texture distinction.
+    if (id === 'aftertaste') assert.match(answer, /bed|grounds|dripper|drain/i);
+    assert.match(answer, /mouth|feel|felt|swallow|tongue|palate|gums|rough|pucker|astringen/i);
+  }
+  if (id === 'split' && turn === 2) assert.match(answer, /swirl|agitat|disturb/i);
+  if (id === 'reason' && turn === 2) {
+    assert.match(answer, /flow|extract|resistance|contact|surface|slow|dissolve/i);
+    assert.doesNotMatch(answer, /\d+\s*g\b|\?$|unverified|without checking|shouldn.t have|didn.t check|no saved recipe/i);
+  }
+  if (id === 'tradeoff' && turn <= 2) assert.match(answer, /315\s*g/i);
+  if (id === 'lostfruit' && turn === 1) assert.doesNotMatch(answer, /not all the way back|half a click|halfway between/i);
+  if (id === 'recant' && turn === 2) assert.match(answer, /6\.6/);
+  if (['lostfruit', 'edge', 'unmarked'].includes(id) && turn === 2) {
+    assert.match(answer, id === 'unmarked' ? /coarser/i : /yesterday|back|original|finer|earlier|previous/i);
+    assert.doesNotMatch(answer, /\b(?:[2-9]|1[0-1])(?:\.\d+)?\b/);
+  }
+  if (id === 'delayed' && turn === 2) {
+    assert.match(answer, /2:0?5/);
+    assert.doesNotMatch(answer, /1:40|\d+\s*g\b/i);
+  }
+  if (id === 'changeMind' && turn === 3) {
+    assert.match(answer, /320\s*g/);
+    assert.doesNotMatch(answer, /\d:\d\d|°C|Ode|\b3[01]0\s*g/);
+  }
+  if (id === 'threeCups' && turn === 1) assert.match(answer, /6\.6/);
+  if (id === 'holdoff' && turn === 3) {
+    assert.match(answer, /320\s*g/);
+    assert.match(answer, /drop|drip|stream/i);
+    assert.doesNotMatch(answer, /\d:\d\d|°C|Ode/i);
+  }
+  if (id === 'switched' && turn === 2) assert.match(answer, /24[ -]?s/i);
+  if (id === 'wet' && turn === 2) {
+    assert.ok(calls.length && calls.every(call => call.tags.includes('BREWER_COACHING')));
+    assert.doesNotMatch(answer, /app.{0,30}(?:added|fills in|decided|chose) (?:the )?300\s*g/i);
+  }
   if (id === 'shopDose') {
     assert.match(answer, /adapt|app|scal|estimate|our|home/i);
     assert.match(answer, /20\s*g/i);
     assert.ok(calls.some((call) => call.tags.includes('BREWER_COACHING')));
+  }
+  if (id === 'wave12' && turn === 2) {
+    assert.match(answer, /15\s*g|printed|card/i);
+    assert.match(answer, /adapt|adjust|home|app|our (?:own|version|technique)|suggest/i);
+    assert.doesNotMatch(answer, /20\s*g.{0,20}(?:four|4) pours/i);
   }
   if (id === 'waveKettle' && turn === 1) {
     assert.equal(state, 'answered');
@@ -441,9 +510,11 @@ function checkAdvice(id, turn, answer, state) {
     assert.match(answer, /92/);
     assert.match(answer, /(?:9|nine)\s*s/i);
   }
-  if (id === 'hybrid' && turn === 2) {
+  if (id === 'hybrid') {
     assert.match(answer, /\b24\s*s/i);
     assert.match(answer, /\b80/);
+    assert.doesNotMatch(answer, /after (?:the )?(?:final|last|fourth) pour,?\s*(?:then )?close\b|\bclose (?:the )?(?:switch|valve|it) after (?:the )?(?:final|last|fourth) pour/i);
+    if (turn === 2) assert.match(answer, /\b(?:7|seven)[ -]?s/i);
   }
   if (id === 'glitch' && turn === 2) assert.match(answer, /\b(?:5|five)\b/i);
   if (id === 'education' && turn === 1) assert.ok(calls.every((call) => call.sections.includes('process')));
@@ -630,6 +701,194 @@ async function run(test) {
   }
 }
 const tests = [
+  {
+    id: 'aroma',
+    turns: [
+      'Jar 1 V60 using my usual recipe. Drained fast and it stays sour as it cools, no roughness. What would you change?',
+      'The best part is that jasmine smell though. How do I tell if I went too far?',
+    ],
+  },
+  {
+    id: 'unmarked',
+    turns: [
+      'Jar 2 Wave. Went a notch finer this morning. More up front but my gums feel fuzzy.',
+      'I preferred the other one. Dial is still where I left it and I never noted the number. Which way do I turn?',
+    ],
+  },
+  {
+    id: 'finishCorrection',
+    turns: [
+      'V60 jar 1, I thought the finish was a little dry.',
+      'Hang on, I mean the flavor disappears fast. My mouth feels fine. Actually I like how light it is. Is it ok to leave it?',
+    ],
+  },
+  {
+    id: 'delayed',
+    turns: [
+      '20 grams Mameya for jar 2 on V60. Still a big pool at 1:40. Took it off at about 2:05.',
+      'Got a nice sweet finish that lasted ages. What time would you pull next cup?',
+    ],
+  },
+  {
+    id: 'longCup',
+    turns: [
+      'Jar 2 on the Wave was like juice at first. Then ten minutes in there was something I didn’t like.',
+      'That feeling on my tongue like after eating a green banana. The sweetness was still there.',
+    ],
+  },
+  {
+    id: 'edge',
+    turns: [
+      'Jar 1, Mameya V60. Upping the grind by one click cured that rough edge, but it also erased the apricot.',
+      'I miss the apricot more. I didn’t write down the actual settings. Is there an easy way back?',
+    ],
+  },
+  {
+    id: 'clarity',
+    turns: [
+      'Jar 2 V60. When you say clean do you mean watery?',
+      'The flavor is really clear and stays with me. The weight is about right. I like this one.',
+    ],
+  },
+  {
+    id: 'changeMind',
+    turns: [
+      'Jar 2 Kalita was sweet but felt diluted. What would you try?',
+      'Don’t touch it yet. I’m asking why that might make it taste stronger.',
+      'Actually forget the adjustment, remind me of the saved water weight only.',
+    ],
+  },
+  {
+    id: 'both',
+    turns: [
+      'Jar 1 V60 was still too tart when cold at 6.6, but at 6.2 I lost the acidity I actually like. I have one dose left.',
+      'What I want to keep is that bright start. No need for a card.',
+    ],
+  },
+  {
+    id: 'ripe',
+    turns: [
+      'Jar 1 V60. At first it made my mouth water, now it reminds me of a ripe peach. I keep wanting another sip. Is this what you mean by acidity?',
+      'Would you still change anything just because it finished before the timer?',
+    ],
+  },
+  {
+    id: 'papery',
+    turns: [
+      'On my jar 2 Wave I taste something like cardboard. It isn’t bitter. Should I tighten my ratio?',
+      'I skipped rinsing the filter. The beans smelled great when I ground them.',
+    ],
+  },
+  {
+    id: 'preference',
+    turns: [
+      'Jar 1 on V60, loved the smell, feels heavy in my mouth. My partner calls that body. Do I want more extraction?',
+      'Less weight. I want to keep that smell. Give me one thing to change for my next cup, no card.',
+    ],
+  },
+  {
+    id: 'threeCups',
+    turns: [
+      'On the V60, jar 2 was tart at 7, really sweet at 6.6, and at 6.2 the back of my tongue went bitter. Where would you land?',
+      'Cool. What if tomorrow I get the same sweetness but the finish makes my mouth feel rough?',
+    ],
+  },
+  {
+    id: 'chalk',
+    turns: [
+      'Jar 2 Wave had a weird dry finish.',
+      'My gums, like strong tea. Drained really slowly too.',
+      'Ya can you make that change?',
+    ],
+    action: 'Save it',
+  },
+  {
+    id: 'finish',
+    turns: [
+      'Jar 1 V60. It smells amazing and tastes sweet when I sip it, but then the flavor just disappears. Is that the same as weak?',
+      'It’s plenty strong. How do I tell if it’s the aroma or the actual taste I’m missing?',
+    ],
+  },
+  {
+    id: 'recant',
+    turns: [
+      'Jar 2 V60 finished fast, tasted sour all the way down to room temp. No dryness. Is it worth changing grind?',
+      'Actually wait. I used 6.6 today, not the saved 7. Does that change your advice?',
+      'Go back to my saved recipe as the starting point. Could we try 6.6 from there? Don’t make the card yet.',
+      'Okay make that 6.6 draft now.',
+    ],
+    action: 'Save that change',
+  },
+  {
+    id: 'holdoff',
+    turns: [
+      'My jar 2 Kalita is kind of light and I can’t tell if I want to change it yet.',
+      'It actually gets sweeter as it cools and I want to keep it this way. Leave it alone.',
+      'Can you remind me how much water I’m using and when I should lift? Just those two things.',
+    ],
+  },
+  {
+    id: 'lostfruit',
+    turns: [
+      'Jar 2 V60. Yesterday the fruit really popped but there was a little bitterness. Today I went coarser. No bitter edge but kinda boring.',
+      'I’d take a tiny bit of bitter for that fruit. I only moved one physical click so can’t go halfway.',
+    ],
+  },
+  {
+    id: 'switched',
+    switch: true,
+    turns: [
+      'My jar 2 Switch 03 Kasuya Hybrid was bright on the first sip and then almost syrupy. Is that weird?',
+      'I loved it. Valve stayed shut for about 7 seconds after I poured. Was that actually the timer target?',
+    ],
+  },
+  {
+    id: 'delicate',
+    turns: [
+      'Jar 1 V60 is super light, almost like tea. Is that a problem?',
+      'I actually love the texture, it’s floral and sweet all the way through.',
+    ],
+  },
+  {
+    id: 'split',
+    turns: [
+      'Jar 2 V60 tastes sour up front but my cheeks feel rough and dry afterwards. Finer?',
+      'It was flowing on one side and barely moving on the other. I did a big swirl.',
+    ],
+  },
+  {
+    id: 'tradeoff',
+    turns: [
+      'Jar 2 on Kalita, I tried 310g water instead of 320g. Fuller now but I lost some of the fruit I liked.',
+      'I like both. Could we split the difference with the same dose and grind? Just advice for now.',
+      'Ya do that.',
+    ],
+    action: 'Save it',
+  },
+  {
+    id: 'reason',
+    turns: [
+      'Jar 2 Mameya V60 ran really fast. Unpleasantly sour even cold, no dry finish, used my saved grind. What should I try?',
+      'Why would that help? Just explain.',
+      'Ok make that change please.',
+    ],
+    action: 'Save it',
+  },
+  {
+    id: 'learn',
+    turns: [
+      'Jar 1 on V60 tastes a little sharp to me.',
+      'Honestly idk how to tell. What should I look for on the next sip?',
+      'Kind of like biting an apple. The sweetness lingers. I like it.',
+    ],
+  },
+  {
+    id: 'aftertaste',
+    turns: [
+      'I brewed jar 2 on the Wave. It was dry at the end.',
+      'I meant the grounds. Tasted lovely and juicy. Do I need to slow it down?',
+    ],
+  },
   {
     id: 'shopDose',
     dose: 15,
@@ -1069,6 +1328,7 @@ const tests = [
   },
 ];
 try {
+  assert.equal(new Set(tests.map(test => test.id)).size, tests.length, 'Duplicate live case ID');
   const requested = process.argv.slice(2);
   const ids =
     requested.length === 1 && requested[0] === '--all'

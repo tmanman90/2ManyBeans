@@ -1,7 +1,7 @@
 import { hasUnsupportedSensoryInference, SENSORY_UNCERTAINTY_CORRECTION } from './ruphusSensoryConsistency.js';
 import { canonicalHash, createLifecycleFrame, RUPHUS_CONTRACT_VERSION, SLOT_KEYS } from '../../src/lib/ruphus/contracts.js';
 import { gradeReply, isTechniqueExplorationRequest, runtimeTriggers, shopForTurn } from '../../src/lib/ruphus/conversationContract.js';
-import { isContextualTechniqueFollowupRequest, isExplicitEspressoUndoRequest, isExplicitTechniqueReuseRequest, isHistoricalTechniqueInspectionRequest, RUPHUS_ESPRESSO_TOOL_NAMES, RUPHUS_FORBIDDEN_TOOL_NAMES } from './ruphusTools.js';
+import { isBriefRecipeAcceptance, recipeControl, isContextualTechniqueFollowupRequest, isExplicitEspressoUndoRequest, isExplicitTechniqueReuseRequest, isHistoricalTechniqueInspectionRequest, RUPHUS_ESPRESSO_TOOL_NAMES, RUPHUS_FORBIDDEN_TOOL_NAMES } from './ruphusTools.js';
 import { aggregateProviderRetryCount, aggregateProviderUsage } from './ruphusRollout.js';
 import { MAX_READS_PER_TURN, MAX_TOOL_ROUNDS } from './ruphusEvidence.js';
 import { clockLabel } from '../../src/lib/ruphus/techniqueOptions.js';
@@ -281,10 +281,24 @@ function scheduleSummary(artifact) {
   return null;
 }
 
-export function proposalHandoff(artifact = {}, { includeDifference = true } = {}) {
+export function proposalHandoff(artifact = {}, { includeDifference = true, userText } = {}) {
+  // Source lineage can be the first diff even on a single grinder click.
+  const control = artifact.changedPaths?.map(recipeControl).find(key => key !== 'sourceLineage');
+  const accepted = isBriefRecipeAcceptance(userText) && !artifact.techniqueExperiment && artifact.before != null;
   const summary = scheduleSummary(artifact);
+  // The new pour targets are on the card. A short yes to a strength test
+  // needs the agreed weights, not a second set of brewing instructions.
+  if (summary && accepted
+    && ['water', 'ratio'].includes(control) && artifact.after.technique !== KASUYA_HYBRID
+    && artifact.before?.technique === artifact.after.technique
+    && artifact.before?.sourceId === artifact.after.sourceId
+    && artifact.before?.coffeeGrams === artifact.after.coffeeGrams
+    && artifact.before?.waterGrams !== artifact.after.waterGrams) {
+    return `The draft uses ${artifact.after.coffeeGrams} g of coffee and ${artifact.after.waterGrams} g of water. Review the adjusted pours before saving.`;
+  }
   if (summary) return summary;
   const withExplanation = (handoff) => {
+    if (accepted && ['grind', 'temperature'].includes(control)) return handoff;
     const explanation = safeProposalExplanation(artifact.explanation);
     return explanation ? `${explanation} ${handoff}` : handoff;
   };
@@ -319,15 +333,13 @@ export function proposalHandoff(artifact = {}, { includeDifference = true } = {}
   if (artifact.sourceState === 'absent' && artifact.before == null) {
     return withExplanation('Here’s your recipe draft to review. Nothing has been saved.');
   }
-  const rawControl = String(artifact.changedPaths?.[0] || '').split('.')[0];
-  const control = rawControl === 'coffeeGrams' || rawControl === 'userCoffeeGrams' ? 'dose'
-    : rawControl === 'waterGrams' ? 'water'
-      : rawControl === 'grindSize' ? 'grind'
-        : rawControl === 'waterTemp' || rawControl === 'temperatureC' ? 'temperature'
-          : ['dose', 'water', 'grind', 'temperature', 'ratio'].includes(rawControl) ? rawControl : null;
-  const before = control ? proposalValue(artifact.before, control) : null;
-  const after = control ? proposalValue(artifact.after, control) : null;
-  if (!control || before == null || after == null) return withExplanation('I’ve prepared one recipe change for you to review. It has not been applied.');
+  const supported = ['dose', 'water', 'grind', 'temperature', 'ratio'].includes(control);
+  const before = supported ? proposalValue(artifact.before, control) : null;
+  const after = supported ? proposalValue(artifact.after, control) : null;
+  if (control === 'temperature' && before == null && after != null) {
+    return withExplanation(`The draft uses ${after}${proposalUnit(control, artifact.after)}. Review it before saving.`);
+  }
+  if (before == null || after == null) return withExplanation('Here’s the change to review before saving.');
   if (['dose', 'water', 'ratio'].includes(control)) {
     const beforeRatio = recipeRatio(artifact.before);
     const afterRatio = recipeRatio(artifact.after);
@@ -357,13 +369,7 @@ export function proposalHandoff(artifact = {}, { includeDifference = true } = {}
   }
   const beforeUnit = proposalUnit(control, artifact.before);
   const afterUnit = proposalUnit(control, artifact.after);
-  const unchanged = ['dose', 'water', 'grind', 'temperature']
-    .filter((item) => item !== control && proposalValue(artifact.before, item) != null && proposalValue(artifact.before, item) === proposalValue(artifact.after, item)
-      && proposalUnit(item, artifact.before) === proposalUnit(item, artifact.after))
-    .slice(0, 3);
-  const unchangedList = unchanged.length > 2 ? `${unchanged.slice(0, -1).join(', ')}, and ${unchanged.at(-1)}` : unchanged.join(' and ');
-  const unchangedText = unchanged.length ? ` ${unchangedList[0].toUpperCase()}${unchangedList.slice(1)} stay${unchanged.length === 1 ? 's' : ''} the same.` : '';
-  return withExplanation(`Prepared: change the ${control} from ${before}${beforeUnit} to ${after}${afterUnit}.${unchangedText} Review it before applying.`);
+  return withExplanation(`The draft changes the ${control} from ${before}${beforeUnit} to ${after}${afterUnit}. Review it before saving.`);
 }
 
 function appendHandoff(current, handoff) {
@@ -1050,7 +1056,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       if (proposed) {
         // A model may have narrated a previous failed attempt before the
         // successful call. Only the validated proposal can describe the result.
-        text = proposalHandoff(proposed.result.artifact);
+        text = proposalHandoff(proposed.result.artifact, { userText });
         break;
       }
       const invalidGrind = results.find(item => item.name === 'propose_recipe_change' && item.result?.code === 'physical_grind_required');
@@ -1069,7 +1075,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
           if (result?.ok && result.artifact) {
             const difference = result.artifact?.techniqueExperiment?.differences?.[0];
             text = appendHandoff(text, proposalHandoff(result.artifact, {
-              includeDifference: typeof difference !== 'string' || !String(text).includes(difference),
+              userText, includeDifference: typeof difference !== 'string' || !String(text).includes(difference),
             }));
             break;
           }
@@ -1297,7 +1303,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
     // prose fails; never regenerate a competing proposal after publication.
     const preparedRecipe = artifacts.find(artifact => artifact?.type === 'recipe_proposal');
     if (preparedRecipe && checkedTriggers({ reply: checked, userTurn: userText, trace, evidence: checkedEvidence, methodBinding: context?.methodBinding, context }).length) {
-      checked = proposalHandoff(preparedRecipe);
+      checked = proposalHandoff(preparedRecipe, { userText });
     }
     const triggers = checkedTriggers({ reply: checked, userTurn: userText, trace, evidence: checkedEvidence, methodBinding: context?.methodBinding, context });
     if (!checked) triggers.push({ code: 'RESPONSE_EMPTY' });
