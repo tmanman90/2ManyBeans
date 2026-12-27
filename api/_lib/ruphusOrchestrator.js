@@ -24,7 +24,7 @@ const SEVERE_SECOND_FAILURES = new Set([
 // failures remain terminal and must never earn a second proposal attempt.
 const PROPOSAL_RECOVERABLE_FAILURES = new Set([
   'duplicate_alternative', 'invalid_dose_preview', 'invalid_proposal', 'sensory_claim_uncertain',
-  'invalid_proposal_intent', 'invalid_ratio_preview',
+  'invalid_proposal_intent', 'invalid_ratio_preview', 'strength_offer_mismatch',
   'one_change_required', 'technique-conflict', 'unsupported-dose-profile', 'invalid_aiden_change', 'invalid_aiden_candidate',
 ]);
 const PROPOSAL_TIMING_RESULT = Object.freeze({ ok: false, code: 'proposal_timing', message: 'Resolve the coffee and recipe, then give the bounded recommendation before preparing its review card.' });

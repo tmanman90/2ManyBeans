@@ -38,6 +38,11 @@ export function curatedCoffeeContext(evidence) {
   const taste = /\b(?:acid\w*|aroma\w*|sweet\w*|thin|body|light|flat|flavou?r\w*|sharp|sour\w*|dry\w*|bitter\w*|weak|hollow|muted|bright\w*|taste\w*|tasting|mouthfeel|expressive|aftertaste)\b/i.test(text);
   const onSwitch = /switch/i.test([evidence.methodBinding?.displayName, evidence.methodBinding?.variant, text].join(' '));
   if (pourOver && !onSwitch && slot !== 'sd1_hot') {
+    const priorUser = evidence.conversation?.findLast?.(turn => turn?.role === 'user')?.content;
+    // Select a cue only. Never interpolate conversation text into instructions.
+    if (taste && [priorUser, text].some(turn => /\b(?:waited|lifted|pulled|took (?:it|the dripper) off|removed)\b[^\n.!?]{0,55}\b(?:\d+:\d{2}|\d+\s*min)/i.test(turn || ''))) {
+      add('actual-lift', 'Check the user’s timing report for this same cup, including the preceding user message. A time when they noticed high water can differ from when they finally removed the dripper. If they liked the cup, lead with repeating their actual removal time and explicitly name it. Preserve “almost” or “around”. Omit the guide time unless asked to compare. Never send them back to the scheduled time just because it appears on a saved recipe.');
+    }
     if (taste || /\b(?:grind|coarser|finer|drawdown|drain\w*|lift|stall\w*|water level)\b/i.test(text)) add('dial-in', troubleshooter);
     if (/\b(?:paper|filters?|preheat|rins\w*|crater|swirl\w*|agitat\w*)\b/i.test(text)) add('filter', filterTechnique);
   }
@@ -76,7 +81,7 @@ export function curatedCoffeeContext(evidence) {
     'When the app returns recentBrews, feedback inside a completed record belongs to that exact brew. A matching note in the general summary can be the same tasting. Never assign a separate, unlinked note to a brew.',
     'For coffee education, use a relevant detail such as the origin or process of a coffee in rotation. Leave out unrelated recipe numbers. Do not assume that a recipe on file was brewed.',
     'Answer questions about what a shop confirmed from the supplied brewer notes. A person can ask about their dripper without identifying a coffee. Do not ask which jar for a source, method or history question. If a detail is missing, say so. A café using Origami with Wave paper does not confirm the same settings on Kalita.',
-    'For scaling a serving, use servingDoseGrams and preserve the ratio. The dose control alone is for changing coffee at fixed water.',
+    'For scaling a serving, use servingDoseGrams and preserve the ratio. For a hot V60 or Kalita strength test, prefer keeping the dose and adjusting only water. State the new pair as “try X g coffee with Y g water”. On acceptance keep BOTH weights exactly. An equivalent ratio at a different dose is a different brew. Use change.control water with the offered grams and servingDoseGrams for an explicitly different dose.',
     'When comparing saved methods, name each brewer and its verified shop or technique. Label adaptations. Give the single kettleSetting or temperatureGuidance.setting when discussing temperatures. Include publishedRange only if asked about the printed card or range. Distinguish a recommendation from a saved setting. Keep both temperatures for a two-stage Switch.',
     ...sections,
     ...(taste && pourOver ? [

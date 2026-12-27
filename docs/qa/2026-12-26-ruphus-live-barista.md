@@ -17,7 +17,13 @@ The replay uses questions from the Japan brewing conversations. It runs real GPT
 | Concurrent edit | One expected 409 left the newer recipe intact |
 | Recovery | Two interrupted chat histories recovered the saved card and Undo in a clean browser |
 
-The replay detected wrong selections, incomplete answers and failed writes during development. Each was corrected and rechecked. For example, the first comparison quoted a printed range. A later answer gave the right numbers but omitted the shop names. The final comparison named both methods and gave 90°C for both. A separate question distinguished the 86–92°C printed range from the recommended kettle setting. A request for 91°C changed only the Wave card. Saving, retrying and undoing it succeeded.
+Across 91 direct turns that used the model, the median response took 4.44 seconds. The 95th percentile was 8.14 seconds. The slowest took 9.33 seconds. These times measure completed local handler requests, including the model and test readback. They exclude browser startup and do not predict iPhone latency.
+
+Including development retries and failed checks, the ledger recorded 978 requests at an estimated $1.98. The estimate uses the app’s token rates. The invoice may differ.
+
+The first comparison quoted a printed range. A later answer gave the right numbers but omitted the shop names. The final comparison named both methods and gave 90°C for both. A separate question distinguished the 86–92°C printed range from the recommended kettle setting. A request for 91°C changed only the Wave card. Saving, retrying and undoing it succeeded.
+
+Manual review caught a different failure. The coach suggested 21 g with 320 g water, then offered 20 g with 304 g water. Both recipes passed the initial strength check. The replay now compares the card with the advice. A tool test rejects the mismatched card, accepts the original pair and lets the user override it.
 
 ## What the replay caught
 
@@ -28,6 +34,8 @@ The replay detected wrong selections, incomplete answers and failed writes durin
 | Change the dose without saving | The 15 g V60 draft gives 75, 150 and 225 g. The app's 1:34 guide is an adaptation. The saved 20 g recipe stays available. |
 | Change a Wave 185 between 15 and 20 g | The smaller recipe has three pours and a timed lift. The larger one has four pours and a flow cue. The displayed dose, stored dose and timer agree. |
 | Edit an open draft again | Compare the stored serving with the original saved read. Reject a concurrent change, even if it matches the draft dose. |
+| Report waiting until almost 2:00, then reply that it was sweet and expressive | Repeat the actual lift. Keep the 1:40 shop guide as a starting point. |
+| Accept a strength change for a flat cup | Verify both agreed weights. The live retry kept 20 g, changed 320 g to 300 g, saved the new pours and restored the old card on Undo. |
 | Report a dry bed or a drying taste | Ask which one if unclear. A fast, delicious cup can stay as brewed. |
 | Repeat a completed 15 g V60 trial | Both cups finish at 1:26. Try one click finer for the sour cup. Repeat the sweet cup. Keep the trial separate from the saved 20 g card. |
 | Ask for the PHILOCOFFEA recommendation | Use Kasuya's 2025 Hybrid. Distinguish the one-kettle video adaptation, Open Bloom and the older God/Devil reference. |

@@ -412,6 +412,22 @@ function doseRecipeIntent(before, dose) {
   };
 }
 
+// An assistant message cannot select the target, authorize a change or
+// supply tool arguments. It can veto a card that contradicts the single
+// weight pair the user just agreed to. A new instruction takes precedence.
+function conflictsWithStrengthOffer(context, after) {
+  const reply = String(context.userText || '').trim().toLowerCase().replace(/[,.!]+/g, '').replace(/\s+/g, ' ');
+  if (!/^(?:(?:ok(?:ay)?|ya|yeah|yes|please|sure) )*(?:(?:make|prepare|do|try|update|apply|save|change) (?:it|this|that|the)(?: (?:recipe|change|one|card))?|go ahead|yes|sure|ok(?:ay)?|ya|yeah)(?: for me)?(?: please)?$/.test(reply)) return false;
+  const prior = context.conversation?.at(-1);
+  if (prior?.role !== 'assistant' || typeof prior.content !== 'string') return false;
+  const pairs = [...prior.content.replaceAll('*', '').matchAll(/\b(?:try|test|use|recommend|suggest|aim for)\s+(\d+(?:\.\d+)?)\s*g(?:rams?)?(?: (?:of )?coffee)?\s+(?:to|with|and|in)\s+(?:(?:the )?same\s+)?(\d+(?:\.\d+)?)\s*g(?:rams?)?\b/gi)];
+  if (pairs.length !== 1) return false;
+  const dose = Number(pairs[0][1]);
+  const water = Number(pairs[0][2]);
+  if (water < dose * 8 || water > dose * 25) return false;
+  return after.coffeeGrams !== dose || after.waterGrams !== water;
+}
+
 function requestsServingResize(text) {
   return /\b(?:resiz\w*|scal(?:e|ing)\b|same ratio|preserve (?:the )?ratio|keep (?:the )?ratio)\b/i.test(text)
     && !/\b(?:(?:same|fixed) (?:amount of )?water|water (?:fixed|constant|unchanged)|(?:keep|hold|leave) (?:the )?(?:water|\d+\s*g (?:of )?water))\b/i.test(text);
@@ -2589,6 +2605,12 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       }
       if (after.userCoffeeGrams != null || before?.userCoffeeGrams != null) after.userCoffeeGrams = requestedDose;
       if (typeof after.dose === 'number') after.dose = requestedDose;
+    }
+    if (!techniqueExperiment && TECHNIQUE_SLOT_KEYS.includes(slotKey)
+      && (servingDose != null || ['dose', 'ratio', 'water'].includes(args.change?.control))
+      && Number.isFinite(after.waterGrams) && conflictsWithStrengthOffer(context, after)) {
+      return { ok: false, code: 'strength_offer_mismatch',
+        message: 'The coffee or water differs from the agreed test. Preserve both gram amounts, not just the ratio. Use the agreed water grams with the water control and servingDoseGrams for a changed dose. If unclear, ask which weights to use.' };
     }
     const grinder = snapshot.setup?.grinder;
     // An invalid setting supplied as the requested grind is a user control

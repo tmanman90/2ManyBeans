@@ -236,10 +236,15 @@ export function recipeReplaySession(session, contextRef, turnId) {
   return first < 0 ? session : { ...session, boundaryIndex: first };
 }
 
-export function sessionReplayInputs({ session, conversation, ledger, continuePrevious = false, now = Date.now() } = {}) {
+export function sessionReplayInputs({ session, conversation, ledger, turnId, continuePrevious = false, now = Date.now() } = {}) {
   const stale = Boolean(session && sessionAge({ lastActivityAt: session.lastActivityAt, now }).state === 'stale');
   if (stale) return { stale: true, resumed: continuePrevious === true, conversation: continuePrevious === true ? staleReplayConversation(session, { now }) : [], ledger: null, referenceLedger: continuePrevious === true ? replayFocusLedger(session?.ledger) : null };
-  const storedConversation = sessionConversationForProvider(session, { now });
+  // When the UI wrote this question first, it is already supplied as
+  // userText. Leave the preceding answer last for follow-up resolution.
+  const last = session?.messages?.at(-1);
+  const history = turnId && last?.role === 'user' && last.turnId === turnId
+    ? { ...session, messages: session.messages.slice(0, -1) } : session;
+  const storedConversation = sessionConversationForProvider(history, { now });
   const hasStoredTurns = session?.messages?.length > (session?.boundaryIndex || 0);
   return { stale: false, resumed: false, conversation: hasStoredTurns ? storedConversation : Array.isArray(conversation) ? conversation : [], ledger: ledger || session?.ledger || null, referenceLedger: null };
 }
@@ -467,7 +472,7 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     const preparedSession = prepareSession(storedSession, { now: startedAt });
     activeSession = continuePrevious ? preparedSession : recipeReplaySession(preparedSession, contextRef, turnId);
     const freshRecipe = activeSession !== preparedSession && activeSession.ledger === null;
-    const replay = sessionReplayInputs({ session: activeSession, conversation: freshRecipe ? [] : conversation, ledger: freshRecipe ? null : ledger, continuePrevious, now: startedAt });
+    const replay = sessionReplayInputs({ session: activeSession, turnId, conversation: freshRecipe ? [] : conversation, ledger: freshRecipe ? null : ledger, continuePrevious, now: startedAt });
     const suppliedConversation = replay.conversation;
     const replayLedger = replay.ledger;
     effectiveContextRef = replay.resumed ? activeSession?.contextRef || activeSession?.launchContext || contextRef : contextRef;

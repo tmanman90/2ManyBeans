@@ -56,7 +56,9 @@ globalThis.fetch = async (input, options = {}) => {
   assert.ok(body.tools.every((tool) => tool.type === 'function'));
   assert.ok(body.max_output_tokens <= 4000 && Buffer.byteLength(options.body) < 240000);
   // Reserve for the full request before dispatch. Unknown usage keeps its reservation.
-  const reserve = 0.055;
+  // Text only. Budget 1.5 tokens per UTF-8 byte at $0.125/M, plus
+  // 4,000 output tokens at $0.50/M and $0.002 for framing.
+  const reserve = (1.5 * Buffer.byteLength(options.body) * 0.125) / 1e6 + 0.004;
   if (ledger.spent + reserve > cap || calls.length >= 10 || ledger.requests >= 1000)
     throw new Error('live limit reached');
   ledger.requests++;
@@ -428,6 +430,11 @@ function checkAdvice(id, turn, answer, state) {
     assert.match(answer, /1:26|86\s*s|1\s*(?:m|min\w*)\s*(?:and )?26/i);
     assert.match(answer, id === 'sweetcup-next' ? /sweet|expressive/i : /sour|sharp|under[- ]?extraction|6\.6/i);
   }
+  if (id === 'lift' && turn === 2) {
+    assert.ok(calls.some((call) => call.sections.includes('actual-lift')));
+    assert.match(answer, /(?:almost|near(?:ly)?|closer to|around|about|just (?:before|under|shy of)|roughly|~)\s*(?:2:00|(?:two|2)\s*min)/i);
+    assert.doesNotMatch(answer, /(?:instead of|rather than) (?:waiting (?:until|till) )?(?:almost )?2:00/i);
+  }
   if (id === 'lift' && turn === 3) assert.match(answer, /abaca/i);
   if (id === 'ode' && turn === 2) assert.match(answer, /300\s*g/i);
   if (id === 'leaves' && turn === 1) {
@@ -517,6 +524,16 @@ async function run(test) {
     assert.equal(end.type, 'turn_completed');
     assert.ok(answer.trim());
     checkAdvice(test.id, index + 1, answer, end.state);
+    if (['flat', 'intensity'].includes(test.id) && index === 2) {
+      // A similar ratio cannot excuse preparing different weights from
+      // the recommendation just accepted. Check the actual conversation.
+      const advice = conversation.at(-1).content;
+      const { coffeeGrams, waterGrams } = artifacts[0].after;
+      const weights = [...advice.matchAll(/\b(\d+(?:\.\d+)?)\s*g(?:rams?)?\b/gi)].map(match => Number(match[1]));
+      assert.equal(coffeeGrams, 20);
+      assert.ok(weights.includes(waterGrams), 'agreed water must appear in the advice');
+      assert.ok(weights.every(g => g >= 100 || g === coffeeGrams), 'agreed dose must match');
+    }
     checkCard(test.id, index, artifacts, answer);
     conversation.push({ role: 'user', content: userText }, { role: 'assistant', content: answer });
     last = { role: 'assistant', turnId, artifacts };

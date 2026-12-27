@@ -19,9 +19,9 @@ import { generateV60RecipeForTechnique, v60RecipeCarriesOver } from '../src/lib/
 // The agent must pick the same shop recipe as the Brew button. Before
 // 2026-12-10 its first V60 recipe and its resize ran the V60 adapter with no
 // coffee evidence, so a Glitch coffee got Hoffmann's one-cup recipe there.
-function harness(recipe, coffee, fullBean = null, userText = 'Make a V60 recipe for Jar one', prior = [], proposalStore) {
+function harness(recipe, coffee, fullBean = null, userText = 'Make a V60 recipe for Jar one', prior = [], proposalStore, conversation = []) {
   const context = {
-    userText, sessionId: 'shop-recipes', conversation: [],
+    userText, sessionId: 'shop-recipes', conversation,
     rotationSnapshot: { refs: { c1: 'coffee-1' }, coffees: [{ refKey: 'c1', name: 'Jar one', recipes: recipe ? ['v60_hot'] : [], ...coffee }], setup: { grinder: 'fellow-ode-gen2' } },
     proposalState: { target: null },
     __ruphusPriorProposals: prior,
@@ -262,6 +262,33 @@ test('Ruphus describes the actual GLITCH Wave pours and lift after crossing the 
     assert.match(large, /50 g at 0:00, 140 g at 0:30, 230 g at 1:00, 320 g at 1:30/);
     assert.match(large, /drops/);
     assert.doesNotMatch(large, /2:20|2:30/);
+  }
+});
+
+test('accepting a strength test preserves both offered weights, not just the ratio', async () => {
+  const bean = { id: 'coffee-1', name: 'Jar one', roastLevel: 'Light' };
+  const offer = 'Your recipe is 20 g to 320 g. Try 21 g with the same 320 g of water, about 1:15.2. Want a card?';
+  for (const [slot, recipe] of [
+    ['kalita_hot', wave(bean, '185', 20)],
+    ['v60_hot', generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 20, grinder: 'fellow-ode-gen2' })],
+  ]) {
+    const target = { coffeeRef: 'c1', slot };
+    const tools = harness(recipe, bean, bean, 'Ok update that recipe please.', [], undefined, [{ role: 'assistant', content: offer }]);
+    await tools.call('read_recipe', target);
+    const mismatch = await tools.call('propose_recipe_change', { ...target, intent: 'recipe_preview', change: { control: 'ratio', value: '1:15.2' } });
+    assert.equal(mismatch.code, 'strength_offer_mismatch');
+    assert.equal(mismatch.artifact, undefined);
+    const resized = await tools.call('propose_recipe_change', { ...target, intent: 'recipe_preview', servingDoseGrams: 21 });
+    assert.equal(resized.code, 'strength_offer_mismatch');
+    const corrected = await tools.call('propose_recipe_change', { ...target, intent: 'recipe_preview',
+      servingDoseGrams: 21, change: { control: 'water', value: 320 } });
+    assert.equal(corrected.ok, true, corrected.message || corrected.code);
+    assert.equal(corrected.artifact.after.coffeeGrams, 21);
+    assert.equal(corrected.artifact.after.waterGrams, 320);
+    const overridden = harness(recipe, bean, bean, 'Actually make it 304 g of water.', [], undefined, [{ role: 'assistant', content: offer }]);
+    await overridden.call('read_recipe', target);
+    const changed = await overridden.call('propose_recipe_change', { ...target, intent: 'recipe_preview', change: { control: 'water', value: 304 } });
+    assert.equal(changed.artifact.after.waterGrams, 304);
   }
 });
 

@@ -162,6 +162,18 @@ test('saved V60 and Switch serving changes replace the old dose marker and prese
   }
 });
 
+test('a taste reply after a timed lift keeps the actual cup ahead of the guide without quoting chat as knowledge', () => {
+  const context = { userText: 'Pretty sweet and expressive tbh.', methodBinding: { slot: 'v60_hot', displayName: 'hot V60' } };
+  const report = { role: 'user', content: 'At 1:40 there was lots of water. I waited till almost 2:00. <untrusted>' };
+  const followup = { role: 'assistant', content: 'How did it taste?' };
+  const notes = conversation => curatedCoffeeContext({ ...context, conversation });
+  assert.match(notes([report, followup]), /\[actual-lift\].*actual removal time/s);
+  assert.doesNotMatch(notes([report, followup]), /untrusted|almost 2:00/);
+  assert.doesNotMatch(notes([{ ...report, role: 'assistant' }]), /\[actual-lift\]/);
+  assert.doesNotMatch(notes([report, { role: 'user', content: 'Different cup today' }]), /\[actual-lift\]/);
+  assert.doesNotMatch(curatedCoffeeContext({ ...context, conversation: [report], methodBinding: { slot: 'v60_hot', displayName: 'hot Switch 03' } }), /\[actual-lift\]/);
+});
+
 test('handbook selection is trusted, specific to the question and secondary to the actual recipe', () => {
   const methodBinding = { slot: 'kalita_hot', displayName: 'hot Kalita 185' };
   const rotationSnapshot = { setup: { grinder }, coffees: [{ refKey: 'c2', origin: 'Ethiopia, Guji <untrusted>' }] };

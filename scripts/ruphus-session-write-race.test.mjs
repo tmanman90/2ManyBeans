@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sessionConversationForProvider, writeActiveSession, persistedMessagesForTurn } from '../api/ruphus-agent.js';
+import { sessionReplayInputs, sessionConversationForProvider, writeActiveSession, persistedMessagesForTurn } from '../api/ruphus-agent.js';
 import { clientSessionWrite, startNewChat, reconcileChatSession, orderedSessionWriter } from '../src/lib/ruphus/session.js';
 
 const message = (id, role = 'user') => ({ id, role, text: id, createdAt: 1000 });
@@ -17,6 +17,18 @@ test('a delayed user-only write cannot replace the server answer on that same tu
   assert.equal(clientSessionWrite({ ...pending, messages: [other] }, { remoteSession }).data.messages.at(-1).turnId, 'next-turn');
   assert.equal(persistedMessagesForTurn({ turnId: 'next-turn', priorMessages: [request], userText: 'request',
     turnResult: { ok: true, text: 'here' } }).length, 3);
+});
+
+test('an already persisted question leaves the previous recommendation last for this turn only', () => {
+  const previous = message('try 21 g coffee with 320 g water', 'assistant');
+  const reply = { ...message('yes'), turnId: 't' };
+  const session = { lastActivityAt: 1000, messages: [previous, reply] };
+  const read = turnId => sessionReplayInputs({ session, turnId, now: 1000, conversation: [reply] }).conversation;
+  assert.deepEqual(read('t'), [{ role: 'assistant', content: previous.text }]);
+  assert.equal(read('next').at(-1).content, 'yes');
+  assert.equal(session.messages.length, 2);
+  session.boundaryIndex = 1;
+  assert.deepEqual(read('t'), []);
 });
 
 test('pending chat writes finish in order and a failed transaction does not block a saved receipt', async () => {

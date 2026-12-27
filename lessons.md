@@ -12,6 +12,8 @@ Order transcript writes per owner across remounts. Reject an in-flight question 
 
 Ruphus can ask for a serving resize or a dose control change. The projected pours and answer could be correct while userCoffeeGrams retained the previous serving. Keep the previous marker for the stale check, then align the new serving with the generated coffee dose. Check both paths. Preserve the chosen Classic or Switch variant when reopening a saved revision.
 
+A similar ratio can hide a different recipe. A coach offered 21 g to 320 g, then prepared 20 g to 304 g. Compare both weights with the accepted recommendation. For a good cup, repeat the brewer’s reported lift time even when it differs from the printed guide.
+
 ## 2026-12-26 Match the Wave card across Brew and Ruphus
 
 The active GLITCH recipe can store a 15 g source and a 20 g serving. That changes the number of pours. Rebuild the serving from the same revision before quoting weights, pacing or lift guidance. Confirm the bean, slot and revision still match. Historical revisions keep their own dose.
