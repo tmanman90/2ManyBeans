@@ -71,7 +71,7 @@ const OpenJarBtn = ({ onClick }) => (
   </GlassButton>
 );
 
-export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, updateBean, saveHandBrewTiming, deleteBean, onFinishBean, addTasting, updateTasting, getBeanById, pendingAddBeanMode, onPendingAddBeanConsumed, onStartTastingSession, isDemo, onDemoAction, onOpenRuphus }) => {
+export const InventoryTab = ({ onOpenBrews, uid, beans, tastings, onOpenBean, onAddBean, updateBean, saveHandBrewTiming, deleteBean, onFinishBean, addTasting, updateTasting, getBeanById, pendingAddBeanMode, onPendingAddBeanConsumed, onStartTastingSession, isDemo, onDemoAction, onOpenRuphus }) => {
   const { preferences } = usePreferences();
   const isHandBrew = isManualBrewMethod(preferences.brewMethod);
   const isEspresso = isEspressoBrewMethod(preferences.brewMethod);
@@ -482,6 +482,7 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
           onFreeze={handleFreeze}
           onFinish={(b) => { closeDetail(); isDemo ? onDemoAction?.() : handleFinishBag(b); }}
           onEdit={(b) => { closeDetail(); isDemo ? onDemoAction?.() : setEditBean(b); }}
+          onOpenBrews={onOpenBrews ? id => { closeDetail(); onOpenBrews(id); } : undefined}
           onOpenTasting={(t) => setDetailTasting(t)}
         />
       )}
@@ -578,6 +579,7 @@ export const InventoryTab = ({ uid, beans, tastings, onOpenBean, onAddBean, upda
         onCoffeeGramsChange={handBrew.handleCoffeeGramsChange}
         onSourceCoffeeGramsChange={handBrew.handleSourceCoffeeGramsChange}
         onPersistDose={handBrew.persistDose}
+        onSaveGrind={handBrew.saveGrind}
         onSaveTimingEvent={handBrew.saveTimingEvent}
         onOpenRuphus={agentV3Enabled ? onOpenRuphus : undefined}
       />

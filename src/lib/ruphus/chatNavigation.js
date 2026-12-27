@@ -9,12 +9,14 @@ import { withKalitaDoseFinish } from '../kalitaAdapter.js';
 export function chatDestination(text) {
   const value = String(text || '').toLowerCase().trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '')
     .replace(/^please /, '').replace(/ please$/, '');
+  if (/^(?:open|go to|take me to|bring up|pull up|show me|where (?:are|is|can i (?:find|see))) (?:my |the )?(?:past brews|brew history|brew log|brews|journal)\??$/.test(value)) return 'brews';
+  if (/^(?:open|go to|show me|take me to) (?:my |the )?(?:reviews|tasting logs?|tasting reviews)$/.test(value)) return 'reviews';
   const request = value.match(/^(?:open|go to|take me to|bring up|pull up|show me) (?:(?:my|the) )?(rotation|inventory|archive|tasting|tastings|settings)(?: tab| page| screen)?$/);
   if (request) return request[1] === 'tastings' ? 'tasting' : request[1];
   if (/^(?:open|bring up|pull up|take me to|show me) (?:(?:this|that|the) (?:card|recipe)|it)$/.test(value)) return 'recipe';
   if (/^(?:open|start|bring up|show me) (?:the |my |this |that )?(?:brew )?timer(?: for (?:this|that|the saved) recipe)?$/.test(value)) return 'timer';
-  if (/^(?:log|taste|rate) (?:this|that) (?:cup|coffee|brew)$/.test(value)
-    || /^(?:open|start) (?:a )?tasting for (?:this|that) (?:cup|coffee|brew)$/.test(value)) return 'cup';
+  if (/^(?:taste|rate) (?:this|that) (?:cup|coffee|brew)$/.test(value)
+    || /^(?:open|start) (?:a )?(?:guided )?tasting for (?:this|that) (?:cup|coffee|brew)$/.test(value)) return 'cup';
   return null;
 }
 

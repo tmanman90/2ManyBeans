@@ -28,6 +28,7 @@ import { V60_SWITCH_CONFIGURATION_KEY } from '../data/v60SwitchConfiguration';
 import { V60_SOURCE_REGISTRY_VERSION } from '../data/v60SourceRegistry';
 import { V60_ICED_SOURCE_REGISTRY_VERSION } from '../data/v60IcedSourceRegistry';
 import { V60_SWITCH_SOURCE_REGISTRY_VERSION } from '../data/v60SwitchSourceRegistry';
+import { grindUpdate, recipeWithGrind } from '../lib/brewJournal';
 import { executeRecipeCommand } from '../lib/recipeCommands';
 import { generateV60HotWithFallback, generateV60IcedWithFallback, v60DoseForRequest, v60SwitchDoseForRequest } from '../lib/v60Generation';
 import { usePreferences } from './useUserProfile';
@@ -978,6 +979,17 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       showSavedSourceRecipe(handBrewBean, separateIced, { icedUnsupported: true });
     } : undefined;
 
+  const saveGrind = async (setting, iced) => {
+    const current = iced ? handBrewIcedRecipe : handBrewRecipe;
+    if (!current || !handBrewBean?.id || attemptContext?.id) throw new Error('Reopen the saved recipe to change its grind.');
+    const changed = recipeWithGrind(current, setting, current.grinder || preferences?.grinder || 'fellow-ode-gen2');
+    await queueLatestRecipeWrite(handBrewBean.id, grindUpdate(changed, iced));
+    if (mountedRef.current) {
+      const setRecipe = iced ? setHandBrewIcedRecipe : setHandBrewRecipe;
+      setRecipe(prev => prev === current ? changed : prev);
+    }
+  };
+
   const saveTimingEvent = useCallback(async (snapshot) => {
     if (!handBrewBean?.id || !saveHandBrewTiming) return { status: 'ephemeral' };
     if (timingSaveInFlightRef.current) return timingSaveInFlightRef.current;
@@ -1005,6 +1017,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
     handleCoffeeGramsChange,
     handleSourceCoffeeGramsChange,
     persistDose,
+    saveGrind,
     saveTimingEvent,
     onRetrySave: failedSave ? retrySave : undefined,
     onOpenSavedIced: openSavedIced,

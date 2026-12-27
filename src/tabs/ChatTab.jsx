@@ -46,6 +46,7 @@ import { createRecipePreview } from '../lib/ruphus/recipePreview';
 import { clearRecipePreviewDraft, readRecipePreviewDraft, restoreRecipePreviewAction, writeRecipePreviewDraft } from '../lib/ruphus/recipePreviewDraft';
 import { RuphusMessage } from '../components/chat/RuphusMessage';
 import { RuphusLifecycleCaption } from '../components/chat/RuphusLifecycleCaption';
+import { CupOpening } from '../components/chat/CupOpening';
 import { RuphusOpening } from '../components/chat/RuphusOpening';
 import { RuphusContinuePrevious } from '../components/chat/RuphusContinuePrevious';
 import { ArtifactRenderer } from '../components/chat/ArtifactRenderer';
@@ -57,6 +58,8 @@ import { recoverSavedReviews, visibleReview } from '../lib/ruphus/proposalArtifa
 import { latestBrewAction, latestBrewProposal } from '../lib/ruphusActionIdentity';
 import { chatDestination, resolveChatRecipe } from '../lib/ruphus/chatNavigation';
 import { recipeCardMetadata } from '../lib/ruphus/recipeCardMetadata';
+import { journalRequest } from '../lib/brewJournalClient';
+import { journalSlot, reviewForBrew } from '../lib/brewJournal';
 import { tastingSnapshotFromContext } from '../lib/brewContext';
 
 const MAX_API_MESSAGES = 20;
@@ -425,6 +428,7 @@ const ChatInputBar = memo(function ChatInputBar({
         {/* Camera button */}
         <button
           onClick={onPickPhoto}
+          aria-label="Add photo"
           disabled={photos.length >= 3}
           style={{
             background: C.cardMuted,
@@ -447,6 +451,7 @@ const ChatInputBar = memo(function ChatInputBar({
         {/* Text input — pill shape */}
         <input
           ref={inputRef}
+          aria-label="Ask Professor Ruphus"
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { send(); inputRef.current?.blur(); } }}
@@ -471,6 +476,8 @@ const ChatInputBar = memo(function ChatInputBar({
 
         {/* Send button — caramel circle */}
         <button
+          aria-label="Send message"
+          onMouseDown={event => event.preventDefault()}
           onClick={send}
           disabled={!canSend}
           style={{
@@ -496,7 +503,7 @@ const ChatInputBar = memo(function ChatInputBar({
   );
 });
 
-export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTiming, addTasting, updateTasting, profile, uid, isActive, dataLoaded = true, onStartTastingSession, onNavigateToTasting, onOpenSection, isDemo, onDemoAction, chatSessionAdapter, ruphusLaunch = null, onRuphusLaunchConsumed, onRuphusAttempt }) => {
+export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, updateBean, saveHandBrewTiming, addTasting, updateTasting, profile, uid, isActive, dataLoaded = true, onStartTastingSession, onNavigateToTasting, onOpenSection, isDemo, onDemoAction, chatSessionAdapter, ruphusLaunch = null, onRuphusLaunchConsumed, onRuphusAttempt }) => {
   const reduceMotion = useReducedMotion();
   const { preferences } = usePreferences();
   const brewMethod = getBrewMethod(preferences.brewMethod);
@@ -1180,8 +1187,9 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
 
     // The recipe launch session ID marks the first turn in this thread.
     const launchTurnId = !retryTurn && agentContextOverride?.surface === 'recipe_kalita_v60'
-      ? agentContextOverride.sessionId : null;
-    const pendingTurnId = launchTurnId || (agentEnabled ? crypto.randomUUID() : null);
+      ? agentContextOverride.sessionId : isIntroState && agentContextRef.current?.surface === 'brew_summary'
+        ? agentContextRef.current.sessionId : null;
+    const pendingTurnId = retryTurn?.displayMsg?.turnId || launchTurnId || (agentEnabled ? crypto.randomUUID() : null);
     // Build display message
     const displayMsg = retryTurn?.displayMsg || {
       id: crypto.randomUUID(),
@@ -1257,9 +1265,15 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       setAgentText(''); agentTextRef.current = '';
       setAgentArtifacts([]); agentArtifactsRef.current = [];
       let recipeLink = null;
+      let tastingId = null;
+      let brewMatches = null;
       const onFrame = (frame) => {
         if (!isCurrentTurn()) return;
-        if (frame.type === 'turn_completed' && frame.turnId === turnId) recipeLink = frame.recipeLink || null;
+        if (frame.type === 'turn_completed' && frame.turnId === turnId) {
+          recipeLink = frame.recipeLink || null;
+          tastingId = frame.tastingId || null;
+          brewMatches = Array.isArray(frame.brewMatches) ? frame.brewMatches : null;
+        }
         setAgentFrame(frame);
         const recovery = recoveryForAgentFrame(frame);
         if (recovery) setAgentRecovery(recovery);
@@ -1274,13 +1288,22 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       };
       const result = await streamAgentWithAuth({
         url: ruphusApiUrl('/api/ruphus-agent'),
-        body: { turnId, contextRef, userText: userEvidence, conversation: conversation.filter(message => message?.role && typeof message.content === 'string').slice(-16), clientVersion: ruphusClientVersion(), commandCapabilities: RUPHUS_CLIENT_COMMAND_CAPABILITIES },
+        body: { turnId, contextRef, userText: userEvidence,
+          replyTo: [...messages].reverse().find(m => m.role === 'assistant' && !m.errored)?.turnId || null,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, hasPhoto: Boolean(turnPhotos.length),
+          conversation: conversation.filter(message => message?.role && typeof message.content === 'string').slice(-16), clientVersion: ruphusClientVersion(), commandCapabilities: RUPHUS_CLIENT_COMMAND_CAPABILITIES },
         onFrame,
         signal: abortController.signal,
       });
       if (!isCurrentTurn()) return;
       if (!result.ok) throw result.error || new Error('Agent turn failed');
-      const assistant = newMessage({ role: 'assistant', content: agentTextRef.current || result.text || '', turnId, artifacts: agentArtifactsRef.current });
+      if (tastingId) {
+        // A finished review has a receipt. Keep the keyboard for follow-up
+        // questions, but let the user see the link when the review is done.
+        if (!inputRef.current?.value) inputRef.current?.blur();
+        void refetchBeans?.();
+      }
+      const assistant = newMessage({ role: 'assistant', ...(tastingId ? { tastingId } : {}), ...(brewMatches ? { brewMatches } : {}), content: agentTextRef.current || result.text || '', turnId, artifacts: agentArtifactsRef.current });
       // Keep this shortcut out of stored chat and future model input.
       liveBrewTurn.current = { turnId, uid, recipeLink: assistant.artifacts?.length ? null : recipeLink };
       commitAssistantMessage(assistant, {
@@ -1558,7 +1581,18 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         return;
       }
       const launchContext = { ...ruphusLaunch.contextRef, sessionId: ruphusLaunch.contextRef.sessionId || crypto.randomUUID() };
-      if (launchContext.surface === 'recipe_kalita_v60') {
+      if (launchContext.surface === 'brew_summary') {
+        turnEpochRef.current += 1;
+        turnAbortRef.current?.abort();
+        turnAbortRef.current = null;
+        resetIntroThread();
+        userTouchedThreadRef.current = true;
+        setSavedSheet(null);
+        setAgentFrame(null);
+        setAgentText(''); agentTextRef.current = '';
+        setAgentArtifacts([]); agentArtifactsRef.current = [];
+      }
+      if (['recipe_kalita_v60', 'brew_summary'].includes(launchContext.surface)) {
         apiMessages.current = [];
         liveBrewTurn.current = null;
       }
@@ -1608,6 +1642,20 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       if (proposal) return openRecipePreview(proposal);
       if (liveLink) return openLinkedRecipe(destination === 'timer');
     } else if (destination === 'cup') {
+      if (cupBean && cupLaunch?.launchItem?.kind === 'brew' && onStartTastingSession
+        && (!liveLink || (liveLink.coffeeId === cupBean.id && liveLink.slotKey === cupLaunch.launchItem.method))) {
+        const sessionId = cupLaunch.launchItem.ref;
+        try {
+          const { brew } = await journalRequest('get', { beanId: cupBean.id, sessionId }, uid);
+          if (agentContextRef.current?.sessionId !== cupLaunch.sessionId) return false;
+          const existing = reviewForBrew(brew, tastings);
+          if (existing) return onOpenSection?.('reviews', existing.id);
+          return onStartTastingSession(cupBean.id, brew.attemptId || null, { method: journalSlot(brew), brewSessionId: sessionId });
+        } catch {
+          showError('Couldn’t open this brew. Try again from Tasting.');
+          return false;
+        }
+      }
       if (linked && onStartTastingSession) return tasteLinkedCoffee(linked);
       if (liveLink && !linked) return showError('This recipe changed. Ask me to check it again.');
     } else if (destination && onOpenSection) {
@@ -1658,7 +1706,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
   };
 
   const handleNewChat = () => {
-    if (isDemo || messages.length <= 1 || ruphusActionPending || liveBrewTurn.current?.command) return;
+    if (isDemo || (messages.length <= 1 && !agentContextRef.current?.coffeeRef) || ruphusActionPending || liveBrewTurn.current?.command) return;
     if (!window.confirm('Start a fresh conversation?')) return;
     liveBrewTurn.current = null;
     setSavedSheet(null);
@@ -1669,6 +1717,8 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     resetIntroThread();
     setHistoricalProposal(null);
     agentSessionIdRef.current = null;
+    agentContextRef.current = null;
+    setAgentContext(null);
     setLegacyChatOverride(false);
     setAgentRecovery(null);
     setAgentFrame(null);
@@ -1752,6 +1802,8 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
 
   // Is this the intro/empty state (only the first assistant message, no user turns)?
   const starterPrompts = getStarterPrompts(beans, isDemo);
+  const cupLaunch = agentEnabled && agentContext?.surface === 'brew_summary' ? agentContext : null;
+  const cupBean = cupLaunch && beans.find(b => b.id === cupLaunch.coffeeRef);
 
   return (
     <div data-ruphus-agent-enabled={agentEnabled ? 'true' : 'false'} data-chat-hydration={hydrationState} aria-busy={loading || restoringThread} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
@@ -1759,7 +1811,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       <div data-masthead style={{ marginBottom: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div style={{ ...typeScale.display, color: C.text }}>Chat</div>
-          {!isDemo && messages.length > 1 && (
+          {!isDemo && (messages.length > 1 || cupLaunch) && (
             <button
               type="button"
               onClick={handleNewChat}
@@ -1779,11 +1831,11 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
           )}
         </div>
         <div style={{ ...typeScale.body, color: C.textMuted, marginTop: 6 }}>
-          Your rotation, your taste, your questions.
+          {cupBean ? cupBean.name : 'Your rotation, your taste, your questions.'}
         </div>
       </div>
 
-      {agentEnabled && hydrationState === 'hydrated' && hydratedMessages.length > 0 && isIntroState && sessionPresentation(hydratedSession || hydratedContext).showContinue && <RuphusContinuePrevious session={hydratedSession || hydratedContext} onContinue={() => { const resumed = continuePrevious(hydratedSession || hydratedContext); const resumedContext = resumed?.contextRef || null; setAgentContext(resumedContext); agentContextRef.current = resumedContext; agentSessionIdRef.current = resumedContext?.sessionId || null; persist(hydratedMessages, resumed, { resetContext: true }); hydrateThread(hydratedMessages); }} firstLine={hydratedMessages[0]?.content} />}
+      {agentEnabled && !cupLaunch && hydrationState === 'hydrated' && hydratedMessages.length > 0 && isIntroState && sessionPresentation(hydratedSession || hydratedContext).showContinue && <RuphusContinuePrevious session={hydratedSession || hydratedContext} onContinue={() => { const resumed = continuePrevious(hydratedSession || hydratedContext); const resumedContext = resumed?.contextRef || null; setAgentContext(resumedContext); agentContextRef.current = resumedContext; agentSessionIdRef.current = resumedContext?.sessionId || null; persist(hydratedMessages, resumed, { resetContext: true }); hydrateThread(hydratedMessages); }} firstLine={hydratedMessages[0]?.content} />}
 
       <div
         ref={scrollRef}
@@ -1812,7 +1864,10 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         )}
         {/* Intro / empty state — shown only when no user turns yet */}
         {restoringThread && <div role="status" style={{ ...typeScale.body, color: C.textMuted, padding: '16px 0' }}>Restoring your conversation…</div>}
-        {isIntroState && !restoringThread && (
+        {isIntroState && cupLaunch && !restoringThread && <CupOpening
+          key={cupLaunch.sessionId} uid={uid} context={cupLaunch} onSend={handleSend} canLog={mutationEnabled}
+          tastings={tastings} onReview={id => onOpenSection?.('reviews', id)} />}
+        {isIntroState && !cupLaunch && !restoringThread && (
           <RuphusOpening dataLoaded={dataLoaded} coffees={beans} profile={profile} starterPrompts={starterPrompts} onSend={handleStarter} />
         )}
 
@@ -1824,6 +1879,20 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
             return (
               <m.div key={msg.id} {...(reduceMotion ? {} : fadeUp)} transition={{ duration: motionTokens.dur.base, ease: motionTokens.ease.out, delay: 0 }}>
                 {agentEnabled && msg.role === 'assistant' && msg.turnId ? <RuphusMessage text={msg.content}>
+                  {msg.brewMatches?.map(cup => <button key={cup.sessionId} type="button"
+                    onClick={() => onOpenSection?.('brews', { beanId: cup.beanId, sessionId: cup.sessionId })}
+                    style={{ marginTop: 10, padding: '14px 16px', background: C.card, color: C.text, textAlign: 'left', width: '100%',
+                      border: '1px solid ' + C.border, borderRadius: 16, cursor: 'pointer', ...typeScale.body }}>
+                    <span style={{ display: 'block', fontWeight: 700 }}>{cup.name}</span>
+                    <span style={{ display: 'block', color: C.textMuted, fontSize: 14, margin: '4px 0' }}>
+                      {cup.brewer} · {cup.dose} g{cup.grind && ' · Grind ' + cup.grind}<br />
+                      {new Date(cup.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                      {cup.rating > 0 && ' · ' + cup.rating + '/5'}
+                    </span>
+                    <span style={{ fontWeight: 700, color: C.accentDark }}>View brew</span>
+                  </button>)}
+                  {msg.tastingId && <Btn variant="secondary" onClick={() => onOpenSection?.('reviews', msg.tastingId)}
+                    style={{ marginTop: 10, minHeight: 46, display: 'flex', width: '100%', justifyContent: 'center' }}>View review</Btn>}
                   {i === messages.length - 1 && linked && !loading && (
                     <section aria-label="Saved recipe" style={{ marginTop: 12, padding: 14, border: `1px solid ${C.borderLight}`, borderRadius: radius.lg, background: C.card }}>
                       <div style={{ ...typeScale.caption, color: C.textMuted }}>Saved · {recipeCardMetadata(linked.recipe, linked.link.slotKey).brewerLabel} · {linked.link.dose}g</div>
@@ -1985,7 +2054,9 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
           previewError={linkChanged ? 'This saved recipe changed. Ask me to check it again.' : null}
           onClose={() => setSavedSheet(null)}
           onSaveTimingEvent={saveHandBrewTiming ? snapshot => saveHandBrewTiming(visibleSheet.bean.id, snapshot) : undefined}
-          onStartTasting={() => tasteLinkedCoffee(visibleSheet)}
+          onOpenRuphus={agentEnabled ? onOpenRuphus : undefined}
+          onStartTasting={(id, attempt, context) => context
+            ? onStartTastingSession?.(id, attempt, context) : tasteLinkedCoffee(visibleSheet)}
         />
       )}
       <HandBrewModal
@@ -2027,6 +2098,8 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         onV60VariantChange={handBrew.handleV60VariantChange}
         onKalitaIcedChillingMethodChange={handBrew.handleKalitaIcedChillingMethodChange}
         bean={handBrew.handBrewBean}
+        onOpenRuphus={agentEnabled ? onOpenRuphus : undefined}
+        onSaveGrind={handBrew.saveGrind}
         onStartTasting={onStartTastingSession}
         userCoffeeGrams={handBrew.userCoffeeGrams}
         onCoffeeGramsChange={handBrew.handleCoffeeGramsChange}

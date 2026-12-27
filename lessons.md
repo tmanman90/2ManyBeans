@@ -2,6 +2,12 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2026-12-27 Keep a timed cup separate from a recipe and a tasting
+
+The V60 slot can hold Classic or Switch. A bean and slot alone can put the wrong cup in chat. Resolve the owner's exact timer session first. Compare earlier cups of the same brewer, including Wave size. Preserve the dose, planned grind, actual grind and scale trace separately.
+
+Record the cup before enabling Done. Test a lost save response, then retry and open Brews. Check for one entry before logging any tasting. Compare a 2:10 cup to an earlier 1:42 cup even after six newer brews. Repeat the cup at 7.6 and check that its original plan still says 8.
+
 ## 2026-12-26 Check the grind Ruphus names when accepting a suggestion
 
 The Mameya V60 draft moved the Ode from 7 to 6.6. The reply said only “one recipe change” because the first changed field described the recipe source. Skip source lineage when identifying the control.

@@ -30,7 +30,7 @@ const RED = '#E0241C';
 const BLUE = '#18A5E0';
 const GREEN = '#2F7D54';
 const INK = '#161210';
-const GRAY = '#7A7A78';
+const GRAY = '#696864';
 const PAPER = '#FBFAF7';
 const HAIR = '#E7E3DB';
 const GOLD = '#C08A2E';
@@ -324,7 +324,7 @@ const RedFrame = ({ children }) => (
   </div>
 );
 
-export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClose, onLearn, learnLabel = 'Learn', onAskRuphus, onReturn, onFreeze, onFinish, onEdit, onRestore, onDelete, onOpenTasting, showBrewProfile = false, siblings = null, onNavigate = null, onUndoRecipe = null }) {
+export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClose, onLearn, learnLabel = 'Learn', onAskRuphus, onReturn, onFreeze, onFinish, onEdit, onRestore, onDelete, onOpenBrews, onOpenTasting, showBrewProfile = false, siblings = null, onNavigate = null, onUndoRecipe = null }) {
   const { preferences } = usePreferences();
   // The newest hand-brew recipe: an SD1 recipe is never in the flat field.
   const handBrewRecipe = latestHandBrewRecipe(bean);
@@ -332,6 +332,14 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
   const [insightOpen, setInsightOpen] = useState(false);
   const reduce = useReducedMotion();
   const backScrollRef = useRef(null);
+  const cardDialog = useRef(null);
+  useEffect(() => {
+    const trigger = document.activeElement;
+    cardDialog.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger?.isConnected) trigger.focus?.({ preventScroll: true });
+    };
+  }, []);
   const pullStart = useRef(null);
   const bagSrc = useStrippedBag(bagPhotoFor(bean));
 
@@ -384,6 +392,7 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
   useEffect(() => { haptic.medium(); }, []);
 
   const doFlip = (next) => {
+    cardDialog.current?.focus({ preventScroll: true });
     setFlipped(next);
     haptic.light();
     if (next && backScrollRef.current) backScrollRef.current.scrollTop = 0; // back always opens at the top
@@ -586,13 +595,15 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
         style={{ position: 'fixed', inset: 0, zIndex: 4000, background: 'rgba(33,19,10,0.55)', WebkitBackdropFilter: 'blur(4px)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'max(18px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom))' }}
       >
         <m.div
-          key="card"
-          // Morph active: the bag travels via layoutId, so the card frame just fades in
-          // (scale/y would fight the FLIP). Reduced-motion: keep the scale/rise present.
-          initial={reduce ? { opacity: 0, scale: 0.9, y: 20 } : { opacity: 0 }}
-          animate={reduce ? { opacity: 1, scale: 1, y: 0 } : { opacity: 1 }}
-          exit={reduce ? { opacity: 0, scale: 0.93, y: 12 } : { opacity: 0 }}
-          transition={spring.soft}
+          key="card" ref={cardDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={bean.name}
+          onKeyDown={event => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            if (flipped) doFlip(false);
+            else onClose();
+          }}
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          transition={reduce ? { duration: 0 } : spring.soft}
           onClick={(e) => e.stopPropagation()}
           onPointerDown={onCardPointerDown}
           onPointerMove={onCardPointerMove}
@@ -606,11 +617,11 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
         >
           <m.div
             animate={{ rotateY: flipped ? 180 : 0 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 28, mass: 1.15 }}
+            transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 28, mass: 1.15 }}
             style={{ position: 'relative', width: '100%', height: '100%', transformStyle: 'preserve-3d', borderRadius: 24, scale: dipScale, boxShadow: cardShadow }}
           >
             {/* ===================== FRONT ===================== */}
-            <div style={{ ...faceBase, opacity: flipped ? 0 : 1, transition: 'opacity 0s linear 0.22s' }}>
+            <div inert={flipped || undefined} style={{ ...faceBase, opacity: flipped ? 0 : 1, transition: reduce ? 'none' : 'opacity 0s linear 0.22s' }}>
               <RedFrame>
                 <VRoaster name={roaster} />
                 {/* bag = hero (clean: a gentle, near-imperceptible float gives it life
@@ -669,20 +680,29 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
                     </m.button>
                   )}
 
-                  <m.button onClick={() => doFlip(true)} whileTap={{ scale: 0.96, y: 1 }} transition={{ type: 'spring', stiffness: 700, damping: 30, mass: 0.6 }} style={{ position: 'relative', width: '100%', border: onOpen ? `1px solid ${HAIR}` : '1px solid rgba(255,255,255,0.45)', borderRadius: 14, padding: onOpen ? '12px' : '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer', overflow: 'hidden', ...(onOpen ? { background: '#FFFFFF' } : { background: 'linear-gradient(180deg, rgba(86,196,240,0.94) 0%, rgba(20,150,212,0.96) 55%, rgba(12,120,180,0.97) 100%)', WebkitBackdropFilter: 'blur(12px) saturate(170%)', backdropFilter: 'blur(12px) saturate(170%)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -2px 6px rgba(8,60,95,0.28), 0 2px 4px rgba(16,90,130,0.22), 0 10px 24px rgba(24,165,224,0.40)' }) }}>
+                  <div style={{ display: 'flex', alignItems: 'stretch', gap: 8, width: '100%' }}>
+                  <m.button onClick={() => doFlip(true)} whileTap={{ scale: 0.96, y: 1 }} transition={{ type: 'spring', stiffness: 700, damping: 30, mass: 0.6 }} style={{ position: 'relative', flex: '1 1 auto', minHeight: 46, border: onOpen ? `1px solid ${HAIR}` : '1px solid rgba(255,255,255,0.45)', borderRadius: 14, padding: onOpen ? '12px' : '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer', overflow: 'hidden', ...(onOpen ? { background: '#FFFFFF' } : { background: 'linear-gradient(180deg, rgba(86,196,240,0.94) 0%, rgba(20,150,212,0.96) 55%, rgba(12,120,180,0.97) 100%)', WebkitBackdropFilter: 'blur(12px) saturate(170%)', backdropFilter: 'blur(12px) saturate(170%)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -2px 6px rgba(8,60,95,0.28), 0 2px 4px rgba(16,90,130,0.22), 0 10px 24px rgba(24,165,224,0.40)' }) }}>
                     {!onOpen && <span aria-hidden style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '52%', background: 'linear-gradient(180deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.04) 100%)', borderTopLeftRadius: 13, borderTopRightRadius: 13, pointerEvents: 'none' }} />}
-                    <span style={{ position: 'relative', zIndex: 1, fontFamily: G, fontWeight: 700, fontSize: onOpen ? 12.5 : 14, letterSpacing: '0.14em', color: onOpen ? GRAY : '#fff', textShadow: onOpen ? 'none' : '0 1px 2px rgba(8,50,80,0.35)' }}>VIEW STAT SHEET</span>
+                    <span style={{ position: 'relative', zIndex: 1, fontFamily: G, fontWeight: 700, fontSize: onOpenBrews ? 12.5 : 14, letterSpacing: '0.09em', color: onOpen ? GRAY : '#fff', textShadow: onOpen ? 'none' : '0 1px 2px rgba(8,50,80,0.35)' }}>{onOpenBrews ? 'STAT SHEET' : 'VIEW STAT SHEET'}</span>
                     <ArrowRight size={onOpen ? 16 : 18} color={onOpen ? GRAY : '#fff'} style={{ position: 'relative', zIndex: 1, filter: onOpen ? 'none' : 'drop-shadow(0 1px 1px rgba(8,50,80,0.3))' }} />
                   </m.button>
+                  {onOpenBrews && !flipped && <button type="button" aria-label="View brew history" onClick={() => onOpenBrews(bean.id)}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                      background: 'transparent', border: '1px solid ' + HAIR, padding: '10px 14px',
+                      borderRadius: 14, color: INK, font: '700 12.5px ' + G, letterSpacing: '0.09em',
+                      cursor: 'pointer', minHeight: 46 }}>
+                    <Coffee size={17} aria-hidden /> BREWS
+                  </button>}
+                  </div>
                 </div>
               </RedFrame>
               {/* badge straddles the top-right corner, over the borders */}
               <div style={{ position: 'absolute', top: -16, right: -8, zIndex: 10 }}><PeakBadge bean={bean} /></div>
-              <button onClick={onClose} aria-label="Close" style={{ position: 'absolute', top: 16, left: 38, zIndex: 11, width: 26, height: 26, borderRadius: '50%', border: 'none', background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><X size={16} color={GRAY} /></button>
+              <button onClick={onClose} aria-label="Close" style={{ position: 'absolute', top: 7, left: 29, zIndex: 11, width: 44, height: 44, borderRadius: '50%', border: 'none', background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><X size={16} color={GRAY} /></button>
             </div>
 
             {/* ===================== BACK ===================== */}
-            <div style={{ ...faceBase, transform: 'rotateY(180deg)', opacity: flipped ? 1 : 0, transition: 'opacity 0s linear 0.22s' }}>
+            <div inert={!flipped || undefined} style={{ ...faceBase, transform: 'rotateY(180deg)', opacity: flipped ? 1 : 0, transition: reduce ? 'none' : 'opacity 0s linear 0.22s' }}>
               <RedFrame>
                 <Grabber onClose={onClose} />
                 <div ref={backScrollRef} {...backPull} style={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '6px 24px 16px' }}>
@@ -723,6 +743,9 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
                     <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
                       <Coffee size={26} color={BLUE} strokeWidth={1.5} style={{ flexShrink: 0, marginTop: 2 }} />
                       <div style={{ borderLeft: `1px solid ${HAIR}`, paddingLeft: 14, flex: 1 }}>
+                        {flipped && onOpenBrews && <button type="button" onClick={() => onOpenBrews(bean.id)}
+                          style={{ background: 'transparent', border: 0, padding: 0, marginBottom: 6, color: BLUE,
+                            font: '600 16px ' + fonts.body, minHeight: 44, cursor: 'pointer' }}>View brew history</button>}
                         <div style={{ ...lbl, fontSize: 11, color: BLUE, marginBottom: 8 }}>Your Tastings {beanTastings.length > 0 && `· ${beanTastings.length}`}</div>
                         {beanTastings.length === 0
                           ? <div style={{ fontFamily: G, fontSize: 13.5, fontStyle: 'italic', color: GRAY }}>No tastings logged yet for this bean.</div>

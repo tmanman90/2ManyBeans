@@ -49,10 +49,7 @@ async function rateAndSave(page) {
   // has for any real tap; then the prompt must be unrated.
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForFunction(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Quick Save')?.disabled === true);
-  await page.evaluate(() => {
-    const stars = [...document.querySelectorAll('span')].filter((span) => span.style.cursor === 'pointer');
-    stars[4].click();
-  });
+  await page.getByRole('button', { name: '5 out of 5', exact: true }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Quick Save')?.disabled === false);
   await quickSave.click();
   await page.getByText('Bag finished!').waitFor({ timeout: 5000 });

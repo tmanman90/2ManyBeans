@@ -1,4 +1,65 @@
 import { matchingTimingEvents, timingContextFromRecipe } from '../../src/lib/brewTimingMemory.js';
+import { brewKey, cupFacts, isBrewed, journalSlot, recipeWithGrind, validGrind } from '../../src/lib/brewJournal.js';
+import { normalizeTimingHistory } from '../../src/lib/brewTimingMemory.js';
+
+// Keep the timer plan out of the measured values, including when the
+// earlier cup happened to use today's suggested setting.
+export function cupEvidence(cup, previous) {
+  const { planned, ...measured } = cup;
+  const observed = { ...measured, pouredGrams: cup.pouredGrams ?? null, reportedGrind: cup.reportedGrind ?? null };
+  const result = { observed, ...(planned ? { planAtStart: planned } : {}) };
+  if (cup.brewer && cup.brewer === previous?.brewer && Date.parse(cup.brewedAt) > Date.parse(previous.brewedAt)) {
+    const both = key => Number.isFinite(cup[key]) && Number.isFinite(previous[key]);
+    result.changeFromPreviousCup = {
+      elapsedSecondsDelta: both('elapsedSeconds') ? cup.elapsedSeconds - previous.elapsedSeconds : 'unknown',
+      pouredGramsDelta: both('pouredGrams') ? +(cup.pouredGrams - previous.pouredGrams).toFixed(1) : 'unknown',
+      grind: cup.reportedGrind && previous.reportedGrind
+        ? { from: previous.reportedGrind, to: cup.reportedGrind } : 'unknown',
+    };
+  }
+  return result;
+}
+
+// Hydrate only this owner's coffee. A real attempt remains the authority for
+// the trial. A timer entry may add measurements but cannot fabricate a trial.
+export function includeTimerBrews(coffeeId, attempts, journal, memory) {
+  const rows = new Map();
+  for (const entry of [...normalizeTimingHistory(memory), ...journal]) {
+    if (!isBrewed(entry) || entry.beanId !== coffeeId) continue;
+    rows.set(brewKey(entry), entry);
+  }
+  const joined = attempts.map(attempt => {
+    const event = rows.get(brewKey({ beanId: coffeeId, sessionId: attempt.sessionId || attempt.id }));
+    if (!event || event.attemptId !== attempt.id || journalSlot(event) !== attempt.slotKey) return attempt;
+    rows.delete(brewKey(event));
+    if (!['completed', 'tasted'].includes(attempt.status)) return attempt;
+    return { ...attempt, timer: event };
+  });
+  for (const event of rows.values()) {
+    if (event.attemptId) continue;
+    const snapshot = typeof event.snapshot === 'string' ? JSON.parse(event.snapshot) : null;
+    const createdAt = new Date(event.createdAt).toISOString();
+    joined.push({ id: event.sessionId, coffeeId, slotKey: journalSlot(event), device: event.device, status: 'completed',
+      createdAt, completedAt: createdAt, timer: event, snapshot });
+  }
+  return joined;
+}
+
+function journalEvidence(attempt, tastings) {
+  const { timer, ...row } = attempt;
+  const feedback = tastings.filter(review => review?.beanId === timer.beanId &&
+    ((review.brewSessionId || review.cupContext?.brewSessionId) === timer.sessionId ||
+      (!review.brewSessionId && !review.cupContext?.brewSessionId && timer.attemptId && review.attemptId === timer.attemptId)))
+    .slice(0, 3).map(review => [review.rating > 0 && review.rating + '/5', review.notes, review.aroma, review.firstSip,
+      review.acidity, review.sweetness, review.body, review.finish, review.oneWord,
+      review.changeTomorrow && 'Next time: ' + review.changeTomorrow].filter(Boolean).join(' · ').slice(0, 600)).filter(Boolean);
+  const snapshot = row.snapshot && timer.actualGrind && validGrind(timer.actualGrind, timer.plan?.grinder)
+    ? recipeWithGrind(row.snapshot, timer.actualGrind, timer.plan?.grinder, { forSave: false }) : row.snapshot;
+  return { ...row, snapshot, completed: true, dose: timer.doseGrams,
+    water: timer.scaleSummary?.finalWaterG, grind: timer.actualGrind, actualElapsedMs: timer.actualElapsedMs,
+    sessionId: timer.sessionId, cup: cupFacts(timer), feedback, notes: feedback.join(' | ') };
+}
+
 // Read-time projection only. Attempt.dose binds the saved source for optimistic
 // concurrency; snapshot is the recipe executed after a Brew once dose resize.
 const finite = value => typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -7,6 +68,7 @@ export function projectBrewEvidence(attempts = [], timingMemory = [], tastings =
   timingMemory = Array.isArray(timingMemory) ? timingMemory : [];
   tastings = Array.isArray(tastings) ? tastings : [];
   return attempts.filter(attempt => attempt && typeof attempt === 'object').map(attempt => {
+    if (attempt.timer) return journalEvidence(attempt, tastings);
     const recipe = attempt.snapshot && typeof attempt.snapshot === 'object' && !Array.isArray(attempt.snapshot) ? attempt.snapshot : null;
     if (!recipe) return { ...attempt }; // Historical flat records remain descriptive, never executable.
     const dose = recipe.coffeeGrams ?? recipe.userCoffeeGrams ?? recipe.dose;
@@ -26,7 +88,7 @@ export function projectBrewEvidence(attempts = [], timingMemory = [], tastings =
     const elapsed = timing.length && new Set(timing.map(event => event.actualElapsedMs)).size === 1 ? timing[0].actualElapsedMs : null;
     const feedback = tastings.filter(item => item && attempt.id && item.attemptId === attempt.id)
       .map(item => item.notes || item.note).filter(value => typeof value === 'string').slice(0, 3);
-    const completed = attempt.status === 'completed';
+    const completed = attempt.status === 'completed' || attempt.status === 'tasted';
     return { ...attempt, dose, water, grind: recipe.grindSize?.setting ?? recipe.grind,
       temperature: recipe.waterTemp?.celsius ?? recipe.temperature,
       ratio: recipe.ratio, completed,

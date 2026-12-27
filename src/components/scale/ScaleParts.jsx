@@ -30,7 +30,7 @@ export function ScaleStatusPill({ scale, onPress, disabled }) {
       disabled={disabled}
       aria-label={connected ? `${label} connected` : 'Connect a scale'}
       style={{
-        minHeight: 32, display: 'inline-flex', alignItems: 'center', gap: 7, padding: '6px 12px 6px 10px',
+        minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 7, padding: '6px 12px 6px 10px',
         borderRadius: radius.pill, background: C.card, border: `1px solid ${C.hairline}`, color: C.text,
         fontFamily: fonts.body, fontSize: 13, fontWeight: 700, cursor: disabled ? 'default' : 'pointer',
         whiteSpace: 'nowrap',
@@ -78,7 +78,7 @@ export function ScaleRing({ progress = 0, color = C.accent, dashed = false, chil
   );
 }
 
-export function RingLabel({ children, color = C.accent }) {
+export function RingLabel({ children, color = C.accentText }) {
   return <div style={{ ...typeScale.label, color, letterSpacing: '0.10em' }}>{children}</div>;
 }
 
@@ -104,13 +104,13 @@ export function FlowCard({ gps, target }) {
   return (
     <div data-flow-card style={{ width: '100%', boxSizing: 'border-box', background: C.card, border: `1px solid ${C.hairline}`, borderRadius: 18, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
       <div style={{ minWidth: 72 }}>
-        <div style={{ ...typeScale.caption, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.textLight }}>Flow</div>
+        <div style={{ ...typeScale.caption, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.textMuted }}>Flow</div>
         <div style={{ fontFamily: fonts.heading, fontSize: 24, fontWeight: 600, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em', color: C.text }}>
           {gps.toFixed(1)}<small style={{ fontFamily: fonts.body, fontSize: 12, color: C.textMuted, fontWeight: 700, marginLeft: 2 }}>g/s</small>
         </div>
       </div>
       <div style={{ flex: 1 }} aria-label={`Flow ${label}`}>
-        <div style={{ ...typeScale.caption, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: label === 'Steady' ? C.green : C.textLight, textAlign: 'center', marginBottom: 6 }}>{label}{target > 0 && ` · Aim ${target} g/s`}</div>
+        <div style={{ ...typeScale.caption, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: label === 'Steady' ? C.greenText : C.textMuted, textAlign: 'center', marginBottom: 6 }}>{label}{target > 0 && ` · Aim ${target} g/s`}</div>
         <div style={{ position: 'relative', height: 10, borderRadius: 5, background: C.cardMuted }}>
           {band && <div style={{ position: 'absolute', top: 0, bottom: 0, left: at(band.low), right: `calc(100% - ${at(band.high)})`, background: C.greenBg }} />}
           {band && [band.low, band.high].map((mark) => (
@@ -118,7 +118,7 @@ export function FlowCard({ gps, target }) {
           ))}
           <div style={{ position: 'absolute', top: '50%', left: at(gps), width: 14, height: 14, marginLeft: -7, marginTop: -7, borderRadius: 7, background: C.green, border: `2px solid ${C.card}`, transition: 'left 0.2s ease' }} />
         </div>
-        <div style={{ position: 'relative', height: 14, fontSize: 10, color: C.textLight, fontWeight: 700 }}>
+        <div style={{ position: 'relative', height: 14, fontSize: 10, color: C.textMuted, fontWeight: 700 }}>
           <span style={{ position: 'absolute', left: at(band?.low ?? 0), transform: 'translateX(-50%)' }}>{band?.low ?? 0}</span>
           <span style={{ position: 'absolute', left: at(band?.high ?? max), transform: 'translateX(-50%)' }}>{band?.high ?? max}</span>
         </div>
@@ -146,10 +146,10 @@ export function PourChips({ targets, current, reached = {}, onSelect }) {
             border: `1px solid ${isCurrent ? C.accentLight : done ? 'transparent' : C.hairline}`,
             background: isCurrent ? C.accentSoft : done ? C.greenBg : 'transparent',
           }}>
-            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: isCurrent ? C.accent : done ? C.green : C.textLight, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 3 }}>
+            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: isCurrent ? C.accentText : done ? C.greenText : C.textMuted, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 3 }}>
               {done && <Check size={10} strokeWidth={3} />}{target.label}
             </div>
-            <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2, fontVariantNumeric: 'tabular-nums', color: isCurrent ? C.accent : done ? C.green : C.textMuted }}>
+            <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2, fontVariantNumeric: 'tabular-nums', color: isCurrent ? C.accentText : done ? C.greenText : C.textMuted }}>
               {Math.round(target.targetG)} g
             </div>
           </Chip>

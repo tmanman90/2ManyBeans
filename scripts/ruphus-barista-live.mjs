@@ -115,6 +115,7 @@ const app = initializeApp({ projectId });
 const db = getFirestore(app);
 const auth = getAuth(app);
 const handlers = {
+  '/api/brew-history': (await import('../api/brew-history.js')).default,
   '/api/ruphus-agent': (await import('../api/ruphus-agent.js')).default,
   '/api/recipe-command': (await import('../api/recipe-command.js')).default,
   '/api/ruphus-preview': (await import('../api/ruphus-preview.js')).default,
@@ -213,7 +214,7 @@ async function setup(test) {
       grinder,
       kalitaSize: size,
       units: 'metric',
-      brewMethod: ['uiwave', 'uiflat', 'uiresizewave'].includes(test.id) ? 'kalita' : 'v60',
+      brewMethod: ['uiwave', 'uiflat', 'uiresizewave'].includes(test.id) || test.cupUi ? 'kalita' : 'v60',
       v60Variant: test.switch ? 'switch' : 'classic',
     },
   });
@@ -511,10 +512,10 @@ function checkAdvice(id, turn, answer, state) {
     assert.match(answer, /(?:9|nine)\s*s/i);
   }
   if (id === 'hybrid') {
-    assert.match(answer, /\b24\s*s/i);
+    assert.match(answer, /\b24[\s‑-]*s/i);
     assert.match(answer, /\b80/);
     assert.doesNotMatch(answer, /after (?:the )?(?:final|last|fourth) pour,?\s*(?:then )?close\b|\bclose (?:the )?(?:switch|valve|it) after (?:the )?(?:final|last|fourth) pour/i);
-    if (turn === 2) assert.match(answer, /\b(?:7|seven)[ -]?s/i);
+    if (turn === 2) assert.match(answer, /\b(?:7|seven)[\s‑-]*s/i);
   }
   if (id === 'glitch' && turn === 2) assert.match(answer, /\b(?:5|five)\b/i);
   if (id === 'education' && turn === 1) assert.ok(calls.every((call) => call.sections.includes('process')));
@@ -523,6 +524,12 @@ function checkAdvice(id, turn, answer, state) {
 }
 async function run(test) {
   const fixture = test.fixture || (await setup(test));
+  if (test.journal) {
+    const { runJournal } = await import('./ruphus-journal-live.mjs');
+    return runJournal({ ...fixture, test, version, output,
+      reset() { calls = []; },
+      verify() { checkRequests(); return calls.length; } });
+  }
   if (test.browser) {
     const { runBrowser } = await import('./ruphus-barista-browser.mjs');
     calls = [];
@@ -701,6 +708,11 @@ async function run(test) {
   }
 }
 const tests = [
+  ...['uihistory','uigrind','uitimerreview','uiwebkit','uijournalchat','uihistorysmall','uiscale','uifailbrew','uisaveboth','uifullreview','uibean','uimanual','uiguided','uirevisit','uiattached'].map(id =>
+    ({ id, browser: true, cupUi: true, size: '155', dose: 15, webkit: ['uiwebkit','uihistorysmall'].includes(id) })),
+  { id: 'journal', journal: true, size: '155', dose: 15 },
+  ...['review', 'directreview', 'brewlookup', 'retention', 'revisit', 'latestreview', 'clarifyreview', 'fullinline', 'directfull', 'oldreview', 'selectedbefore', 'switchcup', 'trialreview', 'archivedcup'].map(id => ({ id, journal: true, size: '155', dose: 15 })),
+  { id: 'tomorrow', journal: true, size: '155', dose: 15 },
   {
     id: 'aroma',
     turns: [

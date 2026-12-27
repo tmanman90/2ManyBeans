@@ -1,6 +1,7 @@
 // Interactive 5-bean rating widget — coffee bean icons
 import { useState } from 'react';
-import { m, spring, popIn } from '../lib/motion';
+import { m, spring } from '../lib/motion';
+import { useReducedMotion } from 'framer-motion';
 import { haptic } from '../lib/haptics';
 import { C } from '../styles/theme';
 
@@ -36,22 +37,27 @@ const CoffeeBean = ({ filled, size, hovered }) => {
 
 export const StarRating = ({ value, onChange, size = 22 }) => {
   const [hover, setHover] = useState(0);
+  const reduced = useReducedMotion();
+  const Item = onChange ? m.button : m.span;
   return (
-    <div style={{ display: 'flex', gap: 4 }}>
+    <div role={onChange ? 'group' : 'img'} aria-label={onChange ? 'Rating' : value ? value + ' out of 5' : 'Unrated'}
+      style={{ display: 'flex', gap: onChange ? 'clamp(0px, calc(10vw - 32px), 4px)' : 4 }}>
       {[1, 2, 3, 4, 5].map(n => {
         const isFilled = n <= (hover || value);
         const isInteractive = !!onChange;
         return (
-          <m.span
+          <Item
             key={n}
+            {...(isInteractive ? { type: 'button', 'aria-label': n + ' out of 5', 'aria-pressed': n === value } : {})}
             onClick={() => { if (onChange) { haptic.selection(); onChange(value === n ? 0 : n); } }}
             onMouseEnter={() => isInteractive && setHover(n)}
             onMouseLeave={() => setHover(0)}
             // Spring pop on selection; subtle press scale for interactivity
-            whileTap={isInteractive ? { scale: 0.82 } : undefined}
-            animate={isFilled && isInteractive ? { scale: [1, 1.18, 1] } : { scale: 1 }}
+            whileTap={isInteractive && !reduced ? { scale: 0.82 } : undefined}
+            animate={isFilled && isInteractive && !reduced ? { scale: [1, 1.18, 1] } : { scale: 1 }}
             transition={spring.bouncy}
             style={{
+              padding: 0, border: 0, background: 'transparent',
               cursor: isInteractive ? 'pointer' : 'default',
               lineHeight: 1,
               display: 'flex',
@@ -64,8 +70,13 @@ export const StarRating = ({ value, onChange, size = 22 }) => {
               touchAction: 'manipulation',
             }}
           >
-            <CoffeeBean filled={isFilled} size={size} hovered={n <= hover} />
-          </m.span>
+            <span style={{ position: 'relative' }}>
+              <CoffeeBean filled={isFilled} size={size} hovered={n <= hover} />
+              {!hover && value === n - 0.5 && <span style={{ position: 'absolute', inset: 0, clipPath: 'inset(0 50% 0 0)' }}>
+                <CoffeeBean filled size={size} />
+              </span>}
+            </span>
+          </Item>
         );
       })}
     </div>

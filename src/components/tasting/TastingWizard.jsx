@@ -290,7 +290,7 @@ function WizardHeader({ bean, phase, idx, total, onClose, saving = false, reduce
     <div style={{ padding: '6px 16px 10px', background: glass.chrome, backdropFilter: glass.blur, WebkitBackdropFilter: glass.blur, borderBottom: `1px solid ${glass.chromeBorder}` }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ ...type.eyebrow, color: C.accent }}>Guided tasting</div>
+          <div style={{ ...type.eyebrow, color: C.accentText }}>Guided tasting</div>
           <div style={{ fontFamily: fonts.heading, fontSize: 17, fontWeight: 600, color: C.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{bean?.name || bean?.roaster || 'Your coffee'}</div>
         </div>
         <button onClick={onClose} disabled={saving} aria-label="Close" style={{ width: 44, height: 44, border: 'none', background: 'transparent', color: C.textMuted, cursor: saving ? 'default' : 'pointer', opacity: saving ? 0.55 : 1, WebkitTapHighlightColor: 'transparent', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -335,17 +335,17 @@ function IntroCard({ bean, expected, palate, brewContext, onMethod, onDrinkType,
         line={espresso ? `I've studied this one. Set your own read first — your sensory notes lead this cup.` : `I've studied this one. Set yours first, then I'll show where I'd land with the bone marker — no anchoring before your palate speaks.`} />
       {espresso && (
         <div style={{ ...cardStyle, marginTop: 18 }}>
-          <div style={{ ...type.eyebrow, color: C.textLight, marginBottom: 8 }}>What are you tasting?</div>
+          <div style={{ ...type.eyebrow, color: C.textMuted, marginBottom: 8 }}>What are you tasting?</div>
           <div style={{ display: 'flex', gap: 8 }} role="group" aria-label="Espresso drink type">
             {[['straight', 'Straight espresso'], ['with_milk', 'With milk']].map(([value, label]) => (
               <button key={value} type="button" aria-pressed={brewContext.drinkType === value} onClick={() => onDrinkType?.(value)} style={{ flex: 1, minHeight: 48, borderRadius: radius.md, border: `1px solid ${brewContext.drinkType === value ? C.accent : C.border}`, background: brewContext.drinkType === value ? C.accentSoft : C.cream, color: brewContext.drinkType === value ? C.accentDark : C.text, fontFamily: fonts.body, fontWeight: 800, cursor: 'pointer' }}>{label}</button>
             ))}
           </div>
-          <div style={{ ...type.caption, color: C.textLight, marginTop: 9 }}>{milk ? 'Describe the finished drink; milk sweetness and body stay with this cup.' : 'Taste the shot as it is. Your own sensory read leads; numeric expectations stay out of the tasting.'}</div>
+          <div style={{ ...type.caption, color: C.textMuted, marginTop: 9 }}>{milk ? 'Describe the finished drink; milk sweetness and body stay with this cup.' : 'Taste the shot as it is. Your own sensory read leads; numeric expectations stay out of the tasting.'}</div>
         </div>
       )}
       {!espresso && <div style={{ ...cardStyle, marginTop: 18 }}>
-        <div style={{ ...type.eyebrow, color: C.textLight, marginBottom: 8 }}>What to expect</div>
+        <div style={{ ...type.eyebrow, color: C.textMuted, marginBottom: 8 }}>What to expect</div>
         <p style={{ margin: 0, fontFamily: fonts.heading, fontSize: 20, fontWeight: 600, lineHeight: 1.3, color: C.text, letterSpacing: '-0.01em' }}>{expected.summary}</p>
         {expected.heroDescriptors.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginTop: 14 }}>
@@ -355,17 +355,17 @@ function IntroCard({ bean, expected, palate, brewContext, onMethod, onDrinkType,
           </div>
         )}
       </div>}
-      <div style={{ ...cardStyle, marginTop: 12 }}><div style={{ ...type.eyebrow, color: C.textLight, marginBottom: 5 }}>Cup context</div>{describeCupContext(brewContext).map(line => <div key={line} style={{ ...type.body, color: C.textMuted }}>{line}</div>)}</div>
-      <div style={{ ...cardStyle, marginTop: 12 }}>
-        <label style={{ ...type.eyebrow, color: C.textLight, display: 'block', marginBottom: 7 }} htmlFor="tasting-method">Tasting method</label>
+      <div style={{ ...cardStyle, marginTop: 12 }}><div style={{ ...type.eyebrow, color: C.textMuted, marginBottom: 5 }}>Cup context</div>{describeCupContext(brewContext).map(line => <div key={line} style={{ ...type.body, color: C.textMuted }}>{line}</div>)}</div>
+      {!brewContext.brewSessionId && <div style={{ ...cardStyle, marginTop: 12 }}>
+        <label style={{ ...type.eyebrow, color: C.textMuted, display: 'block', marginBottom: 7 }} htmlFor="tasting-method">Tasting method</label>
         <select id="tasting-method" aria-label="Tasting method" value={brewContext.method === 'unknown' ? '' : brewContext.method} onChange={(event) => onMethod?.(event.target.value)} style={{ width: '100%', minHeight: 44, borderRadius: radius.md, border: `1px solid ${C.border}`, background: C.cream, color: C.text, padding: '0 10px', fontFamily: fonts.body, fontSize: 16, fontWeight: 700 }}>
           <option value="" disabled>Choose a method</option><option value="espresso">Espresso</option><option value="v60_hot">Hot V60</option><option value="v60_iced">Iced V60</option><option value="kalita_hot">Hot Kalita</option><option value="kalita_iced">Iced Kalita</option><option value="sd1_hot">Suprima SD1</option><option value="aiden">Aiden</option>
         </select>
-        <div style={{ ...type.caption, color: C.textLight, marginTop: 7 }}>Changing this corrects this tasting only; it does not change your saved preferences.</div>
-      </div>
+        <div style={{ ...type.caption, color: C.textMuted, marginTop: 7 }}>This changes the method for this tasting only.</div>
+      </div> }
       <div style={{ ...cardStyle, marginTop: 12, display: 'flex', alignItems: 'center', gap: 12 }}>
         <div style={{ flex: 1 }}>
-          <div style={{ ...type.eyebrow, color: C.textLight }}>Your palate</div>
+          <div style={{ ...type.eyebrow, color: C.textMuted }}>Your palate</div>
           <div style={{ fontFamily: fonts.heading, fontSize: 17, fontWeight: 600, color: C.text }}>{palate.title}</div>
         </div>
         <PalateRing palate={palate} />
@@ -391,7 +391,7 @@ function StepCard({ step, bean, expected, answers, captured, allCaptured, palate
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
           <div style={{ ...type.eyebrow, color: C.accent }}>{step.title}</div>
           {STEP_LENS[step.key] && (
-            <span style={{ fontFamily: fonts.body, fontSize: 10.5, fontWeight: 700, letterSpacing: '0.02em', color: C.textLight, textTransform: 'none' }}>· {STEP_LENS[step.key]}</span>
+            <span style={{ fontFamily: fonts.body, fontSize: 10.5, fontWeight: 700, letterSpacing: '0.02em', color: C.textMuted, textTransform: 'none' }}>· {STEP_LENS[step.key]}</span>
           )}
         </div>
         <p style={{ margin: '0 0 14px', fontFamily: fonts.body, fontSize: 13.5, fontWeight: 600, lineHeight: 1.5, color: C.textMuted }}>{copy.technique}</p>
@@ -424,7 +424,7 @@ function StepInput({ step, expected, answers, palate, expectedRevealed, brewCont
       <div>
         <FlavorWheelPicker selected={answers.aromaChips} onToggle={(l) => toggleChip('aromaChips', l)} level={palate.level} reduce={reduce} />
         <div style={{ marginTop: 18, paddingTop: 16, borderTop: `1px solid ${C.hairline}` }}>
-          <div style={{ ...type.eyebrow, color: C.textLight, marginBottom: 12 }}>{step.intensityLabel}</div>
+          <div style={{ ...type.eyebrow, color: C.textMuted, marginBottom: 12 }}>{step.intensityLabel}</div>
           <AxisSlider axis={INTENSITY_AXIS} value={answers.scores.fragranceAroma} expected={espresso ? null : expected.axes.fragranceAroma?.level ?? null} expectedRevealed={expectedRevealed} reduce={reduce} onChange={(v) => setScore('fragranceAroma', v)} />
         </div>
       </div>
@@ -444,7 +444,7 @@ function StepInput({ step, expected, answers, palate, expectedRevealed, brewCont
         </div>
         <FlavorWheelPicker selected={answers.flavorChips} onToggle={(l) => toggleChip('flavorChips', l)} level={palate.level} reduce={reduce} />
         <div style={{ marginTop: 18, paddingTop: 16, borderTop: `1px solid ${C.hairline}` }}>
-          <div style={{ ...type.eyebrow, color: C.textLight, marginBottom: 12 }}>{step.intensityLabel}</div>
+          <div style={{ ...type.eyebrow, color: C.textMuted, marginBottom: 12 }}>{step.intensityLabel}</div>
           <AxisSlider axis={INTENSITY_AXIS} value={answers.scores.flavor} expected={espresso ? null : expected.axes.flavor?.level ?? null} expectedRevealed={expectedRevealed} reduce={reduce} onChange={(v) => setScore('flavor', v)} />
         </div>
       </div>
@@ -496,14 +496,14 @@ function RevealCard({ bean, expected, answers, scores, palate, brewContext, redu
       <RuphusReaction pose="presenting" reduce={reduce} line={espresso ? 'Beautiful work finishing the whole cup. Your own notes and sensory scores are the record for this drink.' : revealLine(scores, expected)} />
 
       <div style={{ ...cardStyle, marginTop: 16 }}>
-        <div style={{ ...type.eyebrow, color: C.textLight, marginBottom: 12 }}>{espresso ? (milk ? 'Your read of this drink' : 'Your read of this espresso') : 'You found vs. what I expected'}</div>
+        <div style={{ ...type.eyebrow, color: C.textMuted, marginBottom: 12 }}>{espresso ? (milk ? 'Your read of this drink' : 'Your read of this espresso') : 'You found vs. what I expected'}</div>
         {!espresso && rows.map(([key, label]) => (
           <CompareRow key={key} label={label} found={scores[key]} expected={expected.axes[key]?.level} />
         ))}
         {espresso && <div style={{ ...type.body, color: C.textMuted, lineHeight: 1.5 }}>Your sensory scores and notes describe this cup. Espresso expectations stay qualitative until you have your own measured experience.</div>}
         {answers.flavorChips.length > 0 && (
           <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${C.hairline}` }}>
-            <div style={{ ...type.eyebrow, color: C.textLight, marginBottom: 8 }}>Flavors you named</div>
+            <div style={{ ...type.eyebrow, color: C.textMuted, marginBottom: 8 }}>Flavors you named</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {answers.flavorChips.map(f => <span key={f} style={{ background: C.accentSoft, color: C.accentDark, borderRadius: radius.pill, padding: '5px 11px', fontFamily: fonts.body, fontWeight: 700, fontSize: 12, textTransform: 'capitalize' }}>{f}</span>)}
             </div>
@@ -513,7 +513,7 @@ function RevealCard({ bean, expected, answers, scores, palate, brewContext, redu
 
       {/* one-word headline + your-own-words reflection + rating */}
       <div style={{ ...cardStyle, marginTop: 12 }}>
-        <div style={{ ...type.eyebrow, color: C.textLight, marginBottom: 10 }}>Sum it up</div>
+        <div style={{ ...type.eyebrow, color: C.textMuted, marginBottom: 10 }}>Sum it up</div>
         <input
           value={answers.oneWord}
           onChange={(e) => setAnswers(a => ({ ...a, oneWord: e.target.value }))}
@@ -531,7 +531,7 @@ function RevealCard({ bean, expected, answers, scores, palate, brewContext, redu
           style={{ width: '100%', boxSizing: 'border-box', resize: 'none', fontFamily: fonts.body, fontSize: 16, fontWeight: 500, lineHeight: 1.45, color: C.text, background: C.bgDeep, border: `1px solid ${C.hairline}`, borderRadius: radius.md, padding: '11px 13px', WebkitAppearance: 'none', outline: 'none', marginBottom: 14 }}
         />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ ...type.eyebrow, color: C.textLight }}>Rating</span>
+          <span style={{ ...type.eyebrow, color: C.textMuted }}>Rating</span>
           <StarRating value={answers.rating} onChange={(r) => setAnswers(a => ({ ...a, rating: r }))} />
         </div>
       </div>
@@ -612,8 +612,8 @@ function WizardFooter({ phase, idx, total, canAdvance, onBack, onNext, onSave, o
         )}
       </div>
       {phase === 'intro' && onSwitchToManual && (
-        <div style={{ textAlign: 'center', marginTop: 10 }}>
-          <button onClick={onSwitchToManual} disabled={disabled} style={{ border: 'none', background: 'transparent', color: C.textMuted, fontFamily: fonts.body, fontWeight: 600, fontSize: 13, textDecoration: 'underline', textUnderlineOffset: 3, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.55 : 1 }}>
+        <div style={{ textAlign: 'center', marginTop: 2 }}>
+          <button onClick={onSwitchToManual} disabled={disabled} style={{ minHeight: 44, border: 'none', background: 'transparent', color: C.textMuted, fontFamily: fonts.body, fontWeight: 600, fontSize: 13, textDecoration: 'underline', textUnderlineOffset: 3, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.55 : 1 }}>
             or log a tasting manually
           </button>
         </div>

@@ -31,6 +31,7 @@ import { toAidenProfile } from '../../src/lib/aidenProfileValidation.js';
 import { AIDEN_PROFILE_FIELDS, AIDEN_SYSTEM_PROMPT, repairAidenProfile } from '../../src/lib/aidenCore.js';
 import { createAidenProfilePreview } from '../../src/lib/ruphus/aidenProfilePreview.js';
 import { appendLedger, coffeePlacement, ledgerEntryFromEvidence, MAX_LEDGER_BYTES, publicEvidence, readCoffeeEvidence } from './ruphusEvidence.js';
+import { cupEvidence } from './ruphusBrewEvidence.js';
 import { answeredSensoryClarifier } from './ruphusSensoryAnswer.js';
 import { isAlternativeRequest, sameRecipeReview } from '../../src/lib/ruphus/proposalContinuity.js';
 import { recipeCardMetadata } from '../../src/lib/ruphus/recipeCardMetadata.js';
@@ -1309,10 +1310,23 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
   }
   const brewBaselines = new Map();
   const rememberBrews = (evidence, coffeeRef, slotKey) => {
+    const selected = context.selectedBrew?.coffeeRef === coffeeRef ? context.__ruphusLaunchContext?.launchItem?.ref : null;
+    const isSelected = row => Boolean(selected && row.sessionId === selected);
+    // Reading an older cup should still compare it with the preceding
+    // brew, even when four newer brews would normally occupy the budget.
+    const selectedAt = Date.parse(context.selectedBrew?.brewedAt);
+    const priority = row => {
+      if (!selected) return 0;
+      if (isSelected(row)) return 2;
+      return row.completed && row.cup?.brewer === context.selectedBrew.brewer
+        && Date.parse(row.cup?.brewedAt || row.completedAt) < selectedAt ? 1 : 0;
+    };
     const rows = (evidence.brews?.projectedRecords || evidence.brews?.records || [])
       .filter(row => row.slotKey === slotKey
         && (!row.snapshot || !context.methodBinding?.displayName || methodBindingMatchesRecipe(slotKey, context.methodBinding.displayName, row.snapshot)))
+      .sort((a, b) => priority(b) - priority(a))
       .slice(0, 4);
+    const preceding = selected ? rows.find(row => priority(row) === 1)?.cup : null;
     const completed = new Map();
     const result = rows.map(row => {
       const brewRef = `brew-${canonicalHash({ id: row.id, snapshot: row.snapshot }).slice(0, 12)}`;
@@ -1327,6 +1341,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       if (publicRecipe) for (const key of ['totalBrewTime', 'totalBrewTimeSeconds', 'guideTargetSeconds', 'drawdownTarget']) delete publicRecipe[key];
       return { brewRef, status: row.completed ? 'completed' : row.snapshot ? 'not_completed' : 'unknown', completedAt: row.completedAt || null, recipe: publicRecipe, grinderGuidance: sourceGrinderGuidance(recipe, snapshot.setup), actualElapsedMs: row.actualElapsedMs ?? null,
         timing: { measuredElapsedSeconds: row.actualElapsedMs == null ? null : Math.round(row.actualElapsedMs / 1000), plannedTargetSeconds: recipe?.guideTargetSeconds ?? recipe?.totalBrewTimeSeconds ?? null, measurementStatus: row.actualElapsedMs == null ? 'unknown' : 'recorded', guidance: 'Only measuredElapsedSeconds describes how long this brew took. Planned target is not observed finish time.' },
+        ...(row.cup ? { ...cupEvidence(row.cup, isSelected(row) ? preceding : null), selected: isSelected(row) } : {}),
         feedback: row.feedback || [],
         ...(row.completed && row.feedback?.length ? { feedbackSource: 'Tasting linked to this completed brew by the app.' } : {}),
       };

@@ -14,6 +14,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { assetUrl } from "../lib/assetUrl";
 import { createPortal } from 'react-dom';
 import { X, Pause, Play, SkipForward, SkipBack, Check, Thermometer } from 'lucide-react';
+import { BrewActions } from './BrewActions';
+import { useReducedMotion } from 'framer-motion';
+import { brewLaunch, journalSlot, recipePlan } from '../lib/brewJournal';
 import { C, fonts, shadows, radius, glass, type as typeScale } from '../styles/theme';
 import { m, spring } from '../lib/motion';
 import { haptic } from './../lib/haptics';
@@ -96,7 +99,7 @@ function Countdown({ onDone }) {
           fontFamily: fonts.heading,
           fontSize: 160,
           fontWeight: 600,
-          color: C.accent,
+          color: C.accentText,
           lineHeight: 1,
           letterSpacing: '-0.04em',
           animation: 'brewCountdownPulse 0.9s cubic-bezier(0.22,1,0.36,1)',
@@ -108,7 +111,9 @@ function Countdown({ onDone }) {
   );
 }
 
-function CompletionScreen({ bean, totalElapsedMs, onStartTasting, onDone, saveState, onRetrySave }) {
+function CompletionScreen({ recipe, reportedGrind, totalElapsedMs, onStartTasting, onChat, onDone, saveState, onRetrySave }) {
+  const reduceMotion = useReducedMotion();
+  const plan = recipePlan(recipe);
   useEffect(() => {
     haptic.success().catch(() => {});
   }, []);
@@ -119,27 +124,30 @@ function CompletionScreen({ bean, totalElapsedMs, onStartTasting, onDone, saveSt
       display: 'flex',
       flexDirection: 'column',
       alignItems: 'center',
-      justifyContent: 'center',
-      padding: '0 32px',
+      justifyContent: 'safe center', overflowY: 'auto',
+      padding: '0 24px',
       background: C.bg,
       zIndex: 2,
       paddingTop: 'env(safe-area-inset-top, 0px)',
       paddingBottom: 'env(safe-area-inset-bottom, 0px)',
     }}>
-      <video
+      {reduceMotion ? <img src={assetUrl('/images/ruphus-avatar.png')} alt="" style={{
+        width: 'min(16dvh, 112px)', height: 'min(16dvh, 112px)', objectFit: 'contain', borderRadius: '50%', marginBottom: 12, flexShrink: 0,
+      }} /> : <video
         src={assetUrl("/images/ruphus-animations/ruphus-brew-complete.mp4")}
-        autoPlay muted playsInline
+        poster={assetUrl("/images/ruphus-animations/ruphus-brew-complete-poster.jpg")}
+        autoPlay={!reduceMotion} muted playsInline
         style={{
-          width: 200, height: 200, objectFit: 'contain',
-          marginBottom: 20,
+          width: 'min(20dvh, 150px)', height: 'min(20dvh, 150px)', flexShrink: 0, objectFit: 'contain',
+          marginBottom: 8,
           WebkitMaskImage: 'radial-gradient(ellipse 75% 55% at center 48%, black 60%, transparent 100%)',
           maskImage: 'radial-gradient(ellipse 75% 55% at center 48%, black 60%, transparent 100%)',
         }}
-      />
+      />}
       {/* Eyebrow label */}
       <div style={{
         ...typeScale.label,
-        color: C.accent,
+        color: C.accentText,
         marginBottom: 8,
         letterSpacing: '0.12em',
       }}>
@@ -155,71 +163,23 @@ function CompletionScreen({ bean, totalElapsedMs, onStartTasting, onDone, saveSt
         marginBottom: 6,
         textAlign: 'center',
       }}>
-        Well done
-      </div>
-      <div style={{ fontSize: 13, color: C.textMuted, marginBottom: 4, fontFamily: fonts.body }}>Total brew time</div>
-      <div style={{
-        fontFamily: fonts.heading,
-        fontSize: 48,
-        color: C.accent,
-        fontWeight: 600,
-        letterSpacing: '-0.02em',
-        marginBottom: 40,
-      }}>
         {formatMMSS(totalElapsedMs)}
       </div>
-      {saveState === 'saving' && <div style={{ ...typeScale.caption, color: C.textMuted, marginTop: -26, marginBottom: 20 }}>Saving brew timing…</div>}
-      {saveState === 'saved' && <div style={{ ...typeScale.caption, color: C.green, marginTop: -26, marginBottom: 20 }}>Brew timing saved</div>}
+      <div style={{ ...typeScale.body, color: C.textMuted, margin: '4px 0 40px', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
+        {[recipe?.coffeeGrams && recipe.coffeeGrams + ' g coffee', plan?.waterG && plan.waterG + ' g target'].filter(Boolean).join(' · ')}
+        {(reportedGrind || plan?.grind) && <div>{reportedGrind ? 'Grind used ' + reportedGrind : 'Planned grind ' + plan.grind}</div>}
+      </div>
+      {saveState === 'saving' && <div style={{ ...typeScale.caption, color: C.textMuted, marginTop: -26, marginBottom: 20 }}>Saving brew…</div>}
+      {saveState === 'saved' && <div style={{ ...typeScale.caption, color: C.greenText, marginTop: -26, marginBottom: 20 }}>Saved to Tasting · Brews</div>}
       {saveState === 'ephemeral' && <div style={{ ...typeScale.caption, color: C.textMuted, marginTop: -26, marginBottom: 20 }}>Timing is not saved for this quick recipe</div>}
       {saveState === 'unlearned' && <div style={{ ...typeScale.caption, color: C.textMuted, marginTop: -26, marginBottom: 20 }}>Brew recorded. Timing is not learned for this brewer yet</div>}
       {saveState === 'failed' && (
         <div style={{ width: '100%', maxWidth: 320, marginTop: -26, marginBottom: 20, textAlign: 'center' }}>
-          <div style={{ ...typeScale.caption, color: C.red, marginBottom: 8 }}>Timing was not saved.</div>
-          <button onClick={onRetrySave} style={{ minHeight: 44, padding: '9px 14px', borderRadius: radius.pill, border: `1px solid ${C.red}55`, background: C.redBg, color: C.red, fontWeight: 700, cursor: 'pointer' }}>Try Again</button>
+          <div style={{ ...typeScale.caption, color: C.redText, marginBottom: 8 }}>Couldn’t confirm the save. Retry before leaving.</div>
+          <button onClick={onRetrySave} style={{ minHeight: 44, padding: '9px 14px', borderRadius: radius.pill, border: `1px solid ${C.red}55`, background: C.redBg, color: C.redText, fontWeight: 700, cursor: 'pointer' }}>Try Again</button>
         </div>
       )}
-      {onStartTasting && (
-        <button
-          onClick={onStartTasting}
-          style={{
-            width: '100%',
-            maxWidth: 320,
-            padding: '16px 24px',
-            borderRadius: radius.md,
-            background: `linear-gradient(135deg, ${C.accent} 0%, ${C.accentDark} 100%)`,
-            color: '#fff',
-            border: 'none',
-            fontSize: 16,
-            fontWeight: 700,
-            fontFamily: fonts.body,
-            cursor: 'pointer',
-            boxShadow: shadows.navActive,
-            marginBottom: 12,
-          }}
-        >
-          Start Tasting Session
-        </button>
-      )}
-      <button
-        onClick={onDone}
-        style={{
-          width: '100%',
-          maxWidth: 320,
-          padding: '14px 24px',
-          borderRadius: radius.md,
-          background: glass.sheet,
-          color: C.textMuted,
-          border: `1px solid ${C.border}`,
-          fontSize: 15,
-          fontWeight: 600,
-          fontFamily: fonts.body,
-          cursor: 'pointer',
-          backdropFilter: glass.blur,
-          WebkitBackdropFilter: glass.blur,
-        }}
-      >
-        Done
-      </button>
+      <BrewActions saving={saveState === 'saving' || !saveState} onChat={onChat} onStartTasting={onStartTasting} onDone={onDone} />
     </div>
   );
 }
@@ -239,10 +199,10 @@ function ChillServeScreen({ onCoffeeChilled, onDismiss, saveState, onRetrySave, 
       <div style={{ ...typeScale.body, color: C.textMuted, lineHeight: 1.55, textAlign: 'center', maxWidth: 320, marginBottom: 18 }}>
         {postBrewInstruction || 'Swirl or stir until the brew ice melts as directed, then serve over fresh ice.'} Chilling is untimed and does not change drawdown memory.
       </div>
-      <div role="status" aria-live="polite" style={{ ...typeScale.caption, color: saveState === 'saved' ? C.green : saveState === 'failed' ? C.red : C.textMuted, marginBottom: 16 }}>
+      <div role="status" aria-live="polite" style={{ ...typeScale.caption, color: saveState === 'saved' ? C.greenText : saveState === 'failed' ? C.redText : C.textMuted, marginBottom: 16 }}>
         {saveState === 'saved' ? 'Drawdown saved' : saveState === 'failed' ? 'Timing not saved' : saveState === 'ephemeral' ? 'Timing not saved · Quick Recipe' : saveState === 'unlearned' ? 'Brew recorded' : 'Saving drawdown…'}
       </div>
-      {saveState === 'failed' && <button onClick={onRetrySave} style={{ minHeight: 44, marginBottom: 10, padding: '9px 14px', borderRadius: radius.pill, border: `1px solid ${C.red}55`, background: C.redBg, color: C.red, fontWeight: 700, cursor: 'pointer' }}>Try Again</button>}
+      {saveState === 'failed' && <button onClick={onRetrySave} style={{ minHeight: 44, marginBottom: 10, padding: '9px 14px', borderRadius: radius.pill, border: `1px solid ${C.red}55`, background: C.redBg, color: C.redText, fontWeight: 700, cursor: 'pointer' }}>Try Again</button>}
       <button onClick={onCoffeeChilled} style={{ width: '100%', maxWidth: 320, minHeight: 52, border: 'none', borderRadius: radius.md, background: `linear-gradient(180deg, ${C.frost} 0%, #4E6878 100%)`, color: C.cream, fontFamily: fonts.body, fontSize: 16, fontWeight: 700, cursor: 'pointer' }}>Coffee chilled</button>
       <button onClick={onDismiss} style={{ width: '100%', maxWidth: 320, minHeight: 48, marginTop: 10, border: `1px solid ${C.border}`, borderRadius: radius.md, background: C.card, color: C.textMuted, fontFamily: fonts.body, fontSize: 15, fontWeight: 600, cursor: 'pointer' }}>Done</button>
     </div>
@@ -260,7 +220,7 @@ function StepPill({ label, status, timeLabel }) {
     C.cardMuted;
   const fg =
     status === 'current' ? '#fff' :
-    status === 'done' ? C.green :
+    status === 'done' ? C.greenText :
     C.textMuted;
   const borderColor =
     status === 'current' ? 'transparent' :
@@ -522,7 +482,7 @@ function useConfirmedSourceTimer(recipe, {
 const scaleBannerStyle = { width: '100%', boxSizing: 'border-box', borderRadius: 16, padding: '12px 14px', display: 'flex', gap: 10, alignItems: 'center', fontWeight: 800, fontSize: 16, color: '#fff' };
 
 const BrewTimerShell = ({
-  open, recipe, bean, attemptId = null, revisionId = null, onClose, onStartTasting, onSaveTimingEvent,
+  open, recipe, bean, reportedGrind = null, attemptId = null, revisionId = null, onClose, onStartTasting, onOpenRuphus, onSaveTimingEvent,
   sourceTimerState = null, sourceTimerBinding = null, timerOverride = null, restoredSession = null,
 }) => {
   const { user } = useAuthContext();
@@ -590,6 +550,7 @@ const BrewTimerShell = ({
     : null);
   const [chilled, setChilled] = useState(false);
   const sessionRef = useRef(restoredSession?.timingContext || null);
+  const [finishedCup, setFinishedCup] = useState(restoredSession?.phase === 'done' ? restoredSession.timingContext : null);
   const reportedRef = useRef(restoredSession?.phase === 'done');
   const isFinalStep = !!timerSteps && stepIndex + 1 >= timerSteps.length;
   const guideState = resolveGuideState(globalElapsedMs, totalMs);
@@ -648,6 +609,7 @@ const BrewTimerShell = ({
     if (!open) {
       sessionRef.current = null;
       reportedRef.current = false;
+      setFinishedCup(null);
       setSaveState(null);
       setChilled(false);
       return;
@@ -659,13 +621,23 @@ const BrewTimerShell = ({
         sessionId: attemptId || globalThis.crypto?.randomUUID?.() || `brew-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         attemptId,
         revisionId,
+        ...(reportedGrind ? { actualGrind: reportedGrind } : {}),
         createdAt: Date.now(),
       };
     }
-  }, [open, recipe, bean?.id, attemptId, revisionId]);
+  }, [open, recipe, bean?.id, reportedGrind, attemptId, revisionId]);
 
-  const startTastingFromTimer = onStartTasting
-    ? () => { clearBrewTimerSession(timerOwner); onStartTasting(bean?.id); }
+  const savedCup = ['saved', 'unlearned'].includes(saveState) && completionKind !== 'skipped'
+    ? finishedCup : null;
+  const chatAboutBrew = savedCup && onOpenRuphus ? () => {
+    clearBrewTimerSession(timerOwner);
+    onOpenRuphus(brewLaunch(savedCup));
+  } : null;
+  const startTastingFromTimer = onStartTasting && saveState !== 'failed' && saveState !== 'saving'
+    ? () => {
+      clearBrewTimerSession(timerOwner);
+      onStartTasting(bean?.id, savedCup ? { method: journalSlot(savedCup), brewSessionId: savedCup.sessionId } : null);
+    }
     : null;
   useBrewLiveActivity({
     open, timer, recipe, bean, sessionRef, attemptId, chilled,
@@ -718,7 +690,7 @@ const BrewTimerShell = ({
           }
         : null;
     const status = await saveBrewTimingEvent(onSaveTimingEvent, {
-      ...session,
+      ...session, recipe,
       actualElapsedMs: sourceActualElapsedMs,
       completionKind,
       ...(sourceProjection ? {
@@ -732,8 +704,11 @@ const BrewTimerShell = ({
       } : {}),
       ...(scaleSummary ? { scaleSummary } : {}),
     });
-    setSaveState(status);
-  }, [completionAtMs, completionElapsedMs, completionKind, isConfirmedSource, onSaveTimingEvent, readGlobalMs, scaleBrew, sourceProjection, timer.sourceCorrections, timer.sourceEvents]);
+    if (sessionRef.current === session) {
+      setFinishedCup(session);
+      setSaveState(status);
+    }
+  }, [completionAtMs, completionElapsedMs, completionKind, isConfirmedSource, onSaveTimingEvent, readGlobalMs, recipe, scaleBrew, sourceProjection, timer.sourceCorrections, timer.sourceEvents]);
 
   useEffect(() => {
     if (phase !== 'done' || reportedRef.current) return;
@@ -845,12 +820,22 @@ const BrewTimerShell = ({
     return lastScaleCurve(bean.handBrewTimingMemory, { device: context?.device, mode: context?.mode, beforeMs: scaleSummary.firstWaterAtMs });
   }, [scaleSummary, recipe, bean]);
 
+  const overlayRef = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const trigger = document.activeElement;
+    overlayRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger?.isConnected) trigger.focus?.({ preventScroll: true });
+    };
+  }, [open]);
+
   if (!open) return null;
 
   // Recipe is missing required timer data — refuse to render the timer.
   if (!isReady) {
     return createPortal(
-      <div style={{
+      <div ref={overlayRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Timer unavailable" style={{
         position: 'fixed',
         inset: 0,
         background: C.bg,
@@ -883,6 +868,10 @@ const BrewTimerShell = ({
   }
 
   const handleCloseRequest = () => {
+    if (phase === 'done' && (saveState === 'failed' || saveState === 'saving')) {
+      setConfirmClose('unsaved');
+      return;
+    }
     if (phase === 'countdown' || phase === 'running' || phase === 'paused') {
       setConfirmClose('close');
       return;
@@ -1011,6 +1000,17 @@ const BrewTimerShell = ({
   return createPortal(
     <div
       data-brew-timer-overlay
+      ref={overlayRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Brew timer"
+      onKeyDown={event => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        if (confirmClose) setConfirmClose(null);
+        else handleCloseRequest();
+      }}
       onClick={(e) => e.stopPropagation()}
       style={{
         position: 'fixed',
@@ -1167,12 +1167,12 @@ const BrewTimerShell = ({
               </div>
             ) : (
               <div style={{ minHeight: 36, display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                <span style={{ ...typeScale.label, color: C.textLight, letterSpacing: '0.08em' }}>{phase === 'paused' ? 'Paused' : 'Brewing'}</span>
+                <span style={{ ...typeScale.label, color: C.textMuted, letterSpacing: '0.08em' }}>{phase === 'paused' ? 'Paused' : 'Brewing'}</span>
                 <span style={{ fontFamily: fonts.heading, fontSize: 28, fontWeight: 600, letterSpacing: '-0.02em', color: C.text, fontVariantNumeric: 'tabular-nums' }}>{formatMMSS(globalElapsedMs)}</span>
               </div>
             )}
             <ScaleRing progress={pourProgress(scaleGrams, scaleBrew.targets, scaleTarget)} color={scaleRingColor}>
-              <RingLabel color={scaleState === 'reached' ? C.green : scaleState === 'over' ? C.amber : C.accent}>{timedCue?.name || (cooling && pourStep.name) || (liftNow ? 'Finish' : stepAfterPours) || (!scaleTarget ? 'Water' : scaleTarget.label === 'Bloom' ? 'Bloom pour' : scaleTarget.label)}</RingLabel>
+              <RingLabel color={scaleState === 'reached' ? C.greenText : C.accentText}>{timedCue?.name || (cooling && pourStep.name) || (liftNow ? 'Finish' : stepAfterPours) || (!scaleTarget ? 'Water' : scaleTarget.label === 'Bloom' ? 'Bloom pour' : scaleTarget.label)}</RingLabel>
               <BigGrams grams={scale.grams} />
               <RingSub>
                 {scale.status === 'connecting' ? 'Scale reconnecting'
@@ -1249,7 +1249,7 @@ const BrewTimerShell = ({
             {/* Phase pill */}
             <div style={{
               ...typeScale.label,
-              color: phase === 'paused' ? C.textLight : C.accent,
+              color: phase === 'paused' ? C.textMuted : C.accentText,
               letterSpacing: '0.10em',
               marginBottom: 4,
               transition: 'color 0.3s ease',
@@ -1269,7 +1269,7 @@ const BrewTimerShell = ({
             </div>
             <div style={{
               fontSize: 12,
-              color: C.textLight,
+              color: C.textMuted,
               fontWeight: 500,
               marginTop: 4,
               letterSpacing: '0.01em',
@@ -1306,7 +1306,7 @@ const BrewTimerShell = ({
             onClick={isConfirmedSource && currentStep ? handleSourceAction : handleFinishBrew}
             disabled={isConfirmedSource && currentStep ? timer.sourceActionDisabled || phase === 'paused' : false}
             aria-label={isConfirmedSource && currentStep ? timer.sourceActionLabel : liftNow || (bedLift && timedCue?.name === 'Drawdown') ? undefined : 'Finish brew'}
-            style={{ minHeight: 44, padding: '10px 18px', borderRadius: radius.pill, border: `1px solid ${C.accentLight}`, background: C.amberBg, color: C.accent, fontFamily: fonts.body, fontSize: 14, fontWeight: 700, cursor: isConfirmedSource && currentStep && (timer.sourceActionDisabled || phase === 'paused') ? 'default' : 'pointer', opacity: isConfirmedSource && currentStep && (timer.sourceActionDisabled || phase === 'paused') ? 0.5 : 1 }}
+            style={{ minHeight: 44, padding: '10px 18px', borderRadius: radius.pill, border: `1px solid ${C.accentLight}`, background: C.amberBg, color: C.accentText, fontFamily: fonts.body, fontSize: 14, fontWeight: 700, cursor: isConfirmedSource && currentStep && (timer.sourceActionDisabled || phase === 'paused') ? 'default' : 'pointer', opacity: isConfirmedSource && currentStep && (timer.sourceActionDisabled || phase === 'paused') ? 0.5 : 1 }}
           >
             {isConfirmedSource && currentStep
               ? timer.sourceActionLabel
@@ -1358,19 +1358,19 @@ const BrewTimerShell = ({
               border: `1px solid ${C.accentLight}`,
               fontSize: 13,
               fontWeight: 700,
-              color: C.accent,
+              color: C.accentText,
               letterSpacing: '0.01em',
             }}>
               {currentStep.step.waterTotal}{currentStep.step.waterUnit || 'g'} total{pourStep.gramsPerSecond > 0 && !timedCue?.name && ` · pour at ${pourStep.gramsPerSecond} g/s`}
             </div>
           )}
           {isConfirmedSource && timer.sourceReadiness?.status === 'countdown' && (
-            <div style={{ ...typeScale.caption, color: C.accent, marginTop: 8 }}>
+            <div style={{ ...typeScale.caption, color: C.accentText, marginTop: 8 }}>
               {formatMMSS(timer.sourceReadiness.remainingMs)} until the source checkpoint
             </div>
           )}
           {isConfirmedSource && timer.sourceReadiness?.status === 'awaiting-observation' && (
-            <div style={{ ...typeScale.caption, color: C.accent, marginTop: 8 }}>
+            <div style={{ ...typeScale.caption, color: C.accentText, marginTop: 8 }}>
               Confirm only when you observe: {temperature.text(timer.sourceReadiness.condition)}
             </div>
           )}
@@ -1387,7 +1387,7 @@ const BrewTimerShell = ({
                 </span>}
               </div>
             ) : scalePourDone ? (
-              <div role="status" style={{ ...scaleBannerStyle, background: scaleState === 'over' ? C.amber : C.green }}>
+              <div role="status" style={{ ...scaleBannerStyle, background: scaleState === 'over' ? C.accentText : C.greenText }}>
                 <span>{scaleState === 'over' ? `Over by ${Math.round(scaleGrams - scaleTarget.targetG)} g` : isLastPour ? timedCue?.name === 'Steep' ? 'Steep' : sinceTarget || 'Last pour done' : 'Stop pouring'}</span>
                 {isLastPour && timedCue?.name === 'Steep' && <span style={{ marginLeft: 'auto', fontSize: 14 }}>{formatMMSS(currentStepRemainingMs)} until open</span>}
                 {isLastPour && timedLift && <span style={{ marginLeft: 'auto', fontWeight: 600, fontSize: 13 }}>Lift {bedLift ? `~${liftAtText}` : `${instantLift ? 'at' : 'by'} ${formatMMSS(liftDeadlineMs)}`}</span>}
@@ -1503,18 +1503,21 @@ const BrewTimerShell = ({
             doseGrams={doseGrams}
             saveState={saveState}
             onRetrySave={persistCompletion}
-            onStartTasting={onStartTasting ? () => { clearBrewTimerSession(timerOwner); onStartTasting(bean?.id); } : null}
-            onDone={() => { clearBrewTimerSession(timerOwner); onClose?.(); }}
+            onChat={chatAboutBrew}
+            onStartTasting={startTastingFromTimer}
+            onDone={handleCloseRequest}
           />
         )}
         {phase === 'done' && (!recipe?.isIced || chilled) && !scaleSummary && (
           <CompletionScreen
-            bean={bean}
+            recipe={recipe}
+            reportedGrind={finishedCup?.actualGrind || reportedGrind}
             totalElapsedMs={globalElapsedMs}
             saveState={saveState}
             onRetrySave={persistCompletion}
+            onChat={chatAboutBrew}
             onStartTasting={startTastingFromTimer}
-            onDone={() => { clearBrewTimerSession(timerOwner); onClose?.(); }}
+            onDone={handleCloseRequest}
           />
         )}
       </div>
@@ -1542,7 +1545,7 @@ const BrewTimerShell = ({
           <div
             className="wiz-pop"
             role="alertdialog"
-            aria-label={confirmClose === 'scale' ? 'Brew with your scale?' : 'Stop the brew?'}
+            aria-label={confirmClose === 'unsaved' ? 'Leave before saving?' : confirmClose === 'scale' ? 'Brew with your scale?' : 'Stop the brew?'}
             style={{
               background: glass.sheet,
               borderRadius: radius.xl,
@@ -1564,10 +1567,11 @@ const BrewTimerShell = ({
               marginBottom: 8,
               letterSpacing: '-0.01em',
             }}>
-              {confirmClose === 'scale' ? 'Brew with your scale?' : 'Stop the brew?'}
+              {confirmClose === 'unsaved' ? 'Leave before saving?' : confirmClose === 'scale' ? 'Brew with your scale?' : 'Stop the brew?'}
             </div>
             <div style={{ fontSize: 13, color: C.textMuted, marginBottom: 24, lineHeight: 1.5, fontFamily: fonts.body }}>
-              {confirmClose === 'scale'
+              {confirmClose === 'unsaved' ? 'This cup might be missing from your brew history. Stay to check or retry.'
+                : confirmClose === 'scale'
                 ? 'The timer restarts, then starts on your first pour.'
                 : "You'll lose the current timer progress."}
             </div>
@@ -1590,7 +1594,7 @@ const BrewTimerShell = ({
                   willChange: 'transform',
                 }}
               >
-                Keep brewing
+                {confirmClose === 'unsaved' ? 'Stay' : 'Keep brewing'}
               </m.button>
               <m.button
                 onClick={handleConfirmClose}
@@ -1610,7 +1614,7 @@ const BrewTimerShell = ({
                   willChange: 'transform',
                 }}
               >
-                {confirmClose === 'scale' ? 'Restart' : 'Stop'}
+                {confirmClose === 'unsaved' ? 'Leave' : confirmClose === 'scale' ? 'Restart' : 'Stop'}
               </m.button>
             </div>
           </div>

@@ -73,6 +73,40 @@ input[type="date"]::-webkit-datetime-edit {
   backdrop-filter: saturate(180%) blur(20px);
 }
 
+/* Keep history rows legible as they pass behind the fixed controls. */
+.app-tab-bar.glass, .app-header.glass { background-color: rgba(252,249,244,0.94); }
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .app-tab-bar.glass, .app-header.glass { background-color: #fcf9f4; backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+.journal-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+input[aria-label="Search brews"]::placeholder, input[aria-label="Ask Professor Ruphus"]::placeholder {
+  color: #6e5d4e;
+  opacity: 1;
+}
+@media (max-height: 670px) {
+  .journal-heading { display: none; }
+  .tasting-launch {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 42%;
+    gap: 8px;
+    --tasting-chip-pad: 6px 9px;
+    --tasting-chip-gap: 0;
+    --tasting-button-pad: 6px;
+    --tasting-wrap: normal;
+  }
+  .tasting-launch .tasting-jar, .tasting-launch .tasting-icon { display: none !important; }
+  :root { --tasting-space: 8px; --journal-day-space: 10px; }
+}
+@media (max-width: 360px) {
+  .brew-detail-actions button { font-size: 14px !important; padding-inline: 5px !important; }
+  .brew-detail-actions svg { display: none; }
+}
+
 @keyframes spin {
   to { transform: rotate(360deg); }
 }

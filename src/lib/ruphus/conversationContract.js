@@ -433,7 +433,7 @@ export function classifyFailures(value = []) {
 
 // Small schema helpers are exported so U1 can freeze launch contexts without
 // importing product/runtime modules.
-export const LAUNCH_SURFACES = Object.freeze(['direct', 'bean_card', 'recipe_kalita_v60', 'recipe_aiden', 'recipe_espresso', 'tasting_card', 'tasting_wizard']);
+export const LAUNCH_SURFACES = Object.freeze(['direct', 'bean_card', 'recipe_kalita_v60', 'recipe_aiden', 'recipe_espresso', 'tasting_card', 'tasting_wizard', 'brew_summary']);
 export const LAUNCH_ITEM_KINDS = Object.freeze(['recipe', 'brew', 'tasting']);
 export const RECIPE_SLOTS = SLOT_KEYS;
 
@@ -444,6 +444,7 @@ export function validateLaunchContext(value) {
   if (value.coffeeRef != null && (typeof value.coffeeRef !== 'string' || !value.coffeeRef.trim())) errors.push('coffeeRef must be a non-empty string');
   if (!LAUNCH_SURFACES.includes(value.surface)) errors.push('surface is invalid');
   if (value.launchMethod != null && (typeof value.launchMethod !== 'string' || !RECIPE_SLOTS.includes(value.launchMethod))) errors.push('launchMethod is invalid');
+  if (value.surface === 'brew_summary' && (!value.coffeeRef || value.launchItem?.kind !== 'brew')) errors.push('brew_summary requires a coffee and brew');
   if (value.launchItem != null) {
     if (!object(value.launchItem)) errors.push('launchItem must be an object');
     else {

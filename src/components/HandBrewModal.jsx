@@ -5,11 +5,13 @@ import { m } from '../lib/motion';
 import { fadeUp, spring } from '../lib/motion';
 import { Modal } from './Modal';
 import { Btn } from './Btn';
+import { GrindEditor } from './GrindEditor';
+import { recipeWithGrind } from '../lib/brewJournal';
 import { BrewTimer } from './BrewTimer';
 import { shopForWaveSource, waveSourceForShop } from '../data/waveSchedules.js';
 import { isLightRoast } from '../lib/recipeEvidence.js';
 import { DoseStepperCard } from './DoseStepperCard';
-import { Coffee, Droplets, Thermometer, RefreshCw, Play, Scale, Snowflake, ArrowLeft } from 'lucide-react';
+import { Coffee, Droplets, Thermometer, RefreshCw, Play, Scale, Snowflake, ArrowLeft, Pencil } from 'lucide-react';
 import { usePreferences } from '../hooks/useUserProfile';
 import { useTemperature } from '../hooks/useTemperature.js';
 import { useMessageInView } from '../hooks/useMessageInView.js';
@@ -350,7 +352,7 @@ const KalitaSizeSwitch = ({ value, onChange, disabled }) => {
       }}
     >
       <div style={{ minWidth: 0 }}>
-        <SectionLabel style={{ color: C.accent }}>Wave size</SectionLabel>
+        <SectionLabel style={{ color: C.accentDark }}>Wave size</SectionLabel>
       </div>
       <div
         style={{
@@ -421,7 +423,7 @@ const V60VariantSwitch = ({ value, onChange, disabled }) => {
       }}
     >
       <div style={{ minWidth: 0 }}>
-        <SectionLabel style={{ color: C.accent }}>V60 variant</SectionLabel>
+        <SectionLabel style={{ color: C.accentDark }}>V60 variant</SectionLabel>
       </div>
       <div
         style={{
@@ -566,7 +568,8 @@ const renderGuideRange = (recipe) => {
   return recipe?.totalBrewTime || null;
 };
 
-const GrindDisplay = ({ grindSize, grinderName, preferences, accentColor }) => {
+const GrindDisplay = ({ grindSize, grinderName, preferences, accentColor, onEdit }) => {
+  const Tag = onEdit ? 'button' : 'div';
   const hasMicrons = Number.isFinite(grindSize.microns);
   const isMicrons = preferences?.grindSizeDisplay === 'microns' && hasMicrons;
   const primary = isMicrons ? `~${grindSize.microns}µm` : grindSize.setting || (hasMicrons ? `~${grindSize.microns}µm` : 'Source');
@@ -574,7 +577,9 @@ const GrindDisplay = ({ grindSize, grinderName, preferences, accentColor }) => {
     ? (grindSize.setting ? `${grinderName}: ${grindSize.setting}` : null)
     : (hasMicrons ? `~${grindSize.microns}µm` : null);
   return (
-    <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+    <Tag {...(onEdit ? { type: 'button', onClick: onEdit, 'aria-label': 'Edit grind, ' + primary } : {})}
+      style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: 0, minHeight: 44,
+        textAlign: 'left', border: 0, background: 'none', cursor: onEdit ? 'pointer' : undefined }}>
       <div style={{
         fontFamily: fonts.heading,
         fontSize: 30,
@@ -586,7 +591,8 @@ const GrindDisplay = ({ grindSize, grinderName, preferences, accentColor }) => {
         <div style={{ fontFamily: fonts.body, fontSize: 14, fontWeight: 600, color: C.text }}>{grindSize.description}</div>
         {secondary && <div style={{ ...type.caption, color: C.textMuted, marginTop: 2 }}>{secondary}</div>}
       </div>
-    </div>
+      {onEdit && <Pencil size={17} aria-hidden style={{ marginLeft: 'auto', color: C.accentDark, flexShrink: 0 }} />}
+    </Tag>
   );
 };
 
@@ -685,7 +691,7 @@ const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) =>
 export const HandBrewModal = ({
   open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, onOpenSavedIced, loading, error, errorCount = 0, phase, onRetry, onRetrySave = null, onRegenerate,
   extraFooter, bean, attemptId = null, revisionId = null, provenanceSource = null, recipeProvenance = null, onStartTasting, onOpenRuphus = null, onDismissAttempt = null,
-  userCoffeeGrams, onCoffeeGramsChange, onPersistDose,
+  userCoffeeGrams, onCoffeeGramsChange, onPersistDose, onSaveGrind,
   deviceKey, onKalitaSizeChange, onV60VariantChange, onKalitaIcedChillingMethodChange, onSaveTimingEvent, onSourceCoffeeGramsChange,
   previewMode: proposalView = false, savedDose = null, previewPending = false, previewError = null, previewDoseError = null, previewStale = false, onPreviewStart, onPreviewSave, onTimerStart, autoStartAttempt = false,
   sourceTimerState = null, onSourceTimerStateChange = null, sourceTimerBinding = null,
@@ -704,6 +710,11 @@ export const HandBrewModal = ({
   const grinderName = GRINDER_LABELS[grinderKey] || preferences?.grinderCustomName || 'Grinder';
   const msg = phaseMessages[phase] || phaseMessages.recipe;
   const [timerOpen, setTimerOpen] = useState(false);
+  const [editingGrind, setEditingGrind] = useState(false);
+  const [trialGrind, setTrialGrind] = useState(null);
+  useEffect(() => {
+    if (!open) { setEditingGrind(false); setTrialGrind(null); }
+  }, [open]);
   const [homeTiming, setHomeTiming] = useState(false);
   const [icedMode, setIcedMode] = useState(false);
   const [timerRecipeOverride, setTimerRecipeOverride] = useState(null);
@@ -810,7 +821,7 @@ export const HandBrewModal = ({
   const askAboutRecipe = (mode, displayedRecipe, ready) => onOpenRuphus && (
     <Btn variant="ghost" disabled={!ready}
       onClick={() => onOpenRuphus(recipeLaunchContext(mode, displayedRecipe), handBrewQuestion(displayedRecipe, device, mode))}
-      style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>
+      style={{ width: '100%', justifyContent: 'center', marginBottom: 10, color: C.accentDark, minHeight: 44 }}>
       {ready ? 'Ask Ruphus about this recipe' : onRetrySave ? 'Save this recipe to ask Ruphus' : 'Waiting for this recipe to sync'}
     </Btn>
   );
@@ -919,6 +930,11 @@ export const HandBrewModal = ({
   }, [autoStartAttempt, attemptId, effectiveTimerReady, handleStartBrew, open, previewStale, proposalView, savedView]);
 
   const timerRecipe = icedMode ? (timerRecipeOverride || icedRecipe) : displayRecipe;
+  const grindBase = icedMode ? icedRecipe : recipe;
+  const oneCup = trialGrind?.recipe && trialGrind.recipe === grindBase ? trialGrind.setting : null;
+  const shownGrind = oneCup ? recipeWithGrind(grindBase, oneCup, grinderKey, { forSave: false }).grindSize : null;
+  const editGrind = !proposalView && bean?.id && grindBase?.grindSize?.setting != null
+    ? () => setEditingGrind(true) : null;
   const icedTimerSteps = useMemo(() => buildTimerSteps(icedRecipe), [icedRecipe]);
   const icedTimerReady = Boolean(icedTimerSteps) && !doseUpdating && icedRecipe.coffeeGrams === effectiveDose;
   const timingContext = useMemo(
@@ -1146,14 +1162,18 @@ export const HandBrewModal = ({
             }}>
               <SectionLabel style={{ marginBottom: 8 }}>{displayRecipe.grindSize.grinderSpecific === false ? 'Grind' : `${grinderName} Grind`}</SectionLabel>
               <GrindDisplay
-                grindSize={displayRecipe.grindSize}
+                grindSize={shownGrind || displayRecipe.grindSize}
+                onEdit={editGrind}
                 grinderName={grinderName}
                 preferences={preferences}
                 accentColor={C.amber}
               />
-              {displayRecipe.sourceLineage?.grindAdaptation?.disclosure && (
+              {oneCup && <div style={{ ...type.caption, color: C.accentDark }}>This brew only</div>}
+              {!oneCup && displayRecipe.sourceLineage?.grindAdaptation?.disclosure && (
                 <div data-grind-adaptation-disclosure style={{ ...type.caption, color: C.textMuted, marginTop: 8, lineHeight: 1.45 }}>
-                  Estimated starting grind for this technique and grinder. {waveGrindAdvice(displayRecipe) || 'Adjust to taste.'}
+                  {displayRecipe.sourceLineage.grindAdaptation.userAdjusted
+                    ? 'Your saved setting for this coffee and grinder.'
+                    : <>Estimated starting grind for this technique and grinder. {waveGrindAdvice(displayRecipe) || 'Adjust to taste.'}</>}
                 </div>
               )}
               {recipe.recipePreview?.grindNormalization?.grinder === 'fellow-ode-gen2' && (
@@ -1537,7 +1557,7 @@ export const HandBrewModal = ({
               boxShadow: shadows.e1,
             }}>
               <SectionLabel style={{ marginBottom: 8 }}>{icedRecipe.grindSize.grinderSpecific === false ? 'Grind' : `${grinderName} Grind`}</SectionLabel>
-              <GrindDisplay grindSize={icedRecipe.grindSize} grinderName={grinderName} preferences={preferences} accentColor={C.frost} />
+              <GrindDisplay onEdit={editGrind} grindSize={shownGrind || icedRecipe.grindSize} grinderName={grinderName} preferences={preferences} accentColor={C.frost} />
               <SmallDoseTip recipe={icedRecipe} />
             </div>
           )}
@@ -1662,7 +1682,17 @@ export const HandBrewModal = ({
         </m.div>
       )}
     </Modal>
+    {open && editingGrind && grindBase && <GrindEditor
+      grinder={grinderKey} initial={oneCup ?? grindBase.grindSize?.setting}
+      allowRecipe={!!onSaveGrind && !attemptId && !previewMode}
+      onClose={() => setEditingGrind(false)}
+      onSave={async (setting, save) => {
+        if (save) await onSaveGrind(setting, icedMode);
+        setTrialGrind(save ? null : { recipe: grindBase, setting });
+      }}
+    />}
     <BrewTimer
+      reportedGrind={oneCup}
       key={attemptId || (sourceProjection ? `${sourceProjection.sourceId}:${sourceProjection.sourceRevision}` : 'standard-brew')}
       open={timerOpen}
       recipe={timerRecipe}
@@ -1674,11 +1704,16 @@ export const HandBrewModal = ({
       revisionId={revisionId}
       onSaveTimingEvent={onSaveTimingEvent}
       onClose={handleTimerClose}
-      onStartTasting={(beanId) => {
+      onOpenRuphus={onOpenRuphus ? context => {
+        handleTimerClose();
+        handleClose();
+        onOpenRuphus(context);
+      } : undefined}
+      onStartTasting={(beanId, context) => {
         setTimerOpen(false);
         setTimerRecipeOverride(null);
         handleClose();
-        onStartTasting?.(beanId, attemptId);
+        onStartTasting?.(beanId, attemptId, context);
       }}
     />
     </>
