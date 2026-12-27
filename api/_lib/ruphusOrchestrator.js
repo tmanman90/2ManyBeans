@@ -8,6 +8,9 @@ import { clockLabel } from '../../src/lib/ruphus/techniqueOptions.js';
 import { mentionedMethodSlots } from '../../src/lib/ruphus/methodResolver.js';
 import { HAND_BREW_SLOT_KEYS, TECHNIQUE_SLOT_KEYS } from '../../src/lib/brewSlots.js';
 import { isOdeStep } from '../../src/lib/brewMethods.js';
+import { manualSourceRecipeView } from '../../src/lib/manualSourceRecipeView.js';
+import { shopForWaveSource } from '../../src/data/waveSchedules.js';
+import { KASUYA_HYBRID } from '../../src/data/v60SwitchSourceRegistry.js';
 import { espressoSetupKey } from '../../src/lib/espressoRecipes.js';
 
 const READS = new Set(['resolve_coffee', 'read_coffee_evidence', 'read_recipe', 'read_technique_options', 'review_trial_recipe']);
@@ -21,7 +24,7 @@ const SEVERE_SECOND_FAILURES = new Set([
 // failures remain terminal and must never earn a second proposal attempt.
 const PROPOSAL_RECOVERABLE_FAILURES = new Set([
   'duplicate_alternative', 'invalid_dose_preview', 'invalid_proposal', 'sensory_claim_uncertain',
-  'invalid_proposal_intent', 'invalid_ratio_preview',
+  'invalid_proposal_intent', 'invalid_ratio_preview', 'strength_offer_mismatch',
   'one_change_required', 'technique-conflict', 'unsupported-dose-profile', 'invalid_aiden_change', 'invalid_aiden_candidate',
 ]);
 const PROPOSAL_TIMING_RESULT = Object.freeze({ ok: false, code: 'proposal_timing', message: 'Resolve the coffee and recipe, then give the bounded recommendation before preparing its review card.' });
@@ -133,9 +136,11 @@ function savedRecipeLink(context, envelope, toolEvidence, artifacts) {
   const lastCup = result.recentBrews?.find(row => row.status === 'completed');
   if (name === 'read_coffee_evidence' && lastCup) {
     const fields = ['coffeeGrams', 'waterGrams', 'kalitaSize', 'variant', 'technique', 'sourceId',
-      'sourceRevision', 'grindSize', 'grind', 'temperature', 'waterTemp', 'steps', 'stages'];
+      'sourceRevision', 'grindSize', 'grind', 'temperature', 'waterTemp', 'waterTemp2', 'steps', 'stages'];
     const cupIdentity = recipe => canonicalHash(fields.map(key => recipe?.[key] ?? null));
-    if (cupIdentity(lastCup.recipe) !== cupIdentity(selected)) return null;
+    // The advice view can replace a printed temperature range with the
+    // app's kettle recommendation. Compare to the intact saved snapshot.
+    if (cupIdentity(lastCup.recipe) !== cupIdentity(before)) return null;
   }
   return { coffeeId, slotKey, sourceHash, revisionId: readRevision || null, dose: before.coffeeGrams };
 }
@@ -246,7 +251,39 @@ function displayRatio(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(1).replace(/\.0$/u, '');
 }
 
+// A reference dose is not the cup on the review card. Describe the
+// validated schedule itself, including after edits to a previous review.
+function scheduleSummary(artifact) {
+  const { after: recipe, before } = artifact;
+  if (!recipe) return null;
+  const dose = recipe.coffeeGrams;
+  const changedSchedule = artifact.techniqueExperiment || before?.coffeeGrams !== dose
+    || before?.technique !== recipe.technique || before?.waterGrams !== recipe.waterGrams;
+  if (artifact.slotKey === 'kalita_hot' && shopForWaveSource(recipe.sourceProjection?.sourceId) === 'glitch'
+    && changedSchedule && recipe.sourceProjection.sourceExecution) {
+    const view = manualSourceRecipeView(recipe);
+    const pours = view.steps.filter(step => step.kind === 'pour');
+    const targets = pours.map(step => `${step.waterTotal} g at ${clockLabel(step.timeSeconds)}`).join(', ');
+    return `GLITCH adaptation for the Wave ${recipe.kalitaSize}, ${dose} g coffee. Pour to ${targets}. ${view.sourceFinishLabel} Review the card below before saving.`;
+  }
+  if (!Array.isArray(recipe.steps) || artifact.slotKey !== 'v60_hot') return null;
+  if (!changedSchedule && !(recipe.technique === KASUYA_HYBRID && before?.waterTemp?.celsius !== recipe.waterTemp?.celsius)) return null;
+  const pours = recipe.steps.filter(step => step.pourSeconds > 0);
+  const end = recipe.steps.at(-1);
+  if (recipe.technique === KASUYA_HYBRID && pours.length === 4 && recipe.waterTemp2 && end?.phase === 'drawdown') {
+    const steep = end.timeSeconds - recipe.steps.at(-2).timeSeconds;
+    return `Kasuya Hybrid for the Switch 03, ${dose} g coffee to ${recipe.waterGrams} g water. Start closed at ${recipe.waterTemp.celsius}°C, then open for pours two and three. Cool the kettle to ${recipe.waterTemp2.celsius}°C and close the valve before the final pour. Steep for ${steep} seconds after you finish pouring, then open. Review the card below before saving.`;
+  }
+  if (recipe.technique === 'mameya-three-pour' && pours.length === 3 && end?.name === 'Lift the dripper') {
+    const targets = pours.map(step => `${step.waterTotal} g at ${clockLabel(step.timeSeconds)}`).join(', ');
+    return `Koffee Mameya Three-Pour for ${dose} g. Pour to ${targets}. Aim to lift around ${clockLabel(end.timeSeconds)} while water still covers the grounds. Review the card below before saving.`;
+  }
+  return null;
+}
+
 export function proposalHandoff(artifact = {}, { includeDifference = true } = {}) {
+  const summary = scheduleSummary(artifact);
+  if (summary) return summary;
   const withExplanation = (handoff) => {
     const explanation = safeProposalExplanation(artifact.explanation);
     return explanation ? `${explanation} ${handoff}` : handoff;
@@ -915,17 +952,20 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       }
       // Submit only a review proposal, via the same validated tool path.
       // Never ask the model to pick a different card after an exact match.
-      const named = shop === 'mameya' && shopSlot === 'v60_hot'
-        && results.find(item => item.callId === 'named-shop-options')?.result;
+      const named = results.find(item => item.callId === 'named-shop-options')?.result;
+      const option = named?.options?.length === 1 ? named.options[0] : null;
+      const namedWave = shopSlot === 'kalita_hot' && shop === 'glitch'
+        && named?.sourceOptions && shopForWaveSource(option?.sourceId) === 'glitch';
+      const namedV60 = shopSlot === 'v60_hot' && ((shop === 'mameya' && option?.id === 'mameya-three-pour')
+        || (shop === 'kasuya' && option?.id === KASUYA_HYBRID));
       const doses = [...userText.matchAll(/\b(\d+(?:\.\d+)?)\s*(?:g|grams?)\b/gi)];
-      if (named?.ok && named.actionable && named.options?.length === 1 && named.options[0].executable
-        && named.options[0].id === 'mameya-three-pour' && tools.names?.includes('propose_recipe_change')
+      if (named?.ok && named.actionable && option?.executable && (namedWave || namedV60)
+        && tools.names?.includes('propose_recipe_change')
         && doses.length <= 1 && !/\b(?:water|ratio|grind|temperature|hotter|cooler|finer|coarser|instead of)\b|°|1:\d/i.test(userText)) {
-        const option = named.options[0];
         const request = { name: 'propose_recipe_change', callId: 'named-shop-card', args: {
           coffeeRef: named.coffeeRef, slot: named.slot, intent: 'recipe_preview', change: null, explanation: null,
           servingDoseGrams: doses.length ? Number(doses[0][1]) : context.__ruphusMameyaCorrection?.dose ?? null,
-          experiment: { kind: 'v60_technique', techniqueId: option.id, familyId: option.familyId, sourceId: option.sourceId },
+          experiment: { kind: namedWave ? 'manual_source_technique' : 'v60_technique', techniqueId: option.id, familyId: option.familyId, sourceId: option.sourceId },
         } };
         response = { toolCalls: [request], outputItems: [{ type: 'function_call', call_id: request.callId, name: request.name, arguments: JSON.stringify(request.args) }] };
         text = '';
@@ -1008,10 +1048,9 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       }
       const proposed = results.find((item) => item.name === 'propose_recipe_change' && item.result?.ok === true && item.result?.artifact?.type === 'recipe_proposal');
       if (proposed) {
-        const difference = proposed.result.artifact?.techniqueExperiment?.differences?.[0];
-        text = appendHandoff(text, proposalHandoff(proposed.result.artifact, {
-          includeDifference: typeof difference !== 'string' || !String(text).includes(difference),
-        }));
+        // A model may have narrated a previous failed attempt before the
+        // successful call. Only the validated proposal can describe the result.
+        text = proposalHandoff(proposed.result.artifact);
         break;
       }
       const invalidGrind = results.find(item => item.name === 'propose_recipe_change' && item.result?.code === 'physical_grind_required');

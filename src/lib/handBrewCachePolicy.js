@@ -11,6 +11,18 @@ export function activeHandBrewChoice(bean, device) {
     && !!provenance.revisionId && provenance.revisionId === bean.activeRevisionIds?.[slot];
 }
 
+// Classic and Switch share a storage slot. Opening a signed-off recipe
+// should not turn a preference from a different bean into a replacement.
+// An explicit tap on Classic or Switch always takes precedence.
+export function v60VariantForOpen(bean, preference, override) {
+  if (override === 'classic' || override === 'switch') return override;
+  const saved = bean.handBrewRecipes?.v60;
+  if (saved && activeHandBrewChoice(bean, 'v60')) {
+    return saved.variant === 'switch' ? 'switch' : 'classic';
+  }
+  return preference === 'switch' ? 'switch' : 'classic';
+}
+
 export function handBrewDose(bean, device, variant, override) {
   const saved = bean.handBrewRecipes?.[device];
   const matches = device !== 'v60' || (saved?.variant || 'classic') === variant;

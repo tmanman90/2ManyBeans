@@ -9,9 +9,9 @@ import { canonicalRecipeSnapshot, validateExecutableRecipe } from '../../src/lib
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
 import { resolveCoffeeReference } from '../../src/lib/ruphus/referenceResolver.js';
 import { equipmentClarificationAnswer, explicitKalitaSizeFromText, explicitMethodFromText, explicitMethodVariantFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
-import { generateV60Recipe, generateV60RecipeForTechnique, mameyaTechniqueFor, V60_ADAPTATION_RULE_ID, V60_REVIEWED_RATIO_BOUNDS, V60_REVIEWED_TEMPERATURE_BOUNDS } from '../../src/lib/v60Adapter.js';
+import { generateV60Recipe, generateV60RecipeForTechnique, isTimedShopCard, mameyaTechniqueFor, usesShopDoseSchedule, V60_ADAPTATION_RULE_ID, V60_REVIEWED_RATIO_BOUNDS, V60_REVIEWED_TEMPERATURE_BOUNDS } from '../../src/lib/v60Adapter.js';
 import { V60_TECHNIQUES } from '../../src/data/v60SourceRegistry.js';
-import { generateV60SwitchRecipe, resizeSwitchHybrid, switchBeanConfiguration } from '../../src/lib/v60SwitchAdapter.js';
+import { generateKasuyaSwitch, generateV60SwitchRecipe, KASUYA_HYBRID, resizeSwitchHybrid, switchBeanConfiguration } from '../../src/lib/v60SwitchAdapter.js';
 import { generateV60IcedRecipe } from '../../src/lib/v60IcedAdapter.js';
 import { generateKalitaHotForBean } from '../../src/lib/kalitaGeneration.js';
 import { kalitaDefaultDose } from '../../src/lib/handBrewCachePolicy.js';
@@ -22,6 +22,7 @@ import {
   generateV60TechniqueOption,
   adaptedDoseBounds,
   listManualSourceTechniqueOptions,
+  kasuyaSwitchOption,
   listV60SwitchTechniqueReferences,
   listV60TechniqueOptions,
 } from '../../src/lib/ruphus/techniqueOptions.js';
@@ -410,6 +411,27 @@ function doseRecipeIntent(before, dose) {
     ...(Number.isFinite(before.waterTemp?.celsius) ? { targetTemperatureC: before.waterTemp.celsius } : {}),
   };
 }
+
+// An assistant message cannot select the target, authorize a change or
+// supply tool arguments. It can veto a card that contradicts the single
+// weight pair the user just agreed to. A new instruction takes precedence.
+function conflictsWithStrengthOffer(context, after) {
+  const reply = String(context.userText || '').trim().toLowerCase().replace(/[,.!]+/g, '').replace(/\s+/g, ' ');
+  if (!/^(?:(?:ok(?:ay)?|ya|yeah|yes|please|sure) )*(?:(?:make|prepare|do|try|update|apply|save|change) (?:it|this|that|the)(?: (?:recipe|change|one|card))?|go ahead|yes|sure|ok(?:ay)?|ya|yeah)(?: for me)?(?: please)?$/.test(reply)) return false;
+  const prior = context.conversation?.at(-1);
+  if (prior?.role !== 'assistant' || typeof prior.content !== 'string') return false;
+  const pairs = [...prior.content.replaceAll('*', '').matchAll(/\b(?:try|test|use|recommend|suggest|aim for)\s+(\d+(?:\.\d+)?)\s*g(?:rams?)?(?: (?:of )?coffee)?\s+(?:to|with|and|in)\s+(?:(?:the )?same\s+)?(\d+(?:\.\d+)?)\s*g(?:rams?)?\b/gi)];
+  if (pairs.length !== 1) return false;
+  const dose = Number(pairs[0][1]);
+  const water = Number(pairs[0][2]);
+  if (water < dose * 8 || water > dose * 25) return false;
+  return after.coffeeGrams !== dose || after.waterGrams !== water;
+}
+
+function requestsServingResize(text) {
+  return /\b(?:resiz\w*|scal(?:e|ing)\b|same ratio|preserve (?:the )?ratio|keep (?:the )?ratio)\b/i.test(text)
+    && !/\b(?:(?:same|fixed) (?:amount of )?water|water (?:fixed|constant|unchanged)|(?:keep|hold|leave) (?:the )?(?:water|\d+\s*g (?:of )?water))\b/i.test(text);
+}
 function scaleBrewWaterCopy(value, scale) {
   return String(value || '').replace(/\b(\d+(?:\.\d+)?)\s*g\b/gi, (_match, amount) => `${Math.round(Number(amount) * scale)}g`);
 }
@@ -562,7 +584,10 @@ function generatedFirstRecipe(context, slotKey, change, servingDose, extraction 
     // recipe) picks the method, so a Glitch, Leaves or Koffee Mameya coffee
     // gets that shop's recipe here too.
     const evidence = extraction?.evidence || null;
-    recipe = switchRequested ? generateV60SwitchRecipe({ ...extraction?.intent, ...intent }, switchBeanConfiguration(configuration, evidence))
+    recipe = switchRequested ? generateKasuyaSwitch(extraction?.intent, {
+      ...switchBeanConfiguration(configuration, evidence),
+      reviewedRatio: intent.targetRatio, reviewedTemperatureC: intent.targetTemperatureC,
+    })
       : generateV60Recipe(evidence ? { ...extraction.intent, ...intent } : intent, configuration, evidence);
   } else {
     throw Object.assign(new Error(`No first recipe is available for ${displaySlot(slotKey)}.`), { code: 'unsupported_first_recipe_slot' });
@@ -685,6 +710,36 @@ function draftMatchesBoundMethod(context, draft, slotKey) {
   return methodBindingMatchesRecipe(slotKey, bound.displayName, draft.after);
 }
 
+// Water and temperature are embedded in the timer and source metadata.
+// Use the same preview as a ratio edit, including on an unsaved review.
+function needsSchedulePreview(recipe, control) {
+  if (hasManualSourceProjection(recipe)) return ['temperature', 'grind', 'water'].includes(control);
+  if (recipe?.technique === KASUYA_HYBRID) return control === 'temperature' || control === 'water';
+  return control === 'water' && (usesShopDoseSchedule(recipe) || isTimedShopCard(recipe));
+}
+
+function previewScheduleChange(recipe, change, dose, setup) {
+  const configuration = setup?.grinder ? { grinder: setup.grinder } : {};
+  const params = { recipe, dose, configuration };
+  if (change.control === 'water') {
+    if (recipe.sourceProjection?.water?.unit === 'mL' || recipe.isIced) {
+      throw Object.assign(new Error('Use a ratio change to keep this recipe’s original water units.'), { code: 'unsupported_water_control' });
+    }
+    params.ratio = Number(change.value) / dose;
+  } else if (hasManualSourceProjection(recipe)) {
+    configuration.sourceControls = change.control === 'temperature'
+      ? { temperatureC: sourceTemperatureControlCelsius(recipe, change.value) }
+      : { grind: sourceGrindControl(recipe, change.value, setup) };
+  } else {
+    params.intent = { targetTemperatureC: Number(change.value) };
+  }
+  const preview = createRecipePreview(params);
+  if (change.control === 'water' && preview.waterGrams !== Number(change.value)) {
+    throw Object.assign(new Error('This water target cannot be represented by the selected recipe.'), { code: 'invalid_water_target' });
+  }
+  return preview;
+}
+
 function continueUnsavedDraft(context, draft, change, servingDose) {
   const control = change?.control || null;
   if (!draft?.after) return null;
@@ -696,6 +751,7 @@ function continueUnsavedDraft(context, draft, change, servingDose) {
   const grinder = context.rotationSnapshot?.setup?.grinder || context.__ruphusServerSnapshot?.setup?.grinder;
   if (!Number.isFinite(dose) || dose <= 0) throw Object.assign(new Error('The draft dose is not available for a safe continuation.'), { code: 'invalid_draft_base' });
   const configuration = grinder ? { grinder } : {};
+  if (needsSchedulePreview(before, control)) return previewScheduleChange(before, change, dose, { grinder });
   if (control === 'ratio') return createRecipePreview({ recipe: before, dose, ratio: change.value, configuration, allowIced: true });
   if (control === 'temperature') return createRecipePreview({ recipe: before, dose, intent: { targetTemperatureC: Number(change.value) }, configuration, allowIced: true });
   if (servingDose != null) {
@@ -759,7 +815,7 @@ function modelRecipe(recipe) {
   if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) return null;
   const result = {};
   if (recipe.variant === 'switch') {
-    for (const key of ['roastPreset', 'process']) if (Object.hasOwn(recipe, key)) result[key] = recipe[key];
+    for (const key of ['roastPreset', 'process', 'waterTemp2', 'sourceIds', 'confidence', 'evidenceHash']) if (Object.hasOwn(recipe, key)) result[key] = clone(recipe[key]);
   }
   for (const key of Object.keys(RECIPE_PROPERTIES)) if (Object.hasOwn(recipe, key)) result[key] = clone(recipe[key]);
   if (recipe.slotKey === 'espresso' || recipe.method === 'espresso') {
@@ -777,12 +833,18 @@ const savedModelRecipe = (recipe) => modelRecipe(withKalitaDoseFinish(recipe));
 // The projection also contains the unscaled reference and several copies
 // of the stages. Give the coach just the schedule for this cup. Commands
 // and validation continue to use the full, privately held snapshot.
-function recipeForAdvice(recipe) {
+function recipeForAdvice(recipe, temperatureGuidance) {
   const projection = recipe?.sourceProjection;
   if (!projection?.sourceExecution || !shopForWaveSource(projection.sourceId)) return recipe;
   const result = { ...recipe };
   delete result.sourceProjection;
   delete result.sourceLineage;
+  if (temperatureGuidance?.setting) {
+    result.kettleSetting = temperatureGuidance.setting;
+    // The printed range is already labelled on temperatureGuidance.
+    // Keep a single explicit user setting intact on the saved card.
+    if (temperatureGuidance.recommended && result.temperature?.value?.min != null) delete result.temperature;
+  }
   result.adaptation = recipe.sourceLineage?.adaptation || projection.adaptation?.disclosure || null;
   return result;
 }
@@ -1203,14 +1265,15 @@ function techniqueDraftRecipe(context, saved, slotKey, coffeeId) {
   if (slotKey !== 'v60_hot') return { message: offersSd1(context) ? 'Technique options are available for a hot V60, Kalita Wave, ribbed Switch or Suprima SD1.' : 'Technique options are available for a hot V60, Kalita Wave or ribbed Switch.' };
   // This is methodResolver's fixed protocol label, not localized UI copy.
   // Context and source-discovery regressions pin the explicit classic binding.
-  const explicitClassic = context.methodBinding?.source === 'shop-default'
+  const recommendedSwitch = context.methodBinding?.source === 'shop-default' && /switch/i.test(context.methodBinding.displayName);
+  const explicitClassic = (context.methodBinding?.source === 'shop-default' && !recommendedSwitch)
     || context.methodBinding?.source === 'M1'
     && context.methodBinding.slot === slotKey && context.methodBinding.displayName === 'hot V60'
     && explicitMethodFromText(text) === slotKey;
-  const requestedVariant = sizeAnswer ? 'switch' : explicitMethodVariantFromText(text) || (explicitClassic ? 'classic' : null);
+  const requestedVariant = sizeAnswer || recommendedSwitch ? 'switch' : explicitMethodVariantFromText(text) || (explicitClassic ? 'classic' : null);
   const variant = requestedVariant || (current?.variant === 'switch' || current?.v60Variant === 'switch' ? 'switch' : 'classic');
   const currentVariant = current?.variant === 'switch' || current?.v60Variant === 'switch' ? 'switch' : 'classic';
-  const namedSize = sizeAnswer ? equipmentAnswer.size : text.match(/\b(?:switch|v60)\s*(0?[123])\b/i)?.[1];
+  const namedSize = sizeAnswer ? equipmentAnswer.size : (recommendedSwitch ? context.methodBinding.displayName : text).match(/\b(?:switch|v60)\s*(0?[123])\b/i)?.[1];
   const size = namedSize ? namedSize.padStart(2, '0') : current && currentVariant === variant ? current.v60Size || '02' : variant === 'classic' ? '02' : null;
   if (!size) return { needsSize: true, message: 'Which Switch size are you using, 02 or 03?' };
   if (current && currentVariant === variant && String(current.v60Size || '02') === size) return { recipe: current, configurationRequested: Boolean(requestedVariant || namedSize) };
@@ -1259,7 +1322,10 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       // Keep the exact snapshot privately for proposal construction.
       if (publicRecipe) for (const key of ['totalBrewTime', 'totalBrewTimeSeconds', 'guideTargetSeconds', 'drawdownTarget']) delete publicRecipe[key];
       return { brewRef, status: row.completed ? 'completed' : row.snapshot ? 'not_completed' : 'unknown', completedAt: row.completedAt || null, recipe: publicRecipe, grinderGuidance: sourceGrinderGuidance(recipe, snapshot.setup), actualElapsedMs: row.actualElapsedMs ?? null,
-        timing: { measuredElapsedSeconds: row.actualElapsedMs == null ? null : Math.round(row.actualElapsedMs / 1000), plannedTargetSeconds: recipe?.guideTargetSeconds ?? recipe?.totalBrewTimeSeconds ?? null, measurementStatus: row.actualElapsedMs == null ? 'unknown' : 'recorded', guidance: 'Only measuredElapsedSeconds describes how long this brew took. Planned target is not observed finish time.' }, feedback: row.feedback || [] };
+        timing: { measuredElapsedSeconds: row.actualElapsedMs == null ? null : Math.round(row.actualElapsedMs / 1000), plannedTargetSeconds: recipe?.guideTargetSeconds ?? recipe?.totalBrewTimeSeconds ?? null, measurementStatus: row.actualElapsedMs == null ? 'unknown' : 'recorded', guidance: 'Only measuredElapsedSeconds describes how long this brew took. Planned target is not observed finish time.' },
+        feedback: row.feedback || [],
+        ...(row.completed && row.feedback?.length ? { feedbackSource: 'Tasting linked to this completed brew by the app.' } : {}),
+      };
     });
     brewBaselines.set(`${coffeeRef}:${slotKey}`, completed);
     return result;
@@ -1560,6 +1626,16 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     requireRef(args);
     const coffeeId = resolveId(args.coffeeRef);
     if (!coffeeId) throw Object.assign(new Error('coffee reference is outside the current owner-scoped context'), { code: 'cross_owner_or_context' });
+    // Switch and classic share a storage slot. An unsupported size cannot
+    // inherit the saved classic card's numbers, label or edit permissions.
+    if (context.methodBinding?.slot === 'v60_hot'
+      && context.methodBinding.displayName === 'hot Switch 02'
+      && (name === 'read_coffee_evidence' || (requestedSlot === 'v60_hot'
+        && ['read_recipe', 'read_technique_options', 'propose_recipe_change'].includes(name)))) {
+      return { ok: false, actionable: false, coffeeRef: args.coffeeRef, slot: 'v60_hot',
+        code: 'unsupported_switch_size', options: [],
+        message: 'Only the ribbed Switch 03 has a runnable Switch recipe here. A Switch 02 can be discussed, but no saved recipe for that size has been verified. Never substitute a classic V60 or a Switch 03.' };
+    }
     if (name === 'read_coffee_evidence') {
       const verifiedLaunchItem = context.launchCoffeeId === args.coffeeRef ? context.__ruphusLaunchContext?.launchItem || null : null;
       const launchItem = context.__ruphusLaunchHintConsumed ? null : verifiedLaunchItem;
@@ -1676,7 +1752,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       const savedGuidance = saved
         ? await guidanceForRead(saved, coffeeId, args.coffeeRef, evidence.coffee?.coffee || null) : {};
       return { ...publicEvidence(evidence), recentBrews: rememberBrews(evidence, args.coffeeRef, method?.slot), method, coffeeRef: args.coffeeRef,
-        selectedRecipe: otherBrewer ? null : recipeForAdvice(savedModelRecipe(exactTarget)),
+        selectedRecipe: otherBrewer ? null : recipeForAdvice(savedModelRecipe(exactTarget), savedGuidance.temperatureGuidance),
         ...savedGuidance, ...(grinderGuidance ? { grinderGuidance } : {}), ...(otherBrewer ? { preparingNewConfiguration: true, equipmentMessage: 'The saved recipe uses a different brewer. Use the user’s brew description for advice. Do not infer settings from that saved recipe.' } : {}), ...(sourceControls ? { sourceControls } : currentReview?.sourceControls ? { sourceControls: currentReview.sourceControls } : {}), ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}), ...(absentCreation ? { sourceState: 'absent' } : {}), ...(absentCreation && !compatibleDraft && !currentReview ? { creation: absentCreation } : {}), ...(compatibleDraft ? { draft: { sourceState: 'absent', recipe: modelRecipe(compatibleDraft.after) } } : {}) };
     }
     if (name === 'save_espresso_recipe') {
@@ -2021,6 +2097,14 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
         return { ok: false, code: 'technique_option_required', message: 'Read the named shop options for this brewer. Do not substitute a starter recipe.' };
       }
     }
+    // The original God/Devil is a read-only source. Neither an unrelated
+    // alternative nor an ordinary starter can stand in for that request.
+    const godDevil = slotKey === 'v60_hot'
+      && /\b(?:god\s*(?:and|&|\/|or|[- ])\s*devil|devil(?:’s|'s)? (?:recipe|method))\b/i.test(context.userText)
+      && !/\b(?:compare|versus|vs|instead of|rather than|not|avoid|except|another|different|without)\b/i.test(context.userText);
+    if (godDevil && name === 'propose_recipe_change') {
+      return { ok: false, code: 'reference_only', message: 'God/Devil is for discussion only. Do not prepare a substitute recipe.' };
+    }
     if (name === 'propose_recipe_change' && slotKey === 'espresso') {
       return { ok: false, code: 'espresso_save_requires_explicit_tool', message: 'Espresso advice is read-only until the user explicitly asks to save a concrete change; use save_espresso_recipe for that request.' };
     }
@@ -2078,6 +2162,11 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
           message: 'The saved Switch guidance is hot-only, so I will not turn this iced request into a hot experiment.',
         };
       }
+      if (godDevil) {
+        return { ok: true, coffeeRef: args.coffeeRef, slot: slotKey, actionable: false, options: [],
+          references: listV60SwitchTechniqueReferences(),
+          message: 'Explain the original God/Devil reference. It has no runnable card. Do not substitute another method.' };
+      }
       const sourceRoute = sourceRouteForRecipe(recipe, slotKey);
       const sourceProjection = recipe.sourceProjection?.projectionVersion ? recipe.sourceProjection : null;
       const sourceProjectionBrewer = sourceProjection?.equipment?.brewer;
@@ -2100,6 +2189,25 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       // A selected versioned source owns its hardware, native units and
       // timing. Keep this path separate from the legacy V60 catalog so a
       // Switch 03 source cannot be replaced by the generic V60/Switch engine.
+      const switchStarter = !shop && args.intent === 'recipe_preview'
+        && !sourceProjection && !context.currentReview?.editable
+        && (!savedRecipe || savedRecipe.variant !== 'switch')
+        && !isTechniqueExplorationRequest(context.userText)
+        && !isExplicitTechniqueReuseRequest(context.userText)
+        && !/\b(?:immersion|single[- ]temperature|open[- ]bloom|god|devil|winton|tokyo|filmed|video|another|different|other)\b/i.test(context.userText);
+      if (slotKey === 'v60_hot' && savedVariant === 'switch' && sourceRoute?.supported
+        && (shop === 'kasuya' || switchStarter)) {
+        // This adapter owns a native V60 schedule like the classic V60
+        // catalog. Preserve the saved source for review and stale checks.
+        const options = [kasuyaSwitchOption()];
+        rememberTarget({ coffeeRef: args.coffeeRef, coffeeId, slotKey, before: savedModelRecipe(savedRecipe),
+          discoveryRecipe: savedModelRecipe(recipe), sourceHash: recipeSourceHash(savedRecipe, slotKey), techniqueOptions: options });
+        setTechniqueReadiness(context, { coffeeRef: args.coffeeRef, slotKey, recipe, sourceRecipe: savedRecipe,
+          configurationRequested: draft.configurationRequested, options, intent: args.intent });
+        return { ok: true, actionable: true, coffeeRef: args.coffeeRef, slot: slotKey, options,
+          sourceState: savedRecipe ? 'present' : 'absent', preparingNewConfiguration: recipe !== savedRecipe,
+          message: 'Kasuya’s 2025 Hybrid uses v60_technique on the hot Switch 03.' };
+      }
       if (manualRoute) {
         const key = techniqueKey(args.coffeeRef, slotKey);
         const prior = context.__ruphusTechniqueSelections?.get(key);
@@ -2279,9 +2387,10 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
         return { ok: true, coffeeRef: args.coffeeRef, slot: slotKey, displayName, sourceState: 'present', recipe: modelRecipe(recipe), creation: firstRecipeCreation(slotKey), preparingNewConfiguration: true,
           summary: `The saved recipe is for ${methodDisplayForRecipe(slotKey, recipe)}. If the user wants a recipe, the requested ${displayName} can be prepared here with propose_recipe_change, intent recipe_preview and servingDoseGrams. For an informational question, answer without proposing. The saved recipe remains unchanged until confirmation.` };
       }
+      const guidance = await guidanceForRead(currentReview?.after || recipe, coffeeId, args.coffeeRef);
       return { ok: true, coffeeRef: args.coffeeRef, slot: slotKey, displayName, recentBrews,
-        ...await guidanceForRead(currentReview?.after || recipe, coffeeId, args.coffeeRef),
-        ...(recipe.setupMismatch ? { setupMismatch: true, previousRecipe: modelRecipe(recipe.previousRecipe), equipmentMessage: 'The prior saved recipe belongs to different equipment and remains unchanged. This is a new starting point for the current equipment.' } : {}), ...(grinderGuidance ? { grinderGuidance } : {}), ...(availableSourceControls ? { sourceControls: availableSourceControls } : {}), ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}), ...(reversibleReceipt ? { undoAvailable: true, reversibleAction: { action: 'undo_espresso_recipe', message: 'An authenticated current espresso save receipt is available. If the user explicitly asks to undo or put this save back, call undo_espresso_recipe for this coffee and setup.' } } : {}), summary: slotKey === 'aiden' ? `Aiden profile at 1:${recipe.ratio}; serving size is chosen on Aiden. The complete bloom and pulse settings are included.` : `${displayName} recipe: ${recipeSummary}.${reversibleReceipt ? ' An authenticated current espresso save receipt is available; an explicit undo request can use undo_espresso_recipe.' : ''}`, recipe: recipeForAdvice(savedModelRecipe(recipe)) };
+        ...guidance,
+        ...(recipe.setupMismatch ? { setupMismatch: true, previousRecipe: modelRecipe(recipe.previousRecipe), equipmentMessage: 'The prior saved recipe belongs to different equipment and remains unchanged. This is a new starting point for the current equipment.' } : {}), ...(grinderGuidance ? { grinderGuidance } : {}), ...(availableSourceControls ? { sourceControls: availableSourceControls } : {}), ...(currentReview ? { currentReview: publicCurrentReview(currentReview) } : {}), ...(reversibleReceipt ? { undoAvailable: true, reversibleAction: { action: 'undo_espresso_recipe', message: 'An authenticated current espresso save receipt is available. If the user explicitly asks to undo or put this save back, call undo_espresso_recipe for this coffee and setup.' } } : {}), summary: slotKey === 'aiden' ? `Aiden profile at 1:${recipe.ratio}; serving size is chosen on Aiden. The complete bloom and pulse settings are included.` : `${displayName} recipe: ${recipeSummary}.${reversibleReceipt ? ' An authenticated current espresso save receipt is available; an explicit undo request can use undo_espresso_recipe.' : ''}`, recipe: recipeForAdvice(savedModelRecipe(recipe), currentReview ? undefined : guidance.temperatureGuidance) };
     }
     const experiment = args.experiment && typeof args.experiment === 'object' && !Array.isArray(args.experiment) ? args.experiment : null;
     const experimentHasSelection = Boolean(experiment?.techniqueId || experiment?.familyId || experiment?.sourceId);
@@ -2344,7 +2453,9 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     let experimentMetadata = null;
     const firstRecipe = target.before === null && target.sourceState === 'absent' && !techniqueExperiment;
     const configurationDraft = !techniqueExperiment && !compatibleReview && needsConfigurationDraft(context, target.before, slotKey);
-    let requestedPatch = firstRecipe ? null : args.change ? patchForChange(target.before || {}, args.change) : args.afterRecipe;
+    const rebuildSchedule = !techniqueExperiment && !firstRecipe && !configurationDraft
+      && needsSchedulePreview(target.before, args.change?.control);
+    let requestedPatch = firstRecipe || rebuildSchedule ? null : args.change ? patchForChange(target.before || {}, args.change) : args.afterRecipe;
     if (servingDose != null && !techniqueExperiment && !firstRecipe && args.change && !['ratio', 'water', 'grind', 'temperature'].includes(args.change.control)) {
       return { ok: false, code: 'invalid_proposal_intent', message: 'A serving dose can stand alone or accompany one recipe control or technique experiment; do not send a second dose control.' };
     }
@@ -2368,6 +2479,13 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       } catch (error) {
         return { ok: false, code: error.code || 'invalid_aiden_change', message: error.message, allowedControls: ['ratio', 'temperature'] };
       }
+    } else if (rebuildSchedule) {
+      try {
+        const dose = servingDose ?? Number(target.before.coffeeGrams ?? target.before.userCoffeeGrams ?? target.before.dose);
+        requestedPatch = previewScheduleChange(target.before, args.change, dose, snapshot.setup);
+      } catch (error) {
+        return { ok: false, code: error.code || 'invalid_source_control', message: error.message };
+      }
     } else if (args.change?.control === 'ratio') {
       try {
         const beforeRecipe = target.before || {};
@@ -2377,27 +2495,8 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
         return { ok: false, code: error.code || 'invalid_ratio_preview', message: error.message };
       }
     }
-    if (hasManualSourceProjection(target.before || {})
-      && !techniqueExperiment && !configurationDraft
-      && args.change
-      && ['temperature', 'grind'].includes(args.change.control)) {
-      try {
-        const beforeRecipe = target.before;
-        const dose = servingDose ?? Number(beforeRecipe.coffeeGrams ?? beforeRecipe.userCoffeeGrams ?? beforeRecipe.dose);
-        const sourceControls = {
-          ...(beforeRecipe.sourceProjection?.adaptation?.controls || {}),
-          ...(args.change.control === 'temperature'
-            ? { temperatureC: sourceTemperatureControlCelsius(beforeRecipe, args.change.value) }
-            : { grind: sourceGrindControl(beforeRecipe, args.change.value, snapshot.setup) }),
-        };
-        requestedPatch = createRecipePreview({ recipe: beforeRecipe, dose, configuration: { grinder: snapshot.setup?.grinder, sourceControls }, allowIced: true });
-      } catch (error) {
-        return { ok: false, code: error.code || 'invalid_source_control', message: error.message };
-      }
-    }
     if (servingDose != null && !techniqueExperiment && args.change?.control !== 'ratio'
-      && !firstRecipe && !configurationDraft
-      && !(hasManualSourceProjection(target.before || {}) && ['temperature', 'grind'].includes(args.change?.control))) {
+      && !firstRecipe && !configurationDraft && !rebuildSchedule) {
       try {
         // Resize the complete executable recipe first, then apply the one
         // requested diagnostic control to that derived serving. This keeps
@@ -2430,7 +2529,9 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
           delete techniqueIntent.targetRatio;
           const generated = manualSourceExperiment
             ? generateManualSourceTechniqueOption(selected.sourceId, extraction.intent, { ...(selected.sourceConfiguration || {}), sourceRevision: selected.sourceRevision, dose: selectedDose, grinder: snapshot.setup?.grinder }, extraction.evidence)
-            : generateV60TechniqueOption(selected.id, techniqueIntent, { dose: selectedDose, grinder: snapshot.setup?.grinder }, extraction.evidence);
+            : selected.id === KASUYA_HYBRID
+              ? { recipe: generateKasuyaSwitch(techniqueIntent, switchBeanConfiguration({ dose: selectedDose, grinder: snapshot.setup?.grinder }, extraction.evidence)) }
+              : generateV60TechniqueOption(selected.id, techniqueIntent, { dose: selectedDose, grinder: snapshot.setup?.grinder }, extraction.evidence);
           generated.recipe.techniqueLabel = selected.name;
           const preview = manualSourceExperiment
             ? createRecipePreview({ recipe: generated.recipe, dose: selectedDose })
@@ -2469,11 +2570,13 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     // not merge it into the legacy adapter snapshot: that would retain
     // incompatible water aliases (notably Switch mL plus old grams) and
     // would let the generic preview shape erase the source contract.
-    let after = techniqueExperiment
+    // A resize can clear a Switch drain estimate or replace the Wave
+    // drop-spacing cue with a clock. Merging revives obsolete finish fields.
+    const completeSchedule = (requestedPatch?.technique === KASUYA_HYBRID || hasManualSourceProjection(requestedPatch))
+      && (servingDose != null || args.change?.control === 'ratio');
+    let after = techniqueExperiment || firstRecipe || configurationDraft || rebuildSchedule || completeSchedule
       ? clone(requestedPatch)
-      : firstRecipe || configurationDraft
-        ? clone(requestedPatch)
-        : mergeRecipePatch(before, requestedPatch);
+      : mergeRecipePatch(before, requestedPatch);
     // A first recipe, including an unsaved continuation, was already built
     // at this dose. Only a saved recipe has a base to resize a second time.
     if (args.change?.control === 'dose' && !configurationDraft && !firstRecipe) {
@@ -2485,12 +2588,29 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
           && v60PreviewProfile(before, sourceDose) !== v60PreviewProfile(before, requestedDose);
         after = hasManualSourceProjection(before)
           ? createRecipePreview({ recipe: before, dose: requestedDose })
-          : v60ProfileChanged
+          : v60ProfileChanged || (TECHNIQUE_SLOT_KEYS.includes(slotKey) && requestsServingResize(context.userText))
             ? completeDosePreview(before, createRecipePreview({ recipe: before, dose: requestedDose, configuration: { grinder: snapshot.setup?.grinder } }), requestedDose)
             : generatedDoseRecipe(before, slotKey, requestedDose) || after;
       } catch (error) {
         return { ok: false, code: error.code || 'invalid_dose_preview', message: error.message };
       }
+    }
+    // The recipe sheet reopens at userCoffeeGrams. A preview generated
+    // from the saved object can carry that old marker even when every
+    // stage has resized. Keep the source dose on before for stale checks.
+    const requestedDose = servingDose ?? (args.change?.control === 'dose' ? Number(args.change.value) : null);
+    if (requestedDose != null && TECHNIQUE_SLOT_KEYS.includes(slotKey) && after.coffeeGrams != null) {
+      if (after.coffeeGrams !== requestedDose) {
+        return { ok: false, code: 'invalid_serving_dose', message: 'The recipe could not be resized to the requested dose.' };
+      }
+      if (after.userCoffeeGrams != null || before?.userCoffeeGrams != null) after.userCoffeeGrams = requestedDose;
+      if (typeof after.dose === 'number') after.dose = requestedDose;
+    }
+    if (!techniqueExperiment && TECHNIQUE_SLOT_KEYS.includes(slotKey)
+      && (servingDose != null || ['dose', 'ratio', 'water'].includes(args.change?.control))
+      && Number.isFinite(after.waterGrams) && conflictsWithStrengthOffer(context, after)) {
+      return { ok: false, code: 'strength_offer_mismatch',
+        message: 'The coffee or water differs from the agreed test. Preserve both gram amounts, not just the ratio. Use the agreed water grams with the water control and servingDoseGrams for a changed dose. If unclear, ask which weights to use.' };
     }
     const grinder = snapshot.setup?.grinder;
     // An invalid setting supplied as the requested grind is a user control
@@ -2561,8 +2681,8 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       ? [args.change?.control || 'recipe']
       : args.change?.control === 'dose'
       ? [...new Set(['dose', ...mechanicalPaths])]
-      : args.change?.control === 'ratio'
-        ? [...new Set(['ratio', ...allPaths])]
+      : args.change?.control === 'ratio' || rebuildSchedule
+        ? [...new Set([args.change.control, ...allPaths])]
         : allPaths;
     const controls = configurationDraft ? ['configuration'] : firstRecipe
       ? [args.change?.control || 'recipe']
@@ -2582,7 +2702,9 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     const proposal = typeof proposalStore === 'function' ? await proposalStore({
       uid, coffeeId, slotKey, sessionId: context.sessionId || context.launchContext?.sessionId || context.context?.sessionId || 'agent-session',
       after: validationRecipe, proposalId: artifact.id,
-      ...(hasManualSourceProjection(target.before) ? { expectedDose: target.before.userCoffeeGrams ?? null } : {}),
+      // A review or tasted trial may be a different dose. Compare the
+      // persisted serving to the saved read, never to that working copy.
+      ...(hasManualSourceProjection(resolvedTarget.before) ? { expectedDose: resolvedTarget.before.userCoffeeGrams ?? null } : {}),
     }) : artifact;
     if (context.proposalState) {
       context.proposalState.proposalIssued = true;

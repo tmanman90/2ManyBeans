@@ -19,14 +19,20 @@ export function requestedShopRecipe(value = '') {
   if (/\b(?:compare|explain|difference|without|don't|do not|not|never|why|how|what|which|would you recommend)\b/.test(text)) return null;
   // "25g instead of 8" replaces a dose. "Instead of Glitch" rejects a method.
   if (/\binstead of\b(?! \d+(?:\.\d+)?\s*(?:g|grams?)?\b)/.test(text)) return null;
-  if (!/\b(?:use|try|prepare|brew|make|show|give|want|wanna|let's|do|adapt|scale|switch to)\b/.test(text)) return null;
+  if (!/\b(?:use|try|prepare|brew|make|show|send|give|want|wanna|let's|do|adapt|scale|switch to)\b/.test(text)) return null;
+  // PHILOCOFFEA recommended Kasuya's 2025 video. The small filmed
+  // tasting, Open Bloom and God/Devil each have separate provenance.
+  if (/\bswitch\b/.test(text)
+    && !/\b(?:older|old|original|super|god|devil|open[- ]bloom|70|mameya|glitch|leaves|winton|tokyo|saved|current|another|different|instead|or|versus|vs)\b/.test(text)
+    && (/\b(?:kasuya(?:'s)? (?:(?:new|2025) )?hybrid|the new(?:est)? hybrid|2025 hybrid|kasuya(?:'s)? 2025)\b/.test(text)
+      || (/\bphilocoffea\b/.test(text) && !/\b(?:tasting|filmed|japan|tokyo|8\s*g|one temperature|single.temperature)\b/.test(text)))) return 'kasuya';
   if (/\bswitch\b/.test(text) && /\b(?:japan|japanese|tokyo|filmed|video|the coffeeshop)\b/.test(text)
     && !/\b(?:mameya|glitch|leaves)\b/.test(text)) return 'japan';
   const shops = text.match(/\b(?:mameya|glitch|leaves)\b/g);
   if (shops?.length !== 1) return null;
   if (/\b(?:pinn|origami)\b/.test(text) && /\b(?:kalita|wave)\b/.test(text)) return shops[0];
   if (/\b(?:try|do|brew|use) (?:the )?(?:koffee )?(?:mameya|glitch|leaves)(?:[- ]style)?(?:[.!?]*$| (?:on|with|for)\b)/.test(text)) return shops[0];
-  return /\b(?:mameya|glitch|leaves)(?:'s)?(?:[- ]style)?(?: (?:coffee|v60|kalita|wave|origami|(?:three|five|six|[356])[- ]pour)){0,3} (?:recipe|method|technique|card|guide)\b/.test(text) ? shops[0] : null;
+  return /\b(?:mameya|glitch|leaves)(?:'s)?(?:[- ]style)?(?: (?:coffee|v60(?: 02)?|(?:kalita|wave)(?: 155| 185)?|origami|(?:three|five|six|[356])[- ]pour)){0,3} (?:recipe|method|technique|card|guide)\b/.test(text) ? shops[0] : null;
 }
 
 export function requestedMameyaPourCount(text) {
@@ -34,9 +40,28 @@ export function requestedMameyaPourCount(text) {
   return value ? ({ three: 3, four: 4, five: 5, six: 6 }[value] || Number(value)) : null;
 }
 
+// Resolve a short acceptance only against an unambiguous recommendation in
+// the preceding user turn. Assistant prose cannot select a shop or equipment.
+export function recommendedSwitchFollowup(userText, conversation = []) {
+  const previous = conversation.at(-1)?.role === 'user' && conversation.at(-1)?.content === userText
+    ? conversation.at(-3) : conversation.at(-2);
+  const prior = previous?.role === 'user' ? previous.content || previous.text || '' : '';
+  if (!/\bphilocoffea\b/i.test(prior) || !/\bswitch\b/i.test(prior)
+    || /\b(?:leaves|mameya|glitch|winton|devil|god|iced|open[- ]bloom)\b/i.test(prior)) return null;
+  const explicit = /\b(?:one|recipe|method) (?:that )?they recommended\b/i.test(userText);
+  const acceptance = /\brecommend\w*\b/i.test(prior)
+    && !/\b(?:compare|instead|video|japan|tasting|or|vs|versus)\b/i.test(prior)
+    && /\b(?:make|prepare|show|give|send|try|use|brew|scale|do)(?: me)? (?:that|it)(?: one)?\b/i.test(userText);
+  if ((!explicit && !acceptance) || /\b(?:kalita|wave|classic|sd-?1|espresso|aiden|japan|video|iced|cold|other|tokyo)\b/i.test(userText)
+    || (/\bv\s*60\b/i.test(userText) && !/\bswitch\b/i.test(userText))
+    || requestedShopRecipe(userText + ' Kasuya Hybrid on the Switch') !== 'kasuya') return null;
+  const size = (userText.match(/\bswitch\s*0?([23])\b/i) || prior.match(/\bswitch\s*0?([23])\b/i))?.[1];
+  return { size: size ? '0' + size : null };
+}
+
 export function shopForTurn({ userText, equipmentAnswer, conversation = [], __ruphusMameyaCorrection }) {
   if (__ruphusMameyaCorrection) return 'mameya';
-  if (!equipmentAnswer) return requestedShopRecipe(userText);
+  if (!equipmentAnswer) return requestedShopRecipe(userText) || (recommendedSwitchFollowup(userText, conversation) ? 'kasuya' : null);
   // Only the immediately preceding size question can continue a shop request.
   const previous = conversation.at(-1)?.role === 'user' ? conversation.at(-3) : conversation.at(-2);
   return previous?.role === 'user' ? requestedShopRecipe(previous.content || previous.text) : null;

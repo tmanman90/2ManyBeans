@@ -1,3 +1,4 @@
+import { curatedCoffeeContext } from './ruphusKnowledge.js';
 import { TECHNIQUE_SLOT_KEYS } from '../../src/lib/brewSlots.js';
 import { SHOP_COACHING, POUR_OVER_FEEDBACK, MAMEYA_FEEDBACK, SWITCH_FEEDBACK, WAVE_FEEDBACK } from '../../src/lib/ruphus/shopCoaching.js';
 
@@ -91,7 +92,7 @@ export function buildDynamicEvidenceBlock(evidence = {}) {
   const feedback = pourOver
     ? `\n<POUR_OVER_FEEDBACK>\n${POUR_OVER_FEEDBACK}${classic ? '\n' + MAMEYA_FEEDBACK : onSwitch ? '\n' + SWITCH_FEEDBACK : methodBinding?.slot === 'kalita_hot' ? '\n' + WAVE_FEEDBACK : ''}\n</POUR_OVER_FEEDBACK>`
     : '';
-  const coaching = /\b(?:mameya|glitch|leaves|pinn|origami|switch)\b/i.test(evidence.userText || '') || evidence.equipmentAnswer
+  const coaching = /\b(?:mameya|glitch|leaves|pinn|origami|switch|philocoffea|kasuya)\b/i.test(evidence.userText || '') || evidence.equipmentAnswer
     ? `\n<BREWER_COACHING>\n${SHOP_COACHING}
 For a requested shop recipe, read_technique_options for the user's actual brewer takes priority over creating a first recipe. If already provided, use those options directly. Select only a matching executable option and copy its identifiers into experiment. Use manual_source_technique for sourceOptions, v60_technique for classic V60. Preserve the requested servingDoseGrams. If size is missing, ask only that question. If nothing matches, explain the gap and offer a compatible alternative in text. Do not silently substitute a different method. For a comparison or question, answer without a proposal.\n</BREWER_COACHING>`
     : '';
@@ -113,5 +114,5 @@ For a requested shop recipe, read_technique_options for the user's actual brewer
       ? `The user opened the ${methodBinding.displayName} recipe. Name ${methodBinding.displayName} once in this opening reply so the clue is visible and easy to correct; it is not independent proof of what they brewed.`
       : `The current request concerns ${methodBinding.displayName}.`} Do not substitute, suggest, or ask about another brewer.\n</AUTHORITATIVE_METHOD_TARGET>`
     : '';
-  return `\n<COFFEE_ROTATION_SNAPSHOT>\n${JSON.stringify(snapshot)}\n</COFFEE_ROTATION_SNAPSHOT>\nThe rotation lists recipe methods only. An omitted method or missing numbers do not prove a recipe is absent. Before claiming a recipe is missing or correcting earlier settings, check the exact coffee and method with read_recipe. Distinguish a previous version from the current save. Answer general flavor questions directly without retracting a prior recipe based on the summary.\n<EVIDENCE_LEDGER>\n${JSON.stringify(ledger)}\n</EVIDENCE_LEDGER>\n<LAUNCH_CLUE>\n${JSON.stringify(launch)}\n</LAUNCH_CLUE>\n<TRUSTED_TURN_BINDING>\n${JSON.stringify(turnBinding)}\n</TRUSTED_TURN_BINDING>\n<TRUSTED_METHOD_BINDING>\n${JSON.stringify(methodBinding)}\n</TRUSTED_METHOD_BINDING>${lockedTarget}${conditionalTarget}${lockedMethod}${espressoSetupAuthority}${espressoReceiptAuthority}${proposalReadiness}`;
+  return `\n<COFFEE_ROTATION_SNAPSHOT>\n${JSON.stringify(snapshot)}\n</COFFEE_ROTATION_SNAPSHOT>\nThe rotation lists recipe methods only. An omitted method or missing numbers do not prove a recipe is absent. Before claiming a recipe is missing or correcting earlier settings, check the exact coffee and method with read_recipe. Distinguish a previous version from the current save. Answer general flavor questions directly without retracting a prior recipe based on the summary.\n<EVIDENCE_LEDGER>\n${JSON.stringify(ledger)}\n</EVIDENCE_LEDGER>\n<LAUNCH_CLUE>\n${JSON.stringify(launch)}\n</LAUNCH_CLUE>\n<TRUSTED_TURN_BINDING>\n${JSON.stringify(turnBinding)}\n</TRUSTED_TURN_BINDING>\n<TRUSTED_METHOD_BINDING>\n${JSON.stringify(methodBinding)}\n</TRUSTED_METHOD_BINDING>${lockedTarget}${conditionalTarget}${lockedMethod}${espressoSetupAuthority}${espressoReceiptAuthority}${proposalReadiness}\n${curatedCoffeeContext(evidence)}`;
 }

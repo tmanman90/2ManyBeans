@@ -24,6 +24,17 @@ test('snapshot wins over source dose; measured timing and explicit feedback join
   const projected = projectBrewEvidence([h.attempt], h.coffee.handBrewTimingMemory, [{ attemptId: h.attempt.id, notes: 'Better but still kind of thin' }, { notes: 'Unlinked bitter tasting' }]);
   assert.deepEqual(projected[0].feedback, ['Better but still kind of thin']);
 });
+test('the model can distinguish the note attached to this completed cup from a general tasting', async () => {
+  const h = harness();
+  h.readers.readTastings = async () => [
+    { attemptId: h.attempt.id, notes: 'Sweet and expressive' },
+    { notes: 'Sour' },
+  ];
+  const { recentBrews } = await h.tools.call('read_coffee_evidence', { coffeeRef: 'c1', slot: 'kalita_hot', now });
+  assert.deepEqual(recentBrews[0].feedback, ['Sweet and expressive']);
+  assert.match(recentBrews[0].feedbackSource, /linked to this completed brew/);
+  assert.doesNotMatch(JSON.stringify(recentBrews), /fixture-attempt|\bSour\b/);
+});
 test('never infer a measurement from target, wall time, mismatched dose, skipped or unrelated timing', () => {
   const { attempt, coffee } = fruktFixture();
   for (const event of [{ ...coffee.handBrewTimingMemory[0], attemptId: 'other' }, { ...coffee.handBrewTimingMemory[0], doseGrams: 24 }, { ...coffee.handBrewTimingMemory[0], completionKind: 'skipped' }]) assert.equal(projectBrewEvidence([attempt], [event])[0].actualElapsedMs, null);

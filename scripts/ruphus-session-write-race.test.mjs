@@ -1,9 +1,55 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sessionConversationForProvider, writeActiveSession } from '../api/ruphus-agent.js';
-import { clientSessionWrite, startNewChat, reconcileChatSession } from '../src/lib/ruphus/session.js';
+import { sessionReplayInputs, sessionConversationForProvider, writeActiveSession, persistedMessagesForTurn } from '../api/ruphus-agent.js';
+import { clientSessionWrite, startNewChat, reconcileChatSession, orderedSessionWriter } from '../src/lib/ruphus/session.js';
 
 const message = (id, role = 'user') => ({ id, role, text: id, createdAt: 1000 });
+
+test('a delayed user-only write cannot replace the server answer on that same turn', () => {
+  const request = { ...message('request'), turnId: 'turn' };
+  const pending = { protocolVersion: 1, messages: [request] };
+  const complete = persistedMessagesForTurn({ turnId: 'turn', priorMessages: [request], userText: 'request',
+    turnResult: { ok: true, text: 'here', artifacts: [{ id: 'review' }] } });
+  assert.deepEqual(complete.map(m => m.role), ['user', 'assistant']);
+  const remoteSession = { ...pending, messages: complete };
+  assert.equal(clientSessionWrite(pending, { remoteSession }).skip, true);
+  const other = { ...request, turnId: 'next-turn' };
+  assert.equal(clientSessionWrite({ ...pending, messages: [other] }, { remoteSession }).data.messages.at(-1).turnId, 'next-turn');
+  assert.equal(persistedMessagesForTurn({ turnId: 'next-turn', priorMessages: [request], userText: 'request',
+    turnResult: { ok: true, text: 'here' } }).length, 3);
+});
+
+test('an already persisted question leaves the previous recommendation last for this turn only', () => {
+  const previous = message('try 21 g coffee with 320 g water', 'assistant');
+  const reply = { ...message('yes'), turnId: 't' };
+  const session = { lastActivityAt: 1000, messages: [previous, reply] };
+  const read = turnId => sessionReplayInputs({ session, turnId, now: 1000, conversation: [reply] }).conversation;
+  assert.deepEqual(read('t'), [{ role: 'assistant', content: previous.text }]);
+  assert.equal(read('next').at(-1).content, 'yes');
+  assert.equal(session.messages.length, 2);
+  session.boundaryIndex = 1;
+  assert.deepEqual(read('t'), []);
+});
+
+test('pending chat writes finish in order and a failed transaction does not block a saved receipt', async () => {
+  const events = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const write = orderedSessionWriter('owner', async label => {
+    events.push(label);
+    if (label === 'question') await gate;
+    if (label === 'answer') throw new Error('interrupted');
+  });
+  const question = write('question');
+  const failed = assert.rejects(write('answer'), /interrupted/);
+  const remounted = orderedSessionWriter('owner', label => events.push(label));
+  const saved = remounted('receipt');
+  await orderedSessionWriter('other', () => {})();
+  assert.deepEqual(events, ['question']);
+  release();
+  await Promise.all([question, failed, saved]);
+  assert.deepEqual(events, ['question', 'answer', 'receipt']);
+});
 
 test('local failed-auth turn survives an older remote transcript without replacing server evidence', () => {
   const remote = { protocolVersion: 1, contextRef: { sessionId: 'chat-a' }, messages: [message('earlier')], boundaryIndex: 0, updatedAt: 1000, ledger: { entries: [{ summary: 'server evidence' }] } };

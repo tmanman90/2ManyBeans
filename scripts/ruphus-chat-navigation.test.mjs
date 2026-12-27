@@ -124,6 +124,8 @@ test('a finished cup and a different saved recipe retain independent schedules, 
   assert.equal(brew.recipe.sourceProjection, undefined);
   const same = await readTurn({ brews: [{ ...attempt, snapshot: recipe }] });
   assert.equal(same.link?.dose, 20);
+  const changed = await readTurn({ brews: [{ ...attempt, snapshot: { ...recipe, temperature: { value: 91, unit: 'C' } } }] });
+  assert.equal(changed.link, undefined);
 });
 
 test('local navigation only opens named screens or an unambiguous current read', () => {

@@ -146,6 +146,18 @@ test('qualified references keep hedged identity conditional while imperatives st
   assert.equal(namedHedgeAction.certainty, 'conditional');
 });
 
+test('asking about a previous impression is distinct from guessing the identity of a coffee', () => {
+  const refs = { 'c-a': 'a', 'c-b': 'b' };
+  for (const userText of ['What did I think of my last jar 2 V60?', 'What do you think about jar 2?']) {
+    const binding = bindRuphusTurn({ userText, coffees, refs });
+    assert.equal(binding.status, 'locked');
+    assert.equal(binding.coffeeRef, 'c-b');
+  }
+  for (const userText of ['I think it was jar 2.', 'What did I think of that V60? Maybe jar 2.']) {
+    assert.equal(bindRuphusTurn({ userText, coffees, refs }).certainty, 'conditional');
+  }
+});
+
 test('protective bean clauses do not override positive bean or method focus', () => {
   const refs = { 'c-a': 'a', 'c-b': 'b' };
   const userText = "Use jar 2 for V60. Don't change jar 1's espresso recipe.";

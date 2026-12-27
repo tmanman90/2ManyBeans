@@ -53,6 +53,7 @@ import { reconcileUndoneProposalArtifacts, reconcileUndoneProposalMessages, reco
 import { recoveryForAgentFrame } from '../lib/ruphus/recovery';
 import { RUPHUS_CLIENT_COMMAND_CAPABILITIES, ruphusClientVersion } from '../lib/ruphus/census';
 import { continuePrevious, restoreChatMessage, sessionPresentation, retainActionReceipt } from '../lib/ruphus/session';
+import { recoverSavedReviews, visibleReview } from '../lib/ruphus/proposalArtifacts';
 import { latestBrewAction, latestBrewProposal } from '../lib/ruphusActionIdentity';
 import { chatDestination, resolveChatRecipe } from '../lib/ruphus/chatNavigation';
 import { recipeCardMetadata } from '../lib/ruphus/recipeCardMetadata';
@@ -682,10 +683,12 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     }
   }, [agentEnabled, hydratedContext]);
 
+  const reconciledRecords = useRef(null);
   useEffect(() => {
-    if (!agentEnabled || !hydratedArtifacts?.length) return;
+    if (!agentEnabled || !dataLoaded || isIntroState || !hydratedArtifacts?.length || reconciledRecords.current === hydratedArtifacts) return;
+    reconciledRecords.current = hydratedArtifacts;
     const canonical = new Map(hydratedArtifacts.map(artifact => [artifact.id, artifact]));
-    setMessages(previous => reconcileUndoneProposalHistory(previous).map(message => ({
+    setMessages(previous => recoverSavedReviews(reconcileUndoneProposalHistory(previous), hydratedArtifacts, beans, uid).map(message => ({
       ...message,
       artifacts: Array.isArray(message.artifacts)
         ? message.artifacts.map(artifact => {
@@ -694,7 +697,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         })
         : message.artifacts,
     })));
-  }, [agentEnabled, hydratedArtifacts]);
+  }, [agentEnabled, hydratedArtifacts, beans, dataLoaded, uid, isIntroState]);
 
   // Revokes a URL if it's a blob: URL. No-op for data: URLs and anything else.
   const safeRevokeBlobUrl = (url) => {
@@ -1078,7 +1081,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     }
   };
 
-  const commitAssistantMessage = (assistantMsg) => {
+  const commitAssistantMessage = (assistantMsg, metadata) => {
     setMessages(prev => {
       const updated = [...prev, assistantMsg];
       if (!agentEnabled && updated.length > MAX_DISPLAY_MESSAGES) {
@@ -1088,7 +1091,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
         persist(threadForPersistence(trimmed));
         return trimmed;
       }
-      persist(threadForPersistence(updated), agentEnabled ? { protocolVersion: 1, contextRef: agentContextRef.current } : {});
+      persist(threadForPersistence(updated), metadata || (agentEnabled ? { protocolVersion: 1, contextRef: agentContextRef.current } : {}));
       return updated;
     });
   };
@@ -1178,10 +1181,11 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
     // The recipe launch session ID marks the first turn in this thread.
     const launchTurnId = !retryTurn && agentContextOverride?.surface === 'recipe_kalita_v60'
       ? agentContextOverride.sessionId : null;
+    const pendingTurnId = launchTurnId || (agentEnabled ? crypto.randomUUID() : null);
     // Build display message
     const displayMsg = retryTurn?.displayMsg || {
       id: crypto.randomUUID(),
-      ...(launchTurnId ? { turnId: launchTurnId } : {}),
+      ...(pendingTurnId ? { turnId: pendingTurnId } : {}),
       role: 'user',
       content: text,
       photos: turnPhotos.map(p => p.previewUrl),
@@ -1243,7 +1247,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
 
     const sendAgentTurn = async (contextOverride = null, userEvidence = text, conversation = previousApiMessages) => {
       if (!isCurrentTurn()) return;
-      const turnId = launchTurnId || crypto.randomUUID();
+      const turnId = pendingTurnId || crypto.randomUUID();
       const startingContext = contextOverride || agentContextOverride || agentContextRef.current || agentContext;
       const sessionId = startingContext.sessionId || agentSessionIdRef.current || crypto.randomUUID();
       let contextRef = { ...startingContext, sessionId };
@@ -1279,11 +1283,10 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
       const assistant = newMessage({ role: 'assistant', content: agentTextRef.current || result.text || '', turnId, artifacts: agentArtifactsRef.current });
       // Keep this shortcut out of stored chat and future model input.
       liveBrewTurn.current = { turnId, uid, recipeLink: assistant.artifacts?.length ? null : recipeLink };
-      commitAssistantMessage(assistant);
-      apiMessages.current = [...apiMessages.current, { role: 'assistant', content: assistant.content }].slice(-MAX_API_MESSAGES);
-      persist(threadForPersistence([...messages, displayMsg, assistant]), {
+      commitAssistantMessage(assistant, {
         protocolVersion: 1, contextRef, turns: [{ id: turnId, status: 'completed' }],
       });
+      apiMessages.current = [...apiMessages.current, { role: 'assistant', content: assistant.content }].slice(-MAX_API_MESSAGES);
       setAgentText(''); agentTextRef.current = ''; agentArtifactsRef.current = []; setAgentArtifacts([]); setAgentFrame(null);
     };
 
@@ -1831,7 +1834,7 @@ export const ChatTab = ({ beans, tastings, addBean, updateBean, saveHandBrewTimi
                       </div>
                     </section>
                   )}
-                  <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>{(msg.artifacts || []).map(artifact => <ArtifactRenderer key={artifact.id} artifact={artifact} onAction={mutationEnabled ? handleRuphusAction : undefined} onEspressoAction={handleRuphusAction} onPreview={openRecipePreview} onInspect={handleHistoricalProposalInspect} actionPending={Boolean(ruphusActionPending)} />)}</div></RuphusMessage> : <ChatMessage
+                  <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>{(msg.artifacts || []).map(artifact => <ArtifactRenderer key={artifact.id} artifact={visibleReview(artifact, dataLoaded ? beans : null)} onAction={mutationEnabled ? handleRuphusAction : undefined} onEspressoAction={handleRuphusAction} onPreview={openRecipePreview} onInspect={handleHistoricalProposalInspect} actionPending={Boolean(ruphusActionPending)} />)}</div></RuphusMessage> : <ChatMessage
                   msg={msg}
                   onRetryErrored={handleRetryErrored}
                   recipeActions={{

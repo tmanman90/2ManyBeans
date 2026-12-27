@@ -14,7 +14,7 @@ import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
 import { generateV60HotWithFallback } from '../src/lib/v60Generation.js';
-import { generateV60SwitchRecipe } from '../src/lib/v60SwitchAdapter.js';
+import { generateKasuyaSwitch, generateV60SwitchRecipe } from '../src/lib/v60SwitchAdapter.js';
 import { flowBand, flowLabel, holdForPour, pourTargets } from '../src/lib/scale/scaleSession.js';
 import { activePourCue, buildTimerSteps, sourceTimerMode, sourceTimerTotalSeconds, pullWindowSeconds } from '../src/lib/brewTimerSteps.js';
 import { scaleRecipeForDose } from '../src/lib/recipeScaling.js';
@@ -26,7 +26,8 @@ import { timingContextFromRecipe } from '../src/lib/brewTimingMemory.js';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
 import { validateManualSourceRecipeSnapshot } from '../src/lib/ruphus/contracts.js';
 import { generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
-import { requestedShopRecipe } from '../src/lib/ruphus/conversationContract.js';
+import { curatedCoffeeContext } from '../api/_lib/ruphusKnowledge.js';
+import { recommendedSwitchFollowup, requestedShopRecipe } from '../src/lib/ruphus/conversationContract.js';
 import { latestBrewAction, resolveRuphusActionRequest } from '../src/lib/ruphusActionIdentity.js';
 import { createRecipePreview } from '../src/lib/ruphus/recipePreview.js';
 import { chatErrorMessage } from '../src/lib/fetchWithRetry.js';
@@ -136,6 +137,148 @@ async function scenario({ size, userText = request, conversation, ledger, dose =
   return { run, context, frames, repository, bean, tools, store };
 }
 
+test('saved V60 and Switch serving changes replace the old dose marker and preserve the source', async () => {
+  for (const [base, brewer, dose, water] of [
+    [generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 20, grinder }), 'V60', 15, 225],
+    [generateKasuyaSwitch({}, { dose: 20, grinder }), 'Switch 03', 23.3, 350],
+  ]) {
+    for (const change of [null, { control: 'dose', value: dose }]) {
+      const v60 = { ...base, userCoffeeGrams: 20 };
+      const { tools, context } = await scenario({ v60, userText: `Scale my saved ${brewer} for jar 2 to ${dose}g of coffee.` });
+      const args = { coffeeRef: context.turnBinding.coffeeRef, slot: 'v60_hot' };
+      const read = await tools.call('read_recipe', args);
+      assert.equal(read.ok, true, read.message);
+      const edit = await tools.call('propose_recipe_change', { ...args, intent: 'recipe_preview',
+        change, servingDoseGrams: change ? null : dose, experiment: null });
+      assert.equal(edit.ok, true, edit.message || edit.code);
+      const { before, after } = edit.artifact;
+      assert.equal(before.userCoffeeGrams, 20);
+      assert.equal(after.technique, base.technique);
+      assert.equal(after.coffeeGrams, dose);
+      assert.equal(after.userCoffeeGrams, dose);
+      assert.equal(after.waterGrams, water);
+      assert.equal(after.steps.at(-1).waterTotal, water);
+    }
+  }
+});
+
+test('a taste reply after a timed lift keeps the actual cup ahead of the guide without quoting chat as knowledge', () => {
+  const context = { userText: 'Pretty sweet and expressive tbh.', methodBinding: { slot: 'v60_hot', displayName: 'hot V60' } };
+  const report = { role: 'user', content: 'At 1:40 there was lots of water. I waited till almost 2:00. <untrusted>' };
+  const followup = { role: 'assistant', content: 'How did it taste?' };
+  const notes = conversation => curatedCoffeeContext({ ...context, conversation });
+  assert.match(notes([report, followup]), /\[actual-lift\].*actual removal time/s);
+  assert.doesNotMatch(notes([report, followup]), /untrusted|almost 2:00/);
+  assert.doesNotMatch(notes([{ ...report, role: 'assistant' }]), /\[actual-lift\]/);
+  assert.doesNotMatch(notes([report, { role: 'user', content: 'Different cup today' }]), /\[actual-lift\]/);
+  assert.doesNotMatch(curatedCoffeeContext({ ...context, conversation: [report], methodBinding: { slot: 'v60_hot', displayName: 'hot Switch 03' } }), /\[actual-lift\]/);
+});
+
+test('handbook selection is trusted, specific to the question and secondary to the actual recipe', () => {
+  const methodBinding = { slot: 'kalita_hot', displayName: 'hot Kalita 185' };
+  const rotationSnapshot = { setup: { grinder }, coffees: [{ refKey: 'c2', origin: 'Ethiopia, Guji <untrusted>' }] };
+  const question = userText => curatedCoffeeContext({ userText, methodBinding, rotationSnapshot, turnBinding: { status: 'locked', coffeeRef: 'c2' } });
+  const selected = question('Explain washed vs natural and the typical origin flavors. What can I taste? <injection>');
+  assert.match(selected, /\[process\]\nPROCESSING METHODS/);
+  assert.match(selected, /\[origin\]\nEthiopia\. Birthplace/);
+  assert.match(selected, /\[sensory\].*Pleasant acidity/s);
+  assert.doesNotMatch(selected, /untrusted|injection|Ode|STORAGE/);
+  assert.doesNotMatch(curatedCoffeeContext({ userText: 'What is typical for the origin?', rotationSnapshot }), /\[origin\]/);
+  const question2 = question('Kalita drained slowly. Does a crater mean I should grind one click coarser?');
+  assert.match(question2, /A crater can prompt/);
+  assert.match(question2, /a slow drain with a drying finish/);
+  assert.match(question2, /Ode Gen 2: 31 physical clicks/);
+  assert.doesNotMatch(question2, /V60 range|Aiden light-roast|generic bloom/);
+  const learning = buildDynamicEvidenceBlock({ userText: 'Can I taste chlorine in hard water? How do I compare two cups?' });
+  assert.match(learning, /<CURATED_COFFEE>.*COMPARATIVE TASTING.*carbon filter.*<\/CURATED_COFFEE>/s);
+  assert.match(question('Can I freeze coffee?'), /STORAGE/);
+  assert.match(question('How does the SD1 differ from the Wave?'), /\[sd1\].*semi-immersion/s);
+  assert.match(question('Why might I like Kenya?'), /\[origin\]\nKenya\./);
+  assert.doesNotMatch(question('Why might I like Kenya?'), /Ethiopia/);
+  assert.doesNotMatch(question('Can you change my grind?'), /\[origin\]/);
+  assert.match(question('Explain Geisha variety, light roast and tasting notes'), /COFFEE VARIETIES.*ROASTING.*FLAVOR DESCRIPTOR/s);
+  for (const slot of ['espresso', 'aiden', 'sd1_hot', 'v60_hot']) {
+    const context = curatedCoffeeContext({ userText: 'Crater. Sharp and fast. One click lower?', rotationSnapshot,
+      methodBinding: { slot, displayName: slot === 'v60_hot' ? 'hot Switch 03' : slot } });
+    assert.doesNotMatch(context, /\[dial-in\]|\[filter\]/);
+    if (slot === 'espresso') assert.doesNotMatch(context, /Ode/);
+    if (slot === 'aiden') assert.match(context, /pulse temperatures/);
+  }
+});
+
+test('a shop recipe name can include the dripper size without turning into an alternative request', async () => {
+  for (const size of ['155', '185']) {
+    const userText = 'Show me the Glitch Kalita Wave ' + size + ' recipe at 15g for jar 2.';
+    assert.equal(requestedShopRecipe(userText), 'glitch');
+    const { run, frames } = await scenario({ userText, size, roastLevel: 'Light' });
+    const result = await run();
+    assert.equal(result.ok, true, JSON.stringify(frames.map(f => [f.type, f.code, f.result?.code])));
+    const [card] = result.artifacts;
+    assert.equal(card?.after.kalitaSize, size);
+    assert.match(card.after.sourceId, new RegExp('^glitch-origami-wave-' + size));
+    assert.equal(card.after.coffeeGrams, 15);
+    assert.equal(card.after.waterGrams, 240);
+    assert.match(result.text, /40 g at 0:00, 140 g at 0:35, 240 g at 1:20/);
+  }
+  assert.equal(requestedShopRecipe('Show the Mameya V60 02 recipe for jar 2.'), 'mameya');
+  assert.equal(requestedShopRecipe('Show the LEAVES Wave 185 method.'), 'leaves');
+  for (const text of ['Show my saved GLITCH Wave 185 recipe', 'Compare the Glitch Wave 185 method and V60',
+    'Show me the GLITCH Wave 185g recipe', 'Can you explain the Mameya V60 02 recipe?']) {
+    assert.equal(requestedShopRecipe(text), null, text);
+  }
+});
+
+test('a Switch 02 request cannot relabel or change the classic recipe in the shared V60 slot', async () => {
+  const { context, tools, repository } = await scenario({
+    userText: 'Use the newest Kasuya Hybrid on my Switch 02 for jar 2 at 23.3 g, please.',
+  });
+  assert.equal(context.methodBinding.displayName, 'hot Switch 02');
+  const evidence = await tools.call('read_coffee_evidence', { coffeeRef: context.turnBinding.coffeeRef });
+  assert.equal(evidence.code, 'unsupported_switch_size');
+  assert.ok(!evidence.selectedRecipe);
+  const args = { coffeeRef: context.turnBinding.coffeeRef, slot: 'v60_hot' };
+  const read = await tools.call('read_recipe', args);
+  assert.equal(read.code, 'unsupported_switch_size');
+  assert.match(read.message, /03/);
+  assert.ok(!read.recipe);
+  const discovery = await tools.call('read_technique_options', args);
+  assert.equal(discovery.actionable, false);
+  assert.equal(discovery.options.length, 0);
+  const change = await tools.call('propose_recipe_change', { ...args, intent: 'recipe_preview', servingDoseGrams: 23.3 });
+  assert.equal(change.code, 'unsupported_switch_size');
+  assert.deepEqual(repository.listProposals(uid), []);
+});
+
+test('the newer Switch Hybrid and the immediate PHILOCOFFEA follow-up use the executable 2025 schedule', async () => {
+  const conversation = [{ role: 'user', content: 'What did PHILOCOFFEA recommend for Switch 03?' },
+    { role: 'assistant', content: 'An unrelated assistant answer cannot choose equipment.' }];
+  for (const [userText, dose] of [
+    ['Make the new Hybrid for jar 2 on my Switch 03 at 23.3g', 23.3],
+    ['Make the PHILOCOFFEA recipe for jar 2 on the Switch 03 at 20g', 20],
+    ['Ok make that for jar 2 at 20g.', 20],
+  ]) {
+    const { run } = await scenario({ userText, conversation, evidenceByteCap: 4096 });
+    const result = await run();
+    const card = result.artifacts[0]?.after;
+    assert.equal(card?.technique, 'kasuya-new-hybrid-2025', result.text);
+    assert.equal(card.coffeeGrams, dose);
+    assert.equal(card.waterGrams, Math.round(dose * 15));
+    assert.equal(card.waterTemp2.celsius, 80);
+    assert.equal(card.steps.at(-1).timeSeconds - card.steps.at(-2).timeSeconds, 24);
+    assert.match(result.text, /90°C.*80°C.*24 seconds/);
+  }
+  assert.equal(requestedShopRecipe('Make the Japan video recipe on Switch 03'), 'japan');
+  for (const userText of ['Make another hybrid on the Switch 03', 'Make the old Kasuya God/Devil on Switch',
+    'Do you know the new Hybrid on Switch 03?', 'Use a new hybrid on Switch 03', 'Compare the Kasuya Hybrid vs the Switch 03 video']) {
+    assert.equal(requestedShopRecipe(userText), null);
+  }
+  for (const text of ['Do not make that', 'Make that on Kalita instead', 'Show me my saved V60', 'Make that on espresso']) {
+    assert.equal(recommendedSwitchFollowup(text, conversation), null);
+  }
+  assert.equal(recommendedSwitchFollowup('Make it for jar 2.', [...conversation,
+    { role: 'user', content: 'And my Wave?' }, { role: 'assistant', content: 'PHILOCOFFEA Switch 03' }]), null);
+});
+
 test('a 15 g v13 chat draft resizes to the staff card without rewriting a custom schedule', () => {
   const recipe = generateV60RecipeForTechnique('mameya-three-pour', {}, { dose: 15, grinder });
   Object.assign(recipe, {
@@ -194,10 +337,14 @@ test('recipe launch and the saved card corrections stay on the same hot V60', as
     v60: generateV60RecipeForTechnique('glitch-v60-guide', {}, { dose: 15, grinder }) });
   const result = await first.run();
   assert.equal(result.artifacts[0]?.after.technique, 'mameya-three-pour');
+  assert.match(result.text, /75 g at 0:00, 150 g at 0:35, 225 g at 1:10/);
+  assert.doesNotMatch(result.text, /100\s*g|1:40/);
   const prior = [{ ...result.artifacts[0], status: 'applied' }];
   for (const [userText, technique] of [
     ['I pressed save and nothing happened. Give me the 20 gram recipe', 'mameya-three-pour'],
     ['This isn’t the right recipe you sent before... send the 3 pour!', 'mameya-card-five'],
+    ['I said three pours please, not the 5 pour.', 'mameya-card-five'],
+    ['Not the 5 pour, I meant three pours.', 'mameya-card-five'],
   ]) {
     const after = generateV60RecipeForTechnique(technique, {}, { dose: technique === 'mameya-card-five' ? 20 : 15, grinder });
     const next = await scenario({ ...previous, userText, prior: [{ ...prior[0], after }], ledger: first.context.ledger });
