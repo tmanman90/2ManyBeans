@@ -93,6 +93,8 @@ export const fonts = {
 
 // Modular type scale (px). Use for consistent hierarchy across screens.
 // Fraunces gets negative tracking at display sizes for optical tightness.
+export const brewSize = px => `calc(${px} * var(--brew-unit, 1px))`;
+
 export const type = {
   display: { fontFamily: "'Fraunces', 'Playfair Display', serif", fontSize: 34, fontWeight: 600, lineHeight: 1.04, letterSpacing: "-0.022em" },
   h1:      { fontFamily: "'Fraunces', 'Playfair Display', serif", fontSize: 26, fontWeight: 600, lineHeight: 1.1,  letterSpacing: "-0.018em" },

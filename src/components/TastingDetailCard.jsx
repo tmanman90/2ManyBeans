@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Share2, Pencil, Trash2, Sparkles } from 'lucide-react';
-import { C, fonts, type, glass, shadows, radius } from '../styles/theme';
+import { C, fonts, type, glass, shadows, radius, brewSize } from '../styles/theme';
 import { m } from '../lib/motion';
 import { useReducedMotion, useDragControls } from 'framer-motion';
 import { StarRating } from './StarRating';
@@ -36,10 +36,10 @@ function ActionBtn({ icon, label, danger, onClick }) {
       whileTap={{ scale: 0.95 }}
       transition={{ type: 'spring', stiffness: 600, damping: 28 }}
       style={{
-        flex: '1 0 64px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5,
+        flex: `1 0 ${brewSize(64)}`, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5,
         padding: '11px 6px', background: C.bgDeep, border: `1px solid ${C.hairline}`, borderRadius: radius.md,
         cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
-        color: danger ? C.redText : C.textMuted, fontFamily: fonts.body, fontWeight: 700, fontSize: 11, letterSpacing: '0.03em',
+        color: danger ? C.redText : C.textMuted, fontFamily: fonts.body, fontWeight: 700, fontSize: brewSize(11), letterSpacing: '0.03em',
       }}
     >
       <span style={{ display: 'inline-flex', color: danger ? C.redText : C.text }}>{icon}</span>
@@ -139,10 +139,10 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
         </div>
         <div style={{ flex: 1, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' }}>
           <div style={{ padding: '4px 22px 0', textAlign: 'center' }}>
-            <div style={{ ...type.label, color: C.textMuted }}>{bean?.roaster || 'Tasting'}</div>
-            <div style={{ ...type.h1, color: C.text, marginTop: 3 }}>{bean?.name || 'Tasting'}</div>
-            <div style={{ ...type.caption, color: C.textMuted, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{formatDate(tasting.date)}</div>
-            {tasting.cupContext && <div style={{ ...type.caption, color: C.textMuted, marginTop: 5 }}>{describeCupContext(tasting.cupContext).join(' · ')}</div>}
+            <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted }}>{bean?.roaster || 'Tasting'}</div>
+            <div style={{ ...type.h1, fontSize: brewSize(type.h1.fontSize), overflowWrap: "anywhere", color: C.text, marginTop: 3 }}>{bean?.name || 'Tasting'}</div>
+            <div style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{formatDate(tasting.date)}</div>
+            {tasting.cupContext && <div style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted, marginTop: 5 }}>{describeCupContext(tasting.cupContext).join(' · ')}</div>}
           </div>
           {radarScores(tasting) && <div style={{ padding: '10px 16px 4px' }}>
             <FlavorRadar tasting={tasting} size={252} />
@@ -151,7 +151,7 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '10px 22px 6px' }}>
             {tasting.rating ? <StarRating value={tasting.rating} size={24} /> : null}
             {tasting.oneWord && (
-              <div style={{ fontFamily: fonts.heading, fontStyle: 'italic', fontSize: 26, fontWeight: 600, color: C.accentDark, lineHeight: 1.1, textAlign: 'center', letterSpacing: '-0.01em' }}>
+              <div style={{ fontFamily: fonts.heading, fontStyle: 'italic', fontSize: brewSize(26), fontWeight: 600, color: C.accentDark, lineHeight: 1.1, textAlign: 'center', letterSpacing: '-0.01em' }}>
                 “{tasting.oneWord}”
               </div>
             )}
@@ -160,12 +160,12 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
           {/* organized flavor rows */}
           {rows.length > 0 && (
             <div style={{ padding: '12px 20px 4px' }}>
-              <div style={{ ...type.label, color: C.textMuted, marginBottom: 8 }}>Flavor notes</div>
+              <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted, marginBottom: 8 }}>Flavor notes</div>
               <div>
                 {rows.map(([k, label], i) => (
-                  <m.div key={k} {...reveal(i)} style={{ display: 'flex', gap: 14, alignItems: 'baseline', padding: '11px 0', borderBottom: i < rows.length - 1 ? `1px solid ${C.hairline}` : 'none' }}>
-                    <div style={{ ...type.label, color: C.textMuted, width: 88, flexShrink: 0 }}>{label}</div>
-                    <div style={{ ...type.body, color: C.text, flex: 1, lineHeight: 1.45 }}>{tasting[k]}</div>
+                  <m.div key={k} {...reveal(i)} style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', alignItems: 'baseline', padding: '11px 0', borderBottom: i < rows.length - 1 ? `1px solid ${C.hairline}` : 'none' }}>
+                    <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted, width: brewSize(88), flexShrink: 0 }}>{label}</div>
+                    <div style={{ ...type.body, fontSize: brewSize(14), color: C.text, flex: `1 1 ${brewSize(135)}`, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.45 }}>{tasting[k]}</div>
                   </m.div>
                 ))}
               </div>
@@ -175,7 +175,7 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
           {/* flavors — their own element (chips) */}
           {flavorList.length > 0 && (
             <div style={{ padding: '12px 20px 4px' }}>
-              <div style={{ ...type.label, color: C.textMuted, marginBottom: 8 }}>Flavors</div>
+              <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted, marginBottom: 8 }}>Flavors</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
                 {flavorList.map(f => (
                   <span key={f} style={{ background: C.accentSoft, color: C.accentDark, borderRadius: radius.pill, padding: '6px 12px', fontFamily: fonts.body, fontWeight: 700, fontSize: 12.5, textTransform: 'capitalize' }}>{f}</span>
@@ -187,8 +187,8 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
           {/* your notes — the user's own-words reflection */}
           {reflection && (
             <div style={{ padding: '12px 20px 4px' }}>
-              <div style={{ ...type.label, color: C.textMuted, marginBottom: 8 }}>Your notes</div>
-              <div style={{ fontFamily: fonts.heading, fontStyle: 'italic', fontSize: 16, color: C.text, lineHeight: 1.5, background: C.cream, border: `1px solid ${C.borderLight}`, borderRadius: radius.md, padding: '14px 16px' }}>
+              <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted, marginBottom: 8 }}>Your notes</div>
+              <div style={{ fontFamily: fonts.heading, fontStyle: 'italic', fontSize: brewSize(16), color: C.text, lineHeight: 1.5, background: C.cream, border: `1px solid ${C.borderLight}`, borderRadius: radius.md, padding: '14px 16px' }}>
                 “{reflection}”
               </div>
             </div>
@@ -197,7 +197,7 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
           {onOpenBrew && brewSessionId && bean?.id && <div style={{ padding: '12px 20px 0' }}>
             <button type="button" onClick={() => onOpenBrew(bean.id, brewSessionId)}
               style={{ width: '100%', minHeight: 46, background: C.card, border: '1px solid ' + C.border,
-                color: C.accentDark, borderRadius: radius.md, font: '600 16px ' + fonts.body, cursor: 'pointer' }}>
+                color: C.accentDark, borderRadius: radius.md, font: '600 ' + brewSize(16) + ' ' + fonts.body, cursor: 'pointer' }}>
               View brew
             </button>
           </div>}

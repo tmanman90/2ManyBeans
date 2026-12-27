@@ -1,10 +1,10 @@
 import { MessageCircle } from 'lucide-react';
-import { C, fonts, radius, glass } from '../styles/theme';
+import { C, fonts, radius, glass, brewSize } from '../styles/theme';
 
 export function BrewActions({ onChat, onStartTasting, onDone, saving }) {
   const button = {
-    font: '600 16px ' + fonts.body, border: '1px solid ' + C.border, background: glass.sheet,
-    color: C.text, borderRadius: radius.md, minHeight: 48, padding: '10px 12px', cursor: 'pointer',
+    font: '600 ' + brewSize(16) + ' ' + fonts.body, border: '1px solid ' + C.border, background: glass.sheet,
+    color: C.text, borderRadius: radius.md, minHeight: 48, padding: '10px 8px', cursor: 'pointer',
   };
   const primary = {
     ...button, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8,
@@ -16,7 +16,7 @@ export function BrewActions({ onChat, onStartTasting, onDone, saving }) {
       {onChat && <button type="button" onClick={onChat} style={primary}>
         <MessageCircle aria-hidden size={20} /> Chat with Ruphus
       </button>}
-      <div style={{ display: 'grid', gap: 8, gridTemplateColumns: onChat && onStartTasting ? 'minmax(0, 2fr) minmax(72px, 1fr)' : '1fr' }}>
+      <div style={{ display: 'grid', gap: 8, gridTemplateColumns: onChat && onStartTasting ? 'minmax(0, 2fr) minmax(min(40%, ' + brewSize(72) + '), 1fr)' : '1fr' }}>
         {onStartTasting && <button type="button" onClick={onStartTasting} style={onChat ? button : primary}>
           {onChat ? 'Guided tasting' : 'Start Tasting Session'}
         </button>}

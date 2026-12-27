@@ -4,7 +4,7 @@
 
 import { useEffect } from 'react';
 import { BrewActions } from '../BrewActions';
-import { C, fonts, radius } from '../../styles/theme';
+import { C, fonts, radius, brewSize } from '../../styles/theme';
 import { haptic } from '../../lib/haptics';
 import { formatMMSS } from '../../hooks/useBrewTimer';
 
@@ -54,10 +54,10 @@ export function PourChart({ summary, lastCurve }) {
 
 function Stat({ value, label, detail, detailColor = C.greenText }) {
   return (
-    <div style={{ background: C.card, border: `1px solid ${C.hairline}`, borderRadius: 14, padding: '9px 4px', textAlign: 'center', minWidth: 0 }}>
-      <div style={{ fontFamily: fonts.heading, fontSize: 19, fontWeight: 600, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em', color: C.text }}>{value}</div>
-      <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.textMuted, marginTop: 2 }}>{label}</div>
-      {detail && <div style={{ fontSize: 11, fontWeight: 700, color: detailColor, marginTop: 1 }}>{detail}</div>}
+    <div style={{ background: C.card, border: `1px solid ${C.hairline}`, borderRadius: 14, padding: '9px 4px', textAlign: 'center', minWidth: 0, flex: `1 1 ${brewSize(72)}` }}>
+      <div style={{ fontFamily: fonts.heading, fontSize: brewSize(19), fontWeight: 600, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em', color: C.text }}>{value}</div>
+      <div style={{ fontSize: brewSize(10), fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.textMuted, marginTop: 2 }}>{label}</div>
+      {detail && <div style={{ fontSize: brewSize(11), fontWeight: 700, color: detailColor, marginTop: 1 }}>{detail}</div>}
     </div>
   );
 }
@@ -76,13 +76,13 @@ export function ScaleSummary({ summary, lastCurve, totalElapsedMs, bean, device,
       position: 'absolute', inset: 0, zIndex: 2, background: C.bg, overflowY: 'auto', fontFamily: fonts.body,
       padding: '8px 20px calc(20px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column',
     }}>
-      <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.10em', textTransform: 'uppercase', color: saveState === 'failed' ? C.redText : C.greenText, textAlign: 'center', marginTop: 6 }}>{eyebrow}</div>
-      <h1 style={{ fontFamily: fonts.heading, fontSize: 30, fontWeight: 600, textAlign: 'center', letterSpacing: '-0.02em', margin: '4px 0 0', color: C.text }}>{formatMMSS(totalElapsedMs)} brew</h1>
-      <div style={{ textAlign: 'center', color: C.textMuted, fontSize: 14, fontWeight: 600, marginTop: 2 }}>
+      <div style={{ fontSize: brewSize(12), fontWeight: 800, letterSpacing: '0.10em', textTransform: 'uppercase', color: saveState === 'failed' ? C.redText : C.greenText, textAlign: 'center', marginTop: 6 }}>{eyebrow}</div>
+      <h1 style={{ fontFamily: fonts.heading, fontSize: brewSize(30), fontWeight: 600, textAlign: 'center', letterSpacing: '-0.02em', margin: '4px 0 0', color: C.text }}>{formatMMSS(totalElapsedMs)} brew</h1>
+      <div style={{ textAlign: 'center', color: C.textMuted, fontSize: brewSize(14), fontWeight: 600, marginTop: 2 }}>
         {[bean?.name, deviceLabel].filter(Boolean).join(' · ')}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6, marginTop: 14 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', flexShrink: 0, gap: 6, marginTop: 14 }}>
         <Stat
           value={`${Math.round(summary.finalWaterG)} g`}
           label="Water"
@@ -99,7 +99,7 @@ export function ScaleSummary({ summary, lastCurve, totalElapsedMs, bean, device,
       {saveState === 'failed' && (
         <button type="button" onClick={onRetrySave} style={{ alignSelf: 'center', minHeight: 44, marginTop: 12, padding: '9px 14px', borderRadius: radius.pill, border: `1px solid ${C.red}55`, background: C.redBg, color: C.redText, fontWeight: 700, cursor: 'pointer' }}>Try Again</button>
       )}
-      {saveState === 'ephemeral' && <div style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, textAlign: 'center', marginTop: 10 }}>Not saved for this quick recipe</div>}
+      {saveState === 'ephemeral' && <div style={{ fontSize: brewSize(11), fontWeight: 600, color: C.textMuted, textAlign: 'center', marginTop: 10 }}>Not saved for this quick recipe</div>}
 
       <div style={{ marginTop: 'auto', paddingTop: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <BrewActions saving={saveState === 'saving' || !saveState} onChat={onChat} onStartTasting={onStartTasting} onDone={onDone} />
@@ -112,7 +112,7 @@ export function PourBreakdown({ summary, lastCurve }) {
   return (
     <>
       <div style={{ background: C.card, border: `1px solid ${C.hairline}`, borderRadius: 18, padding: '12px 12px 8px', marginTop: 8 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 11, fontWeight: 700, color: C.textMuted, marginBottom: 4 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: brewSize(11), fontWeight: 700, color: C.textMuted, marginBottom: 4 }}>
           <span><i style={{ display: 'inline-block', width: 14, borderTop: `2.5px solid ${C.accent}`, verticalAlign: 'middle', marginRight: 4 }} />Poured</span>
           <span><i style={{ display: 'inline-block', width: 14, borderTop: `2px dashed ${C.textMuted}`, verticalAlign: 'middle', marginRight: 4 }} />Targets</span>
           <span><i style={{ display: 'inline-block', width: 14, borderTop: `6px solid ${C.green}`, verticalAlign: 'middle', marginRight: 4 }} />Flow</span>
@@ -121,30 +121,32 @@ export function PourBreakdown({ summary, lastCurve }) {
         <PourChart summary={summary} lastCurve={lastCurve} />
       </div>
 
-      <table aria-label="Pour targets and measurements" style={{ width: '100%', borderCollapse: 'collapse', marginTop: 10, fontSize: 13, fontVariantNumeric: 'tabular-nums', color: C.text }}>
-        <thead>
-          <tr>
-            {['Pour', 'Target', 'Poured', 'Reached'].map((head, index) => (
-              <th key={head} scope="col" style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase', color: C.textMuted, textAlign: index ? 'right' : 'left', padding: '0 4px 4px' }}>{head}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {summary.perStep.map((step, index) => {
-            const measured = Number.isFinite(step.actualG);
-            const off = measured && Math.abs(step.actualG - (step.targetG ?? 0)) > 5;
-            const cell = { padding: '6px 4px', borderTop: `1px solid ${C.hairline}`, textAlign: 'right', fontWeight: 700 };
-            return (
-              <tr key={index}>
-                <th scope="row" style={{ ...cell, textAlign: 'left' }}>{index === 0 ? 'Bloom' : `Pour ${index + 1}`}</th>
-                <td style={cell}>{step.targetG}</td>
-                <td style={{ ...cell, color: !measured ? C.textMuted : off ? C.accentDark : C.greenText }}>{measured ? Math.round(step.actualG) : '--'}</td>
-                <td style={cell}>{Number.isFinite(step.reachedAtSec) ? formatMMSS(step.reachedAtSec * 1000) : '--'}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="brew-pours" style={{ overflowX: 'auto', flexShrink: 0, fontSize: brewSize(13) }}>
+        <table aria-label="Pour targets and measurements" style={{ width: '100%', borderCollapse: 'collapse', whiteSpace: 'nowrap', marginTop: 10, fontSize: 'inherit', fontVariantNumeric: 'tabular-nums', color: C.text }}>
+          <thead>
+            <tr>
+              {['Pour', 'Target', 'Poured', 'Reached'].map((head, index) => (
+                <th key={head} scope="col" style={{ fontSize: brewSize(11), fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase', color: C.textMuted, textAlign: index ? 'right' : 'left', padding: '0 4px 4px' }}>{head}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {summary.perStep.map((step, index) => {
+              const measured = Number.isFinite(step.actualG);
+              const off = measured && Math.abs(step.actualG - (step.targetG ?? 0)) > 5;
+              const cell = { padding: '6px 4px', borderTop: `1px solid ${C.hairline}`, textAlign: 'right', fontWeight: 700 };
+              return (
+                <tr key={index}>
+                  <th scope="row" style={{ ...cell, textAlign: 'left' }}>{index === 0 ? 'Bloom' : `Pour ${index + 1}`}</th>
+                  <td data-label="Target" style={cell}>{step.targetG}</td>
+                  <td data-label="Poured" style={{ ...cell, color: !measured ? C.textMuted : off ? C.accentDark : C.greenText }}>{measured ? Math.round(step.actualG) : '--'}</td>
+                  <td data-label="Reached" style={cell}>{Number.isFinite(step.reachedAtSec) ? formatMMSS(step.reachedAtSec * 1000) : '--'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }

@@ -3,7 +3,7 @@ import { Minus, Plus } from 'lucide-react';
 import { Modal } from './Modal';
 import { GRINDER_LABELS, moveOdeClicks, nearestOdeStep } from '../lib/brewMethods';
 import { dialValue, grindLabel, validGrind } from '../lib/brewJournal';
-import { C, fonts, radius, type } from '../styles/theme';
+import { C, fonts, radius, type, brewSize } from '../styles/theme';
 import { haptic } from '../lib/haptics';
 
 export function GrindEditor({ grinder, initial, history = false, allowRecipe = true, onSave, onClose }) {
@@ -36,7 +36,7 @@ export function GrindEditor({ grinder, initial, history = false, allowRecipe = t
       saving.current = false;
     }
   };
-  const button = { cursor: 'pointer', borderRadius: radius.md, padding: '12px', font: '700 16px ' + fonts.body,
+  const button = { cursor: 'pointer', borderRadius: radius.md, padding: '12px', font: '700 ' + brewSize(16) + ' ' + fonts.body,
     minWidth: 48, minHeight: 48, background: C.card, color: C.text, border: '1px solid ' + C.border };
   const change = delta => (
     <button type="button" aria-label={delta < 0 ? 'Finer' : 'Coarser'}
@@ -47,17 +47,17 @@ export function GrindEditor({ grinder, initial, history = false, allowRecipe = t
     </button>
   );
   return <Modal manageFocus open title={history ? 'Grind used' : 'Adjust grind'} onClose={() => { if (!saving.current) onClose(); }}>
-    <div style={{ textAlign: 'center', ...type.body, color: C.textMuted }}>{GRINDER_LABELS[grinder] || 'Grinder setting'}</div>
-    <div style={{ margin: '14px auto 20px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 20 }}>
+    <div style={{ textAlign: 'center', ...type.body, fontSize: brewSize(14), color: C.textMuted }}>{GRINDER_LABELS[grinder] || 'Grinder setting'}</div>
+    <div style={{ margin: '14px auto 20px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
       {change(-1)}
       <input aria-label="Grind setting" inputMode="decimal" value={value} maxLength={14} disabled={pending}
         onFocus={e => e.target.select()} onChange={e => { setValue(e.target.value.replace(',', '.')); setError(''); }}
-        style={{ width: clicks ? 155 : 116, maxWidth: '48%', minWidth: 0, minHeight: 56, textAlign: 'center', color: C.text,
-          borderRadius: radius.md, border: '1px solid ' + C.border, background: C.card, font: (clicks ? '600 21px ' : '600 32px ') + fonts.heading }} />
+        style={{ width: brewSize(clicks ? 155 : 116), maxWidth: '56%', minWidth: 0, minHeight: 56, textAlign: 'center', color: C.text,
+          borderRadius: radius.md, border: '1px solid ' + C.border, background: C.card, font: '600 ' + brewSize(clicks ? 21 : 32) + ' ' + fonts.heading }} />
       {change(1)}
     </div>
     <div style={{ display: 'grid', gap: 8, paddingBottom: 4 }}>
-      {(!valid || error) && <div role="alert" style={{ ...type.body, color: C.red, textAlign: 'center' }}>
+      {(!valid || error) && <div role="alert" style={{ ...type.body, fontSize: brewSize(14), color: C.red, textAlign: 'center' }}>
         {error || (ode ? 'Choose an Ode click from 1 to 11. Use a whole number, .2 or .6.' : 'Enter a grinder setting.')}
       </div>}
       <button type="button" disabled={pending || !valid} onClick={() => save(false)}

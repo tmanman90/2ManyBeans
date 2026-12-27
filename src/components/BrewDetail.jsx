@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronRight, MessageCircle, Pencil, RotateCcw } from 'lucide-react';
-import { C, cardBase, fonts, radius, type } from '../styles/theme';
+import { C, cardBase, fonts, radius, type, brewSize } from '../styles/theme';
 import { formatMMSS } from '../hooks/useBrewTimer';
 import { useTemperature } from '../hooks/useTemperature';
 import { GRINDER_LABELS } from '../lib/brewMethods';
@@ -18,15 +18,15 @@ function repeatable(recipe) {
   catch { return null; }
 }
 
-const label = { ...type.caption, fontSize: 13, lineHeight: 1.4, color: C.textMuted };
+const label = { ...type.caption, fontSize: brewSize(13), lineHeight: 1.4, color: C.textMuted };
 const action = { display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
   gap: 8, border: '1px solid ' + C.border, borderRadius: radius.md, background: C.card,
-  color: C.text, padding: '11px 10px', minHeight: 48, font: '600 16px/1.3 ' + fonts.body };
+  color: C.text, padding: '11px 10px', minHeight: 48, font: '600 ' + brewSize(16) + '/1.3 ' + fonts.body };
 const row = { ...action, width: '100%', textAlign: 'left', justifyContent: 'space-between', padding: '14px 12px' };
 
 function Metric({ value, title }) {
-  return <div style={{ minWidth: 0 }}>
-    <div style={{ font: '600 20px/1.3 ' + fonts.heading, color: C.text }}>{value}</div>
+  return <div style={{ minWidth: 0, flex: `1 1 ${brewSize(85)}` }}>
+    <div style={{ font: '600 ' + brewSize(20) + '/1.3 ' + fonts.heading, color: C.text }}>{value}</div>
     <div style={{ ...label, marginTop: 2 }}>{title}</div>
   </div>;
 }
@@ -87,24 +87,24 @@ export function BrewDetail({ entry, bean, uid, isDemo, review, onClose, onChange
     {state === 'error' ? <button type="button" style={action} onClick={() => setState('loading')}>Couldn’t load this brew. Retry</button>
       : <div role="status" style={label}>Loading brew…</div>}
   </Modal>;
-  const footer = (openChat || (recipe && canAct)) && <div className="brew-detail-actions" style={{ display: 'flex', gap: 8 }}>
-    {openChat && <button type="button" onClick={openChat} style={{ ...action, flex: "1.4 1 0", minWidth: 0, color: C.cream, background: C.accentDark }}>
+  const footer = (openChat || (recipe && canAct)) && <div className="brew-detail-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+    {openChat && <button type="button" onClick={openChat} style={{ ...action, flex: `1.4 1 ${brewSize(150)}`, minWidth: 0, color: C.cream, background: C.accentDark }}>
       <MessageCircle aria-hidden size={18} /> Chat with Ruphus
     </button>}
-    {recipe && canAct && <button type="button" style={{ ...action, flex: "1 1 0", minWidth: 0 }} onClick={() => setRepeat(
+    {recipe && canAct && <button type="button" style={{ ...action, flex: `1 1 ${brewSize(105)}`, minWidth: 0 }} onClick={() => setRepeat(
       actualGrind ? recipeWithGrind(recipe, actualGrind, grinder, { forSave: false }) : recipe
     )}><RotateCcw aria-hidden size={17} /> Brew again</button>}
   </div>;
 
   return <>
     <Modal manageFocus title="Brew details" open={!editing} onClose={onClose} footer={footer}>
-      <div style={{ display: 'grid', gap: 12, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
         <div>
-          <div style={{ ...type.label, color: C.textMuted }}>{brewerName(brew)} · {new Date(brew.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</div>
-          <h2 style={{ font: '600 25px/1.2 ' + fonts.heading, color: C.text, margin: '7px 0 4px' }}>{bean.name}</h2>
+          <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted }}>{brewerName(brew)} · {new Date(brew.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</div>
+          <h2 style={{ font: '600 ' + brewSize(25) + '/1.2 ' + fonts.heading, color: C.text, margin: '7px 0 4px' }}>{bean.name}</h2>
           <div style={label}>{[bean.roaster, plan?.name].filter(Boolean).join(' · ')}</div>
         </div>
-        <div style={{ ...cardBase, textAlign: 'center', padding: '14px 6px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+        <div style={{ ...cardBase, textAlign: 'center', padding: '14px 6px', display: 'flex', flexWrap: 'wrap', rowGap: 10 }}>
           <Metric value={brew.doseGrams + ' g'} title="Coffee" />
           <Metric value={water != null ? Math.round(water) + ' g' : target ? target + ' g' : 'N/A'}
             title={water != null ? 'Poured' : target ? 'Planned' : 'Water'} />
@@ -117,7 +117,7 @@ export function BrewDetail({ entry, bean, uid, isDemo, review, onClose, onChange
           <div>
             <div style={label}>{GRINDER_LABELS[plan?.grinder] || 'Grind setting'}</div>
             {actualGrind ? 'Used ' + actualGrind : 'Record grind'}
-            {plan?.grind && <span style={label}> · Planned {plan.grind}</span>}
+            {plan?.grind && <span style={{ ...label, whiteSpace: 'nowrap' }}> · Planned {plan.grind}</span>}
           </div>
           <Pencil size={16} aria-hidden />
         </button>}

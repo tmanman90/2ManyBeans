@@ -4,7 +4,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { assetUrl } from "../lib/assetUrl";
 import { MessageCircle, Plus, Check, Pencil, Trash2, Share2, ChevronRight } from 'lucide-react';
-import { C, fonts, type, shadows, radius, glass, cardBase } from '../styles/theme';
+import { C, fonts, type, shadows, radius, glass, cardBase, brewSize } from '../styles/theme';
 import { m, listContainer, listItem, fadeUp } from '../lib/motion';
 import { AnimatePresence, useReducedMotion } from 'framer-motion';
 import { TasteFingerprint } from '../components/TasteFingerprint';
@@ -322,10 +322,10 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
       )}
 
       <>
-          <div data-masthead style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 'var(--tasting-space, 12px)' }}>
-            <div style={{ ...type.display, color: C.text }}>Tasting</div>
+          <div data-masthead style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 'var(--tasting-space, 12px)' }}>
+            <div style={{ ...type.display, fontSize: brewSize(34), color: C.text }}>Tasting</div>
             {mode === 'list' && <button type="button" onClick={() => { setManualCup(null); setMode('form'); }}
-              style={{ background: 'none', border: 0, minHeight: 44, padding: '0 3px', font: '600 15px ' + fonts.body,
+              style={{ background: 'none', border: 0, minHeight: 44, padding: '0 3px', font: '600 ' + brewSize(15) + ' ' + fonts.body,
                 color: C.accentDark, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <Plus size={17} aria-hidden /> Log manually
             </button>}
@@ -383,15 +383,15 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
                         </div>
                       )}
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 1.2, color: C.textMuted, textTransform: 'uppercase' }}>
+                        <div style={{ fontSize: brewSize(10), fontWeight: 800, letterSpacing: 1.2, color: C.textMuted, textTransform: 'uppercase' }}>
                           {hasDraft ? 'Resume draft' : (onDeck.jarSlot ? `On deck · Jar ${onDeck.jarSlot}` : 'On deck · Sealed')}
                         </div>
                         <div style={{
-                          fontFamily: fonts.heading, fontSize: 15, color: C.text, fontWeight: 500, lineHeight: 1.15,
+                          fontFamily: fonts.heading, fontSize: brewSize(15), color: C.text, fontWeight: 500, lineHeight: 1.15,
                           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 1,
                         }}>{onDeck.name}</div>
                         <div style={{
-                          fontSize: 11, color: C.textMuted,
+                          fontSize: brewSize(11), color: C.textMuted,
                           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                         }}>
                           {onDeck.roaster}{onDeck.origin ? ` · ${onDeck.origin}` : ''}
@@ -445,7 +445,7 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
                       <span className="tasting-icon" style={{ width: 30, height: 30, borderRadius: '50%', background: hasBeans ? 'rgba(255,255,255,0.20)' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         <MessageCircle size={16} />
                       </span>
-                      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'var(--tasting-wrap, nowrap)' }}>{hasDraft ? 'Resume tasting' : ctaLabel}</span>
+                      <span style={{ minWidth: 0, fontSize: brewSize(16), lineHeight: 1.25, whiteSpace: 'normal' }}>{hasDraft ? 'Resume tasting' : ctaLabel}</span>
                     </span>
                   </GlassButton>
 
@@ -461,7 +461,7 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
 
       {mode === 'list' && <div>
         <div className="journal-heading">
-          <div style={{ ...type.label, color: C.textMuted }}>Journal</div>
+          <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted }}>Journal</div>
           <div style={{ flex: 1, height: 1, background: C.hairline }} />
         </div>
         <div style={{ marginBottom: 'var(--tasting-space, 12px)' }}>
@@ -473,10 +473,10 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
           linkedBrew={linkedBrew} onLinkConsumed={() => setLinkedBrew(null)}
           onReview={setDetailTasting} onOpenRuphus={agentV3Enabled ? onOpenRuphus : undefined}
           updateBean={updateBean} saveHandBrewTiming={saveHandBrewTiming} onStartTasting={onStartTasting} />}
-        {showReviews && tastings.length > 0 && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <span style={{ ...type.caption, color: C.textMuted }}>{tastings.length} {tastings.length === 1 ? 'review' : 'reviews'}</span>
+        {showReviews && tastings.length > 0 && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 8 }}>
+          <span style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted }}>{tastings.length} {tastings.length === 1 ? 'review' : 'reviews'}</span>
           <select aria-label="Review order" value={sortBy} onChange={e => setSortBy(e.target.value)}
-            style={{ border: 0, minHeight: 44, font: '600 16px ' + fonts.body, color: C.accentDark, background: 'transparent' }}>
+            style={{ border: 0, minHeight: 44, font: '600 ' + brewSize(16) + ' ' + fonts.body, color: C.accentDark, background: 'transparent' }}>
             <option value="date">Recent</option><option value="rating">Top rated</option>
           </select>
         </div>}
@@ -543,19 +543,19 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
             }}
           >
             {/* rating + one-word lead; date right */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                {t.rating ? <StarRating value={t.rating} size={17} /> : <span style={{ ...type.caption, color: C.textMuted }}>Unrated</span>}
+                {t.rating ? <StarRating value={t.rating} size={17} /> : <span style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted }}>Unrated</span>}
                 {t.oneWord && <span style={{ fontFamily: fonts.heading, fontStyle: 'italic', fontSize: 16, color: C.accentDark, lineHeight: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>“{t.oneWord}”</span>}
               </div>
-              <div style={{ ...type.caption, color: C.textMuted, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{formatDateRelative(t.date)}</div>
+              <div style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{formatDateRelative(t.date)}</div>
             </div>
 
             <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ ...type.label, color: C.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b?.roaster || 'Unknown roaster'}</div>
-                <div style={{ fontFamily: fonts.heading, fontSize: 17.5, color: C.text, fontWeight: 600, lineHeight: 1.18, letterSpacing: '-0.01em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginBottom: notePreview ? 3 : 0 }}>{b?.name || 'Unknown bean'}</div>
-                {notePreview && <div style={{ ...type.caption, color: C.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.4 }}>{notePreview}</div>}
+                <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b?.roaster || 'Unknown roaster'}</div>
+                <div style={{ fontFamily: fonts.heading, fontSize: brewSize(17.5), color: C.text, fontWeight: 600, lineHeight: 1.18, letterSpacing: '-0.01em', overflowWrap: 'anywhere', marginBottom: notePreview ? 3 : 0 }}>{b?.name || 'Unknown bean'}</div>
+                {notePreview && <div style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.4 }}>{notePreview}</div>}
               </div>
               {/* the cup's flavor fingerprint — the visual signature */}
               <TasteFingerprint tasting={t} size={58} />

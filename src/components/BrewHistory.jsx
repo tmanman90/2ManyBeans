@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react';
-import { C, cardBase, fonts, radius, type } from '../styles/theme';
+import { C, cardBase, fonts, radius, type, brewSize } from '../styles/theme';
 import { formatMMSS } from '../hooks/useBrewTimer';
 import { brewKey, brewerName, journalEntries, localBrewDate, reviewForBrew } from '../lib/brewJournal';
 import { journalRequest } from '../lib/brewJournalClient';
 import { haptic } from '../lib/haptics';
 import { BrewDetail } from './BrewDetail';
 
-const muted = { ...type.caption, fontSize: 13, lineHeight: 1.4, color: C.textMuted, fontVariantNumeric: 'tabular-nums' };
-const field = { minHeight: 46, padding: '0 12px', borderRadius: radius.md, fontSize: 16, fontFamily: fonts.body,
+const muted = { ...type.caption, fontSize: brewSize(13), lineHeight: 1.4, color: C.textMuted, fontVariantNumeric: 'tabular-nums' };
+const field = { minHeight: 46, padding: '0 12px', borderRadius: radius.md, fontSize: brewSize(16), fontFamily: fonts.body,
   color: C.text, background: C.card, border: '1px solid ' + C.border, minWidth: 0, width: '100%', boxSizing: 'border-box' };
-const control = { ...field, width: 'auto', fontWeight: 600, fontSize: 14, cursor: 'pointer' };
+const control = { ...field, width: 'auto', fontWeight: 600, fontSize: brewSize(14), cursor: 'pointer' };
 const bare = { ...control, border: 0, background: 'transparent', color: C.accentDark };
 const ellipsis = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 
@@ -34,8 +34,8 @@ function BrewRow({ brew, bean, review, onSelect }) {
         <span style={{ fontWeight: 700, color: C.accentDark }}>{brewerName(brew)}</span>
         <span>{time}</span>
       </div>
-      <div style={{ ...ellipsis, font: '600 18px/1.28 ' + fonts.heading, color: C.text }}>{bean.name}</div>
-      {bean.roaster && <div style={{ ...muted, ...ellipsis, marginTop: 1 }}>{bean.roaster}</div>}
+      <div style={{ overflowWrap: 'anywhere', font: '600 ' + brewSize(18) + '/1.28 ' + fonts.heading, color: C.text }}>{bean.name}</div>
+      {bean.roaster && <div style={{ ...muted, overflowWrap: 'anywhere', marginTop: 1 }}>{bean.roaster}</div>}
       <div style={{ ...muted, display: 'flex', gap: '3px 10px', flexWrap: 'wrap', marginTop: 5, alignItems: 'center' }}>
         <span>{brew.doseGrams} g{Number.isFinite(poured) ? ' / ' + Math.round(poured) + ' g' : ''}</span>
         {Number.isFinite(brew.actualElapsedMs) && <span>{formatMMSS(brew.actualElapsedMs)}</span>}
@@ -115,14 +115,14 @@ export function BrewHistory({ beans, uid, tastings, isDemo, filterBeanId, onFilt
           <label style={{ ...field, display: 'flex', alignItems: 'center', gap: 8, color: C.textMuted }}>
             <Search size={18} aria-hidden style={{ flexShrink: 0 }} />
             <input type="search" value={query} onChange={e => setQuery(e.target.value)}
-              aria-label="Search brews" placeholder="Bean, grind or notes"
+              aria-label="Search brews" placeholder="Search brews"
               style={{ ...field, background: 'transparent', padding: 0, border: 0 }} />
           </label>
           <button type="button" aria-label="Filter brews" aria-expanded={showFilters}
             onClick={() => setShowFilters(!showFilters)} style={{ ...control, minWidth: 48, display: 'grid', placeItems: 'center',
               background: showFilters || day || brewer ? C.bgDeep : C.card }}><SlidersHorizontal size={20} /></button>
         </div>
-        {showFilters && <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8, marginTop: 8 }}>
+        {showFilters && <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${brewSize(130)}), 1fr))`, gap: 8, marginTop: 8 }}>
           <label style={muted}>Brewer<select aria-label="Brewer" style={field} value={brewer} onChange={e => setBrewer(e.target.value)}>
             <option value="">All brewers</option>{brewers.map(name => <option key={name}>{name}</option>)}
           </select></label>
@@ -136,7 +136,7 @@ export function BrewHistory({ beans, uid, tastings, isDemo, filterBeanId, onFilt
         </button>}
       </>}
       {sections.map(([date, events]) => <div key={date}>
-        <h3 style={{ ...type.label, color: C.textMuted, margin: 'var(--journal-day-space, 20px) 2px 8px' }}>{labelForDay(date)}</h3>
+        <h3 style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted, margin: 'var(--journal-day-space, 20px) 2px 8px' }}>{labelForDay(date)}</h3>
         <div style={{ ...cardBase, overflow: 'hidden' }}>
           {events.map((brew, index) => <div key={brewKey(brew)} style={{ borderTop: index ? '1px solid ' + C.hairline : 'none' }}>
             <BrewRow brew={brew} bean={byBean.get(brew.beanId)} review={reviewForBrew(brew, tastings)}

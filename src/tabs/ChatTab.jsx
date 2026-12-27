@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, memo, useCallback, useMemo } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Send, Camera, X, Coffee, BookOpen, Save, ChevronDown } from 'lucide-react';
 import { AnimatePresence, useReducedMotion } from 'framer-motion';
-import { C, fonts, glass, shadows, radius, type as typeScale, motion as motionTokens } from '../styles/theme';
+import { C, fonts, glass, shadows, radius, type as typeScale, motion as motionTokens, brewSize } from '../styles/theme';
 import { m, spring, fadeUp, popIn } from '../lib/motion';
 import { haptic } from '../lib/haptics';
 import { buildChatContext, compressImage, prepareChatMessagesForClaude } from '../lib/claude';
@@ -464,7 +464,7 @@ const ChatInputBar = memo(function ChatInputBar({
             borderRadius: radius.pill,
             border: `1px solid ${C.border}`,
             fontFamily: fonts.body,
-            fontSize: 16,
+            fontSize: brewSize(16),
             lineHeight: 1.4,
             background: C.cream,
             color: C.text,
@@ -1821,6 +1821,7 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
                 background: 'none',
                 border: 'none',
                 ...typeScale.caption,
+                fontSize: brewSize(typeScale.caption.fontSize),
                 color: C.textMuted,
                 cursor: 'pointer',
                 WebkitTapHighlightColor: 'transparent',
@@ -1830,7 +1831,7 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
             </button>
           )}
         </div>
-        <div style={{ ...typeScale.body, color: C.textMuted, marginTop: 6 }}>
+        <div style={{ ...typeScale.body, fontSize: brewSize(typeScale.body.fontSize), color: C.textMuted, marginTop: 6, overflowWrap: 'anywhere' }}>
           {cupBean ? cupBean.name : 'Your rotation, your taste, your questions.'}
         </div>
       </div>
@@ -1882,9 +1883,9 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
                   {msg.brewMatches?.map(cup => <button key={cup.sessionId} type="button"
                     onClick={() => onOpenSection?.('brews', { beanId: cup.beanId, sessionId: cup.sessionId })}
                     style={{ marginTop: 10, padding: '14px 16px', background: C.card, color: C.text, textAlign: 'left', width: '100%',
-                      border: '1px solid ' + C.border, borderRadius: 16, cursor: 'pointer', ...typeScale.body }}>
+                      border: '1px solid ' + C.border, borderRadius: 16, cursor: 'pointer', ...typeScale.body, fontSize: brewSize(typeScale.body.fontSize) }}>
                     <span style={{ display: 'block', fontWeight: 700 }}>{cup.name}</span>
-                    <span style={{ display: 'block', color: C.textMuted, fontSize: 14, margin: '4px 0' }}>
+                    <span style={{ display: 'block', color: C.textMuted, fontSize: brewSize(14), margin: '4px 0' }}>
                       {cup.brewer} · {cup.dose} g{cup.grind && ' · Grind ' + cup.grind}<br />
                       {new Date(cup.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                       {cup.rating > 0 && ' · ' + cup.rating + '/5'}
@@ -1892,7 +1893,7 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
                     <span style={{ fontWeight: 700, color: C.accentDark }}>View brew</span>
                   </button>)}
                   {msg.tastingId && <Btn variant="secondary" onClick={() => onOpenSection?.('reviews', msg.tastingId)}
-                    style={{ marginTop: 10, minHeight: 46, display: 'flex', width: '100%', justifyContent: 'center' }}>View review</Btn>}
+                    style={{ marginTop: 10, minHeight: 46, fontSize: brewSize(15), display: 'flex', width: '100%', justifyContent: 'center' }}>View review</Btn>}
                   {i === messages.length - 1 && linked && !loading && (
                     <section aria-label="Saved recipe" style={{ marginTop: 12, padding: 14, border: `1px solid ${C.borderLight}`, borderRadius: radius.lg, background: C.card }}>
                       <div style={{ ...typeScale.caption, color: C.textMuted }}>Saved · {recipeCardMetadata(linked.recipe, linked.link.slotKey).brewerLabel} · {linked.link.dose}g</div>

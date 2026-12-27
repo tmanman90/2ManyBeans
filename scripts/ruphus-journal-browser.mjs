@@ -6,6 +6,9 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 export async function journalBrowser({ test, page, button, input, account, read, output, requests }) {
   const { id } = test;
+  // A time of day such as 12:10 PM can also contain the duration "2:10".
+  const waveBrew = time => page.getByRole('button', { name: /Kalita Wave 155/ })
+    .filter({ has: page.getByText(time, { exact: true }) });
   const base = (await read('jar2')).handBrewRecipes.kalita;
   const history = account.collection('brewHistory');
   const tastings = account.collection('tastings');
@@ -192,7 +195,7 @@ export async function journalBrowser({ test, page, button, input, account, read,
     });
     await history.doc(yesterday.event.sessionId).update({ actualGrind: '7.6' });
     await button('Tasting').click();
-    await page.getByRole('button', { name: /Kalita Wave 155.*2:01/ }).click();
+    await waveBrew('2:01').click();
     await button('Chat with Ruphus').click();
     await button('Quick review').waitFor();
     const feedback = await send('Better today but still a little flat. What changed since yesterday?');
@@ -215,7 +218,7 @@ export async function journalBrowser({ test, page, button, input, account, read,
     await screenshot('saved');
     return { proposed: true, persisted: true, waterG: saved.waterGrams };
   }
-  if (id === 'uibean') {
+  if (id === 'uibean') { // Per-bean shortcut exercises the same brew details.
     await page.getByText('774 Ethiopia Sky Project Pearl', { exact: true }).first().click();
     await button('View brew history').waitFor();
     await screenshot('bean');
@@ -223,7 +226,7 @@ export async function journalBrowser({ test, page, button, input, account, read,
     await button('Clear brew filters').waitFor();
     await screenshot('filtered');
   } else await button('Tasting').click();
-  const row = page.getByRole('button', { name: /Kalita Wave 155.*2:10/ });
+  const row = waveBrew('2:10');
   await row.waitFor();
   await screenshot('tasting');
   await page.getByLabel('Search brews').fill('missing');
@@ -240,6 +243,22 @@ export async function journalBrowser({ test, page, button, input, account, read,
   await screenshot('details');
   await page.getByRole('img', { name: 'Pour curve' }).scrollIntoViewIfNeeded();
   await screenshot('curve');
+  if (id === 'uihistory' || id === 'uihistorysmall') {
+    // The browser replay mirrors the 2x journal type checked on the iOS simulator.
+    const enlarged = await page.addStyleTag({ content: ':root { font-size: 34px !important; }' });
+    try {
+      const table = page.getByRole('table', { name: 'Pour targets and measurements' });
+      await table.getByText('1:37').scrollIntoViewIfNeeded();
+      await screenshot('large-text');
+      assert.ok(await table.evaluate(node => node.scrollWidth <= node.parentElement.clientWidth + 1
+        && parseFloat(getComputedStyle(node).fontSize) >= 25));
+      for (const title of ['Chat with Ruphus', 'Brew again']) {
+        assert.ok(await button(title).evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      }
+    } finally {
+      await enlarged.evaluate(node => node.remove());
+    }
+  }
   const details = await page.locator('body').innerText();
   for (const part of ['241 g', '240 g', '2:10', '1:37', '5.3', '9.6']) assert.ok(details.includes(part), part);
   if (id === 'uiattached') {
