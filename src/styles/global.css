@@ -1,5 +1,13 @@
 @import './fonts.css';
 
+/* Let the journal follow iOS Dynamic Type and browser font preferences.
+   Retain the app's default body size for screens that use fixed metrics. */
+:root { --brew-unit: clamp(1px, 1rem / 16, 2px); }
+@supports (font: -apple-system-body) {
+  :root { font: -apple-system-body; --brew-unit: clamp(1px, 1rem / 17, 2px); }
+  body { font-size: 16px; line-height: normal; }
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -71,6 +79,52 @@ input[type="date"]::-webkit-datetime-edit {
   background: rgba(252,249,244,0.72);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
+}
+
+/* Keep history rows legible as they pass behind the fixed controls. */
+.app-tab-bar.glass, .app-header.glass { background-color: rgba(252,249,244,0.94); }
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .app-tab-bar.glass, .app-header.glass { background-color: #fcf9f4; backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+.journal-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+input[aria-label="Search brews"]::placeholder, input[aria-label="Ask Professor Ruphus"]::placeholder {
+  color: #6e5d4e;
+  opacity: 1;
+}
+input[aria-label="Ask Professor Ruphus"]::placeholder {
+  font-size: min(4.5vw, calc(16 * var(--brew-unit)));
+}
+/* Keep time and grams together at large text sizes. */
+.brew-pours { container: pour-data / inline-size; }
+@container pour-data (max-width: 21em) {
+  .brew-pours table, .brew-pours tbody { display: block; }
+  .brew-pours thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .brew-pours tbody tr { display: grid; margin: 8px 0; }
+  .brew-pours td { display: flex; justify-content: space-between; border-top: none !important; padding-block: 2px !important; }
+  .brew-pours td::before { content: attr(data-label); color: #6e5d4e; font-weight: 500; }
+}
+
+@media (max-height: 670px) {
+  .journal-heading { display: none; }
+  .tasting-launch {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 42%;
+    gap: 8px;
+    --tasting-chip-pad: 6px 9px;
+    --tasting-chip-gap: 0;
+    --tasting-button-pad: 6px;
+  }
+  .tasting-launch .tasting-jar, .tasting-launch .tasting-icon { display: none !important; }
+  :root { --tasting-space: 8px; --journal-day-space: 10px; }
+}
+@media (max-width: 360px) {
+  .brew-detail-actions button { font-size: calc(14 * var(--brew-unit)) !important; padding-inline: 5px !important; }
+  .brew-detail-actions svg { display: none; }
 }
 
 @keyframes spin {

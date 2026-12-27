@@ -50,6 +50,10 @@ export function curatedCoffeeContext(evidence) {
   const onSwitch = /switch/i.test([evidence.methodBinding?.displayName, evidence.methodBinding?.variant, text].join(' '));
   const priorUser = evidence.conversation?.findLast?.(turn => turn?.role === 'user')?.content;
   // Select cues only. Never interpolate conversation text into instructions.
+  if (/\b(?:check|verify|confirm|read|show|what(?:['’]s| is))\b.*\b(?:current|actual|saved)\b.*\brecipe\b/i.test(text)
+    && !/\b(?:which|what)\s+(?:grind|setting|temperature|dose|ratio)\b/i.test(text)) {
+    add('saved-check', 'Verify the saved card and confirm brewer, coffee dose, total water, temperature and grind together in one short line. Only give the steps if asked.');
+  }
   if (pourOver && [priorUser, text].some(turn => /\b(?:clicks?|finer|coarser|grind(?:ing)?|dial|settings?)\b/i.test(turn || ''))) {
     add('grind-comparison', 'When comparing their own attempts, the grinder can still be where they left it. If they want to go back after moving a known number of clicks, reverse that move from the last cup. Without known dial readings, omit numbers from the saved card, even as a fallback. Never assume a setting exists between two clicks. When each grind gained something and lost something, ask which quality they value more if unclear. Address the tradeoff before recommending a move. If they ask for a recipe edit or explicitly brewed the saved setting, work from the verified recipe.');
   }
@@ -67,6 +71,8 @@ export function curatedCoffeeContext(evidence) {
     add('dryness', 'If the only tasting clue is a dry finish, ask whether their mouth felt rough after swallowing or the flavor just faded. Wait for the answer before suggesting a change.');
   }
   if (onSwitch && /\b(?:valve|steep\w*|kettle|cool\w*|seconds?)\b/i.test(text)) {
+    const reported = /\bsteep(?:ed|ing)?(?:\s+(?:for|about|around|only|an|extra|like))*\s+(\d{1,3})\s*(?:s|seconds?)\b/i.test(priorUser || '');
+    if (reported) add('reported-steep', 'Begin by acknowledging how they liked their reported steep, including the number of seconds they gave. Then explain the intended steep. Changing the duration is a new test.');
     add('switch-timing', 'Give the intended steep and what starts it for this method. If cooling came up, answer both, in brewing order. For Kasuya 2025 Hybrid only, cool first, close the valve BEFORE the final pour and leave it closed throughout that pour. The end of pouring starts the countdown, not a valve action. If they liked a shorter steep, explicitly contrast their reported seconds with the timer target. Give both numbers. Never call following the timer a repeat of that cup.');
   }
   if (pourOver && !onSwitch && slot !== 'sd1_hot') {

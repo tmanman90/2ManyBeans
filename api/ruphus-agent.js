@@ -3,6 +3,11 @@ import { logApiUsage } from './_lib/costLogger.js';
 import { RATE_LIMIT } from './_lib/claudeShared.js';
 import { buildRuphusContext } from './_lib/ruphusContext.js';
 import { createRuphusTools } from './_lib/ruphusTools.js';
+import { historyTurn } from './_lib/ruphusHistory.js';
+import { reviewTurn, emitJournalResult } from './_lib/ruphusReview.js';
+import { includeTimerBrews } from './_lib/ruphusBrewEvidence.js';
+import { readBrew } from './_lib/brewJournal.js';
+import { journalSlot, cupFacts } from '../src/lib/brewJournal.js';
 import { runRuphusTurn } from './_lib/ruphusOrchestrator.js';
 import { createOpenAIProvider, RUPHUS_OPENAI_MODEL, ruphusOutputLimit } from './_lib/ruphusProviders/openai.js';
 import { persistProposal } from './_lib/ruphusRepository.js';
@@ -227,7 +232,7 @@ export function techniqueProposalsFromSession(session) {
 // references to the sheet that started this conversation. This replay
 // boundary must never overwrite the user's New chat archive boundary.
 export function recipeReplaySession(session, contextRef, turnId) {
-  if (!session || contextRef?.surface !== 'recipe_kalita_v60' || !contextRef.sessionId) return session;
+  if (!session || !['recipe_kalita_v60', 'brew_summary'].includes(contextRef?.surface) || !contextRef.sessionId) return session;
   if (turnId === contextRef.sessionId || contextRef.sessionId !== session.contextRef?.sessionId) {
     return { ...session, boundaryIndex: session.messages.length, ledger: null, launchHintConsumed: false };
   }
@@ -344,6 +349,8 @@ function firestoreReaders(db) {
     const snap = await db.collection('users').doc(uid).collection('beans').doc(coffeeId).get();
     return snap.exists ? { id: coffeeId, ...snap.data() } : null;
   };
+  const readJournal = async ({ uid, coffeeId }) =>
+    db.collection('users').doc(uid).collection('brewHistory').where('beanId', '==', coffeeId).get();
   const readAttempts = async ({ uid, coffeeId }) => {
     const snap = await db.collection('users').doc(uid).collection('brewAttempts').where('coffeeId', '==', coffeeId).get();
     return snap.docs.map((item) => ({ id: item.id, ...item.data() }));
@@ -415,7 +422,14 @@ function firestoreReaders(db) {
       const receipts = results.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => item.mode === 'brew_once');
       return receipts.length === 1 ? receipts[0] : null;
     },
-    readBrews: readAttempts,
+    async readBrews({ uid, coffeeId }) {
+      const [attempts, journal, coffee] = await Promise.all([
+        readAttempts({ uid, coffeeId }),
+        readJournal({ uid, coffeeId }),
+        readCoffee({ uid, coffeeId }),
+      ]);
+      return includeTimerBrews(coffeeId, attempts, journal.docs.map(item => item.data()), coffee?.handBrewTimingMemory);
+    },
     async readSetup({ uid }) {
       const snap = await db.collection('users').doc(uid).get();
       const profile = snap?.exists ? snap.data() || {} : {};
@@ -424,8 +438,13 @@ function firestoreReaders(db) {
       const defaultMethod = defaultSlotForBrewMethod(rawMethod);
       return { ...(defaultMethod ? { defaultMethod } : {}), kalitaSize: preferences.kalitaSize === '155' ? '155' : '185', ...(preferences.grinderCustomName || preferences.grinder ? { grinder: preferences.grinderCustomName || preferences.grinder } : {}), units: preferences.units || preferences.unitSystem || 'metric', ...(preferences.espressoMachine ? { espressoMachine: preferences.espressoMachine } : {}), ...(preferences.espressoMachineName ? { espressoMachineName: preferences.espressoMachineName } : {}), ...(preferences.espressoBasketDoseGrams != null ? { espressoBasketDoseGrams: preferences.espressoBasketDoseGrams } : {}), ...(preferences.espressoBasket ? { espressoBasket: preferences.espressoBasket } : {}), ...(preferences.espressoGrinder ? { espressoGrinder: preferences.espressoGrinder } : {}), ...(preferences.espressoGrinderModel ? { espressoGrinderModel: preferences.espressoGrinderModel } : {}), ...(preferences.espressoGrinderCustomName ? { espressoGrinderCustomName: preferences.espressoGrinderCustomName } : {}), espressoSetupConfirmed: preferences.espressoSetupConfirmed === true };
     },
-    async readLaunchItem({ uid, item, coffeeRef = null, coffees = [] }) {
+    async readLaunchItem({ uid, item, surface, coffeeRef = null, coffees = [] }) {
       if (!item?.kind || !item?.ref) return { ok: false, code: 'invalid_launch_item' };
+      if (surface === 'brew_summary' && item.kind === 'brew') {
+        const { event } = await readBrew(db.collection('users').doc(uid), coffeeRef, item.ref);
+        if (journalSlot(event) !== (item.method || null)) return { ok: false, code: 'cross_owner_or_context' };
+        return { ok: true, cup: cupFacts(event) };
+      }
       if (item.kind === 'recipe') {
         if (!item.method || !SLOT_KEYS.includes(item.method)) return { ok: false, code: 'slot_required' };
         if (coffeeRef && !coffees.some((coffee) => coffee.id === coffeeRef || coffee.refKey === coffeeRef)) return { ok: false, code: 'cross_owner_or_context' };
@@ -499,7 +518,11 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     // E5: retry the unavailable active-topic read before allowing a prose-only turn.
     await retryUnavailableEvidence({ session: activeSession, context, tools, force: replay.resumed });
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' });
-    const turnResult = await runRuphusTurn({ turnId, context, userText: context.userText, tools, provider: createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: ruphusOutputLimit() }), signal: req.signal, emit: (frame) => { if (!firstFrameAt) firstFrameAt = Date.now(); writeFrame(res, frame); } });
+    const journalInput = { db, uid, turnId, context, contextRef: effectiveContextRef, userText, conversation: suppliedConversation,
+      replyTo: req.body.replyTo, timeZone: req.body.timeZone, canWrite: enabledProposalActions(uid).includes('apply_proposal') };
+    const journal = !req.body.hasPhoto && (await historyTurn(journalInput) || await reviewTurn(journalInput));
+    const turnResult = journal ? emitJournalResult(journal, turnId, frame => writeFrame(res, frame))
+      : await runRuphusTurn({ turnId, context, userText: context.userText, tools, provider: createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: ruphusOutputLimit() }), signal: req.signal, emit: (frame) => { if (!firstFrameAt) firstFrameAt = Date.now(); writeFrame(res, frame); } });
     // Streaming failures share HTTP 200 with successful turns. Keep logs
     // useful without copying any coffee, user, provider or message data.
     if (!turnResult.ok && turnResult.code !== 'turn_cancelled') {
@@ -511,6 +534,11 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     const nextMessages = persistedMessagesForTurn({ priorMessages, suppliedMessages, turnId, userText: context.userText, contextRef: effectiveContextRef, startedAt, turnResult });
     const ledgerBytes = Math.min(context.__ruphusEvidenceByteCap || MAX_LEDGER_BYTES, MAX_LEDGER_BYTES);
     await writeActiveSession(db, uid, { protocolVersion: 1, messages: nextMessages, turns: [...(activeSession?.turns || []), { id: turnId, status: turnResult.ok ? 'completed' : 'interrupted' }], contextRef: effectiveContextRef, launchContext: context.launchContext, ledger: boundLedger(context.ledger, { maxBytes: ledgerBytes }), boundaryIndex: expectedBoundaryIndex, lastActivityAt: Date.now(), launchHintConsumed: context.__ruphusLaunchHintConsumed === true, historyWidened: context.historyWidened === true, updatedAt: Date.now() }, { maxBytes: ledgerBytes, expectedBoundaryIndex });
+    if (journal) {
+      writeFrame(res, { type: 'usage', usage: null });
+      res.end();
+      return;
+    }
     logApiUsage({ uid, provider: 'openai', model: turnResult.model || RUPHUS_OPENAI_MODEL, feature: 'ruphus-agent-v3', endpoint: '/api/ruphus-agent', usage: turnResult.usage });
     const model = turnResult.model || RUPHUS_OPENAI_MODEL;
     await persistRuphusTrace({ db, uid, event: { provider: 'openai', model, contextHash: context.evidenceHash, requestId: turnResult.requestId, proposalIds: turnResult.proposalIds, feature: 'ruphus-agent-v3', endpoint: '/api/ruphus-agent', toolNames: turnResult.toolNames, trace: { reads: context.trace.reads, toolEvents: context.trace.toolEvents, focusChanges: context.trace.focusChanges.map((item) => ({ from: item.from, to: item.to })), regenerations: context.trace.regenerations.map((item) => ({ triggers: item.triggers, secondFailure: item.secondFailure })) }, totalMs: Date.now() - startedAt, ttffMs: firstFrameAt ? firstFrameAt - startedAt : undefined, retryCount: turnResult.retryCount, ...normalizeTelemetryUsage('openai', model, turnResult.usage), failureCode: turnResult.ok ? undefined : turnResult.code, recovered: false }, retentionRaw: process.env.RUPHUS_AGENT_TRACE_RETENTION_DAYS }).catch(() => {});

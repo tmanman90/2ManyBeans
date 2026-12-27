@@ -33,7 +33,7 @@ if (evidenceMode === 'loader-matrix' || evidenceMode === 'chat-thread') {
   const originalFetch = window.fetch.bind(window);
   window.fetch = (input, init) => {
     const url = typeof input === 'string' ? input : input?.url;
-    if (String(url || '').includes('/api/claude')) return new Promise(() => {});
+    if (String(url || '').includes('/api/openai')) return new Promise(() => {});
     return originalFetch(input, init);
   };
 }

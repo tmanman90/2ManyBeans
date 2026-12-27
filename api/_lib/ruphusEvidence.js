@@ -445,6 +445,8 @@ function isWithinWindow(record, windowDays, now, launchItem) {
   const launchRef = text(launchItem?.ref);
   const recordRef = text(record?.ref || record?.id || record?.attemptId || record?.tastingId);
   if (launchRef && recordRef && launchRef === recordRef) return true;
+  if (launchItem?.kind === 'brew' && launchRef &&
+    [record?.brewSessionId, record?.cupContext?.brewSessionId, record?.sessionId].includes(launchRef)) return true;
   const value = record?.date || record?.createdAt || record?.updatedAt || record?.timestamp;
   const date = Date.parse(value || '');
   if (!Number.isFinite(date)) return true;

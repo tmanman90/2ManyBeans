@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs';
 import { mergeTimingEvent, timingContextFromRecipe } from '../src/lib/brewTimingMemory.js';
 
 const source = readFileSync(new URL('../src/hooks/useAppData.js', import.meta.url), 'utf8');
-assert.match(source, /runTransaction/);
+const service = readFileSync(new URL('../api/_lib/brewJournal.js', import.meta.url), 'utf8');
+assert.match(source, /journalRequest\('record'/);
+assert.match(service, /runTransaction/);
 assert.match(source, /saveHandBrewTiming/);
-assert.match(source, /handBrewTimingMemory: history/);
+assert.match(service, /handBrewTimingMemory: history/);
 assert.match(source, /return \{ status: 'failed'/);
 const handBrew = readFileSync(new URL('../src/hooks/useHandBrew.js', import.meta.url), 'utf8');
 assert.match(handBrew, /timingSaveInFlightRef/);

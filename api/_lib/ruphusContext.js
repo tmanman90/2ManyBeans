@@ -209,10 +209,12 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   const setup = typeof readers.readSetup === 'function' ? await readers.readSetup({ uid }) : {};
   const snapshot = buildRotationSnapshot({ coffees, setup });
   const launchItem = contextRef?.launchItem;
+  let launchedCup = null;
   if (launchItem && typeof readers.readLaunchItem === 'function') {
     const launchRef = launchCoffeeRef(contextRef, snapshot);
     const launchId = launchRef ? snapshot.refs[launchRef] : contextRef.coffeeRef || null;
-    const verified = await readers.readLaunchItem({ uid, item: clone(launchItem), coffeeRef: launchId, coffeeRefKey: launchRef, coffees });
+    const verified = await readers.readLaunchItem({ uid, surface: contextRef.surface, item: clone(launchItem), coffeeRef: launchId, coffeeRefKey: launchRef, coffees });
+    if (contextRef.surface === 'brew_summary' && verified?.ok) launchedCup = verified.cup || null;
     if (!verified?.ok) throw Object.assign(new Error(verified?.message || 'launch item is not available to this owner'), { code: verified?.code || 'invalid_launch_item' });
   }
   if (!Number.isInteger(evidenceByteCap) || evidenceByteCap < 1) throw Object.assign(new Error('evidence byte cap must be configured'), { code: 'evidence_config_required' });
@@ -258,6 +260,14 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   let methodBinding = resolvedMethod?.slot && ['M1', 'M1b', 'M2'].includes(resolvedMethod.tier)
     ? { status: 'locked', slot: resolvedMethod.slot, displayName: resolvedMethod.displayName, source: resolvedMethod.tier }
     : null;
+  // A shared v60_hot slot alone cannot distinguish a classic cone from
+  // immersion. Refine only the implicit launch, using the owner-verified cup.
+  if (methodBinding?.source === 'M1b' && launchedCup && boundCoffeeRef === launchCoffee) {
+    const mode = methodBinding.slot.endsWith('_iced') ? 'iced' : 'hot';
+    const size = launchedCup.brewer?.match(/^Kalita Wave (155|185)\b/)?.[1];
+    if (size && methodBinding.slot.startsWith('kalita')) methodBinding.displayName = `${mode} Kalita ${size}`;
+    if (methodBinding.slot.startsWith('v60') && launchedCup.brewer?.startsWith('V60 Switch')) methodBinding.displayName = `${mode} Switch`;
+  }
   if (methodBinding?.source === 'M2' && carriedMethod?.displayName && /^(?:hot|iced) Kalita (?:155|185)$/.test(carriedMethod.displayName)
     && methodBinding.slot?.startsWith('kalita')) methodBinding = { ...methodBinding, displayName: carriedMethod.displayName };
   if (methodBinding && equipmentAnswer) methodBinding = { ...methodBinding, displayName: equipmentAnswer.variant === 'switch' ? `hot Switch ${equipmentAnswer.size}` : `hot Kalita ${equipmentAnswer.size}`, source: 'equipment-answer' };
@@ -293,6 +303,15 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
     };
     turnLedger = appendLedger(turnLedger, { kind: 'method_focus', status: 'available', namedCoffees: [boundCoffeeName], methodFocus: { displayName: methodBinding.displayName } }, { maxBytes: Math.min(evidenceByteCap, MAX_LEDGER_BYTES) });
   }
+  const differentHardware = launchedCup && (
+    (launchItem.method === 'v60_hot' && methodBinding?.slot === 'v60_hot'
+      && /switch/i.test(methodBinding.displayName) !== launchedCup.brewer?.startsWith('V60 Switch'))
+    || (launchItem.method?.startsWith('kalita') && /Kalita (155|185)/.test(methodBinding?.displayName)
+      && !launchedCup.brewer?.includes(methodBinding.displayName.slice(-3)))
+  );
+  const selectedBrew = launchedCup && !differentHardware && boundCoffeeRef === launchCoffee &&
+    (!methodBinding || methodBinding.slot === launchItem.method) && !turnBinding.launchHintConsumed
+    ? { ...launchedCup, coffeeRef: launchCoffee } : null;
   const dynamic = safeDynamic({ userText, launchContext: normalizedLaunch, conversation: Array.isArray(conversation) ? conversation.map((item) => ({ role: item?.role, content: item?.content || item?.text })).filter((item) => item.role === 'user' || item.role === 'assistant') : [], ledger: turnLedger }, evidenceByteCap);
   turnLedger = dynamic.ledger;
   const widened = shouldWidenHistory({ userText: dynamic.userText || '', correction: sessionState?.correction === true || shouldWidenHistory({ userText: dynamic.userText || '' }), olderReference: sessionState?.olderReference === true });
@@ -304,7 +323,7 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
       : { status: 'ambiguous', ...(turnBinding.certainty ? { certainty: turnBinding.certainty } : {}), candidates: turnBinding.candidates.map(({ coffeeRef, coffeeName }) => ({ coffeeRef, coffeeName })) };
   const trace = { focusChanges: [], reads: [], regenerations: [] };
   if (publicBinding?.status === 'locked') trace.focusChanges.push({ from: launchCoffee || ledgerCoffeeRef(currentLedger, coffees, snapshot) || null, to: publicBinding.coffeeRef, source: 'turn_binding' });
-  const evidence = { launchContext: normalizedLaunch, rotationSnapshot: safeSnapshot, ledger: turnLedger, turnBinding: publicBinding || null, methodBinding, equipmentAnswer, ...(currentReview ? { currentReview } : {}), conversation: dynamic.conversation || [], userText: dynamic.userText || '', historyWidened: widened };
+  const evidence = { ...(selectedBrew ? { selectedBrew } : {}), launchContext: normalizedLaunch, rotationSnapshot: safeSnapshot, ledger: turnLedger, turnBinding: publicBinding || null, methodBinding, equipmentAnswer, ...(currentReview ? { currentReview } : {}), conversation: dynamic.conversation || [], userText: dynamic.userText || '', historyWidened: widened };
   const result = {
     version: 2,
     context: normalizedLaunch,
@@ -317,6 +336,7 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
     historyWidened: widened,
     ...(publicBinding ? { turnBinding: publicBinding } : {}),
     ...(methodBinding ? { methodBinding } : {}),
+    ...(selectedBrew ? { selectedBrew } : {}),
     ...(equipmentAnswer ? { equipmentAnswer } : {}),
     ...(currentReview ? { currentReview } : {}),
     sessionState: { lastActivityAt: Number.isFinite(Number(sessionState?.lastActivityAt)) ? Number(sessionState.lastActivityAt) : null, boundaryIndex: Number.isInteger(sessionState?.boundaryIndex) ? Math.max(0, sessionState.boundaryIndex) : 0, launchHintConsumed },
@@ -326,7 +346,7 @@ export async function buildRuphusContext({ uid, contextRef = {}, userText = '', 
   // An SD1 recipe on any coffee is a sign the owner brews the SD1, whatever the
   // Settings brewer is (see ruphusAgentSlots.js).
   installServerField(result, '__ruphusSd1Recipes', coffees.some((coffee) => Boolean(coffee?.handBrewRecipes?.sd1)));
-  installServerField(result, '__ruphusLaunchContext', launchForTurn);
+  installServerField(result, '__ruphusLaunchContext', selectedBrew ? normalizedInternalLaunch : launchForTurn);
   installServerField(result, '__ruphusLaunchHintConsumed', launchHintConsumed);
   installServerField(result, '__ruphusHistoryWidened', widened);
   installServerField(result, '__ruphusEvidenceByteCap', evidenceByteCap);

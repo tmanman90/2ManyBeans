@@ -3,11 +3,11 @@
 // Portal to body so modal escapes any parent stacking context
 // Keyboard-aware: on iOS native, pushes entire modal above keyboard via bottom inset
 import { createPortal } from 'react-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { C, fonts, shadows, glass, radius } from '../styles/theme';
+import { C, fonts, shadows, glass, radius, brewSize } from '../styles/theme';
 import { m, spring } from '../lib/motion';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, useReducedMotion } from 'framer-motion';
 import { X } from 'lucide-react';
 
 // Cache the dynamic import so it only resolves once
@@ -17,8 +17,32 @@ function getKeyboard() {
   return keyboardModulePromise;
 }
 
-export const Modal = ({ open, onClose, title, children, footer, centered }) => {
+export const Modal = ({ open, onClose, title, children, footer, centered, manageFocus = false }) => {
   const [kbHeight, setKbHeight] = useState(0);
+  const dialog = useRef(null);
+  const reduceMotion = useReducedMotion();
+  useEffect(() => {
+    if (!open || !manageFocus) return;
+    const trigger = document.activeElement;
+    dialog.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger?.isConnected) trigger.focus?.({ preventScroll: true });
+    };
+  }, [open, manageFocus]);
+
+  function handleKeys(event) {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      onClose?.();
+    }
+    if (event.key !== 'Tab') return;
+    const items = [...event.currentTarget.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex="0"]')];
+    const first = items[0], last = items.at(-1);
+    if (event.target === event.currentTarget || event.target === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  }
 
   useEffect(() => {
     if (!open) {
@@ -67,7 +91,7 @@ export const Modal = ({ open, onClose, title, children, footer, centered }) => {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
           style={{
             position: 'fixed',
             top: 0, left: 0, right: 0,
@@ -77,16 +101,22 @@ export const Modal = ({ open, onClose, title, children, footer, centered }) => {
             WebkitBackdropFilter: 'blur(6px)',
             zIndex: 1000,
             display: 'flex', alignItems: centered ? 'center' : 'flex-end', justifyContent: 'center',
+            // Leave the status bar clear when a sheet fills the screen. Short
+            // sheets keep their normal grabber spacing below the top inset.
+            paddingTop: centered ? 0 : 'env(safe-area-inset-top, 0px)', boxSizing: 'border-box',
           }}
           onClick={onClose}
         >
           <m.div
-            initial={centered ? { opacity: 0, scale: 0.94, y: 8 } : { y: '100%' }}
+            role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}
+            ref={dialog} tabIndex={manageFocus ? -1 : undefined}
+            onKeyDown={manageFocus ? handleKeys : undefined}
+            initial={reduceMotion ? false : centered ? { opacity: 0, scale: 0.94, y: 8 } : { y: '100%' }}
             animate={centered ? { opacity: 1, scale: 1, y: 0 } : { y: 0 }}
             exit={centered ? { opacity: 0, scale: 0.96, y: 8 } : { y: '100%' }}
-            transition={spring.soft}
+            transition={reduceMotion ? { duration: 0 } : spring.soft}
             style={{
-              background: glass.sheet,
+              outline: 'none', background: glass.sheet,
               backdropFilter: glass.blurStrong,
               WebkitBackdropFilter: glass.blurStrong,
               borderRadius: centered ? radius.xl : `${radius.xl}px ${radius.xl}px 0 0`,
@@ -100,7 +130,7 @@ export const Modal = ({ open, onClose, title, children, footer, centered }) => {
           >
             {/* Grabber handle for bottom sheets */}
             {!centered && (
-              <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'center', paddingTop: `calc(8px + env(safe-area-inset-top, 0px))` }}>
+              <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'center', paddingTop: 8 }}>
                 <div style={{ width: 36, height: 5, borderRadius: radius.pill, background: C.border, opacity: 0.6 }} />
               </div>
             )}
@@ -111,7 +141,7 @@ export const Modal = ({ open, onClose, title, children, footer, centered }) => {
               padding: centered ? '20px 20px 0' : `${title ? '14px' : '4px'} 16px 0 20px`,
               marginBottom: title ? 16 : 0, flexShrink: 0,
             }}>
-              <div style={{ fontFamily: fonts.heading, fontSize: 21, fontWeight: 600, letterSpacing: '-0.01em', color: C.text }}>{title}</div>
+              <div style={{ fontFamily: fonts.heading, fontSize: manageFocus ? brewSize(21) : 21, fontWeight: 600, letterSpacing: '-0.01em', color: C.text }}>{title}</div>
               <button onClick={onClose} aria-label="Close" style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, width: 44, height: 44, margin: '-6px -6px -6px 0', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', WebkitTapHighlightColor: 'transparent', flexShrink: 0 }}>
                 <span style={{ width: 32, height: 32, borderRadius: '50%', background: 'rgba(0,0,0,0.04)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <X size={18} color={C.textMuted} />

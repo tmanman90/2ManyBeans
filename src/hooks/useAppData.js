@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch,
-  serverTimestamp, query, where, getDoc, getDocs, getDocsFromServer, deleteField, runTransaction
+  serverTimestamp, query, where, getDoc, getDocs, getDocsFromServer, deleteField
 } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import { db } from '../firebase';
@@ -9,8 +9,9 @@ import { today } from '../lib/peakStatus';
 import { deleteBeanPhoto } from '../lib/storage';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
 import { confirmWrite } from '../lib/confirmWrite';
-import { attemptCompletionCommand, buildTimingEvent, mergeTimingEvent, timingMemoryLearns } from '../lib/brewTimingMemory';
+import { attemptCompletionCommand, buildTimingEvent, timingMemoryLearns } from '../lib/brewTimingMemory';
 import { commandForBeanUpdate, createSaveIds, executeRecipeCommand, isProtectedRecipeUpdate, protectedRecipeUpdates, recipelessGrindUpdate, slotlessRecipeUpdate, splitProtectedRecipeUpdates } from '../lib/recipeCommands';
+import { journalRequest } from '../lib/brewJournalClient';
 import { ruphusClientVersion } from '../lib/ruphus/census';
 
 // Normalize legacy atmosSlot field to jarSlot on read (migration shim, added 2026-04-05)
@@ -274,18 +275,7 @@ export const useAppData = (uid) => {
       return { status: 'failed', error: 'This brew timing record is incomplete.' };
     }
     try {
-      const beanRef = doc(db, 'users', uid, 'beans', beanId);
-      await runTransaction(db, async (transaction) => {
-        const current = await transaction.get(beanRef);
-        if (!current.exists()) throw new Error('This bean is no longer available.');
-        const history = mergeTimingEvent(current.data().handBrewTimingMemory, event);
-        transaction.update(beanRef, {
-          handBrewTimingMemory: history,
-          clientVersion: ruphusClientVersion(),
-          clientVersionUpdatedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      });
+      await journalRequest('record', { event, recipe: snapshot.recipe, actualGrind: snapshot.actualGrind }, uid);
       const completion = attemptCompletionCommand(beanId, event);
       if (completion) await executeRecipeCommand(completion);
       await refetch();
@@ -310,6 +300,9 @@ export const useAppData = (uid) => {
       beanTastingsSnap.docs.forEach(d => batch.delete(d.ref));
       batch.delete(doc(db, 'users', uid, 'beans', beanId));
       await batch.commit();
+    });
+    await journalRequest('purge', { beanId }, uid).catch(() => {
+      console.warn('[brewHistory] Could not clear deleted coffee history.');
     });
     await refetch();
   }, [uid, refetch]);

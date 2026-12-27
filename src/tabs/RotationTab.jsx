@@ -78,7 +78,7 @@ const PillButton = ({ color, bg, icon, label, onClick }) => (
   </m.button>
 );
 
-export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, onOpenBean, updateBean, saveHandBrewTiming, deleteBean, addBean, addTasting, updateTasting, getBeanById, onStartTastingSession, onAddBeanQuickAction, onboardingPalate = null, isDemo, onDemoAction, onOpenRuphus, ruphusAttempt = null, onDismissRuphusAttempt = null, onUpdateRuphusAttempt = null, ruphusAttemptAutoStartId = null, onRuphusAttemptAutoStartConsumed = null }) => {
+export const RotationTab = ({ onOpenBrews, uid, beans, tastings, onFinishBean, onReturnBean, onOpenBean, updateBean, saveHandBrewTiming, deleteBean, addBean, addTasting, updateTasting, getBeanById, onStartTastingSession, onAddBeanQuickAction, onboardingPalate = null, isDemo, onDemoAction, onOpenRuphus, ruphusAttempt = null, onDismissRuphusAttempt = null, onUpdateRuphusAttempt = null, ruphusAttemptAutoStartId = null, onRuphusAttemptAutoStartConsumed = null }) => {
   const { preferences } = usePreferences();
   const brewMethod = getBrewMethod(preferences.brewMethod);
   const isHandBrew = isManualBrewMethod(preferences.brewMethod);
@@ -690,6 +690,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
         onCoffeeGramsChange={handBrew.handleCoffeeGramsChange}
         onSourceCoffeeGramsChange={handBrew.handleSourceCoffeeGramsChange}
         onPersistDose={handBrew.persistDose}
+        onSaveGrind={handBrew.saveGrind}
         onSaveTimingEvent={handBrew.saveTimingEvent}
         onTimerStart={handBrew.startAttemptTimer}
         sourceTimerState={ruphusAttempt?.sourceTimerState || null}
@@ -784,6 +785,7 @@ export const RotationTab = ({ uid, beans, tastings, onFinishBean, onReturnBean, 
           onReturn={(b) => { closeDetail(); isDemo ? onDemoAction?.() : setReturnConfirm(b); }}
           onFreeze={handleFreeze}
           onEdit={(b) => { closeDetail(); isDemo ? onDemoAction?.() : setEditBean(b); }}
+          onOpenBrews={onOpenBrews ? id => { closeDetail(); onOpenBrews(id); } : undefined}
           onOpenTasting={(t) => setDetailTasting(t)}
           onUndoRecipe={undoRuphusRecipe}
         />

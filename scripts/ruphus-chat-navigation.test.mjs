@@ -133,7 +133,8 @@ test('local navigation only opens named screens or an unambiguous current read',
     assert.equal(chatDestination('Please take me to my ' + dest + ' page.'), dest);
   }
   assert.equal(chatDestination('Open that recipe'), 'recipe');
-  assert.equal(chatDestination('Log this cup'), 'cup');
+  assert.equal(chatDestination('Log this cup'), null, 'keep explicit review logging inside chat');
+  assert.equal(chatDestination('Start a guided tasting for this cup'), 'cup');
   assert.equal(chatDestination('Start the brew timer'), 'timer');
   assert.equal(chatDestination('Open the timer for that recipe'), 'timer');
   assert.equal(chatDestination('Start the timer for jar 1'), null);

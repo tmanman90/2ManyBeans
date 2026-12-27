@@ -122,7 +122,7 @@ export function odeStepToMicrons(step) {
 // Comandante uses clicks (e.g., "22 clicks"), JX-Pro uses rotation notation
 const CLICK_GRINDERS = new Set(['comandante-c40', '1zpresso-jx-pro']);
 
-function formatGrinderSetting(rawSetting, grinderKey) {
+export function formatGrinderSetting(rawSetting, grinderKey) {
   if (grinderKey === '1zpresso-jx-pro') {
     const clicks = Math.round(rawSetting);
     const turns = Math.floor(clicks / 40);

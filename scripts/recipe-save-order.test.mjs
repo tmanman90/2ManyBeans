@@ -180,6 +180,15 @@ test('recipe saves', async (t) => {
     assert.equal(recipe().coffeeGrams, dose);
     await page.getByText(/Tetsu Kasuya’s own 15g recipe/).first().waitFor();
     assert.equal(await page.getByRole('button', { name: /Use Kasuya Open Bloom/ }).count(), 0);
+    // The rows slide in 40 ms apart. Measure the settled layout, including the last row.
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => {
+      const rows = Array.from(document.querySelectorAll('[data-step-body]'));
+      return rows.length === 5 && rows.every(body => {
+        const transform = getComputedStyle(body.parentElement.parentElement).transform;
+        return transform === 'none' || new DOMMatrixReadOnly(transform).isIdentity;
+      });
+    });
     if (process.env.SHEET_SHOTS) await page.screenshot({ path: `${process.env.SHEET_SHOTS}/open-bloom-sheet.png`, fullPage: true });
     const edges = await page.locator('[data-step-body]').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().left)));
     assert.equal(edges.length, 5);

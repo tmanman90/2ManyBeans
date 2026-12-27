@@ -314,7 +314,7 @@ function sourceGrindEnvelopeForPreview(recipe, targetProjection, configuration =
       grinder: grinder || null,
       ...(hasControlledMicrons ? {
         adjustmentMicrons: Number.isFinite(adaptation.baselineMicrons) ? targetMicrons - adaptation.baselineMicrons : adaptation.adjustmentMicrons,
-        userAdjusted: targetMicrons !== adaptation.targetMicrons,
+        userAdjusted: adaptation.userAdjusted === true || targetMicrons !== adaptation.targetMicrons,
       } : {}),
     },
   };

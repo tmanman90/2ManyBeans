@@ -16,17 +16,17 @@ const tastingFields = {
 };
 
 const inputStyle = {
-  width: '100%', padding: '8px 10px', borderRadius: 8,
+  width: '100%', padding: '8px 10px', minHeight: 44, borderRadius: 8,
   border: `1px solid ${C.border}`, fontFamily: fonts.body,
   fontSize: 16, background: C.bg, color: C.text, boxSizing: 'border-box',
 };
 
 export { emptyForm };
 
-export const TastingForm = ({ beanId, beanLabel, beans, initialForm, onSubmit, submitLabel = 'Save Tasting', disabled, error = null }) => {
+export const TastingForm = ({ beanId, initialBeanId, beanLabel, beans, initialForm, onSubmit, submitLabel = 'Save Tasting', disabled, error = null }) => {
   const errorRef = useMessageInView(error);
   const [form, setForm] = useState(initialForm || emptyForm);
-  const [sel, setSel] = useState(beanId || (beans?.[0]?.id || ''));
+  const [sel, setSel] = useState(beanId || initialBeanId || (beans?.[0]?.id || ''));
 
   // Reset sel if current selection is no longer in the beans list
   useEffect(() => {
@@ -47,7 +47,7 @@ export const TastingForm = ({ beanId, beanLabel, beans, initialForm, onSubmit, s
       {!beanId && beans && (
         <div style={{ marginBottom: 14 }}>
           <label style={{ fontSize: 12, fontWeight: 600, color: C.textMuted, display: 'block', marginBottom: 4 }}>Bean</label>
-          <select value={sel} onChange={e => setSel(e.target.value)} style={inputStyle}>
+          <select aria-label="Bean" value={sel} onChange={e => setSel(e.target.value)} style={inputStyle}>
             {beans.map(b => <option key={b.id} value={b.id}>{b.name} (#{b.jarSlot})</option>)}
           </select>
         </div>
@@ -69,10 +69,10 @@ export const TastingForm = ({ beanId, beanLabel, beans, initialForm, onSubmit, s
         <div key={key} style={{ marginBottom: 10 }}>
           <label style={{ fontSize: 12, fontWeight: 600, color: C.textMuted, display: 'block', marginBottom: 4 }}>{label}</label>
           {key === 'notes' ? (
-            <textarea value={form[key]} onChange={e => setForm(p => ({ ...p, [key]: e.target.value }))} rows={2} style={{ ...inputStyle, resize: 'vertical' }}
+            <textarea aria-label={label} value={form[key]} onChange={e => setForm(p => ({ ...p, [key]: e.target.value }))} rows={2} style={{ ...inputStyle, resize: 'vertical' }}
               onFocus={scrollOnFocus} />
           ) : (
-            <input value={form[key]} onChange={e => setForm(p => ({ ...p, [key]: e.target.value }))} style={inputStyle}
+            <input aria-label={label} value={form[key]} onChange={e => setForm(p => ({ ...p, [key]: e.target.value }))} style={inputStyle}
               onFocus={scrollOnFocus} />
           )}
         </div>

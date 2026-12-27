@@ -296,11 +296,24 @@ export function buildTimingEvent(snapshot) {
   };
 }
 
+// Firestore map keys can come back in alphabetical order. Restore the
+// timeline from timestamps on read. The live writer still rejects unordered
+// input, reversed phases and incomplete ledgers.
+function fromStoredTiming(snapshot) {
+  if (snapshot?.timingRecordVersion !== 2 || !object(snapshot.sourceEvents)) return snapshot;
+  const rank = name => name === 'first-water' ? 0 : name.endsWith(':observed') ? 1
+    : name.endsWith(':start') ? 2 : name === 'extraction:complete' ? 4 : 3;
+  const events = Object.entries(snapshot.sourceEvents);
+  if (!events.every(([, at]) => Number.isSafeInteger(at))) return snapshot;
+  events.sort(([a, x], [b, y]) => x - y || rank(a) - rank(b));
+  return { ...snapshot, sourceEvents: Object.fromEntries(events) };
+}
+
 export function normalizeTimingHistory(history) {
   if (!Array.isArray(history)) return [];
   const seen = new Set();
   return history
-    .map(buildTimingEvent)
+    .map(item => buildTimingEvent(fromStoredTiming(item)))
     .filter((event) => event && !seen.has(event.sessionId) && seen.add(event.sessionId))
     .sort((a, b) => b.createdAt - a.createdAt);
 }

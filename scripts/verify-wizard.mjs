@@ -33,7 +33,11 @@ function waitForServer(url, timeoutMs = 20000) {
   });
 }
 
-const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(PORT), '--strictPort'], {
+  stdio: 'ignore',
+  env: { ...process.env, VITE_FIREBASE_API_KEY: 'demo-key', VITE_FIREBASE_PROJECT_ID: 'demo-tasting-wizard',
+    VITE_FIREBASE_APP_ID: '1:000000:web:demo', VITE_FIREBASE_AUTH_DOMAIN: 'example.invalid' },
+});
 const cleanup = () => { try { vite.kill('SIGKILL'); } catch { /* noop */ } };
 
 const STEP_PAUSE = 700; // CSS stage entry / normal page changes
@@ -43,10 +47,10 @@ try {
   await waitForServer(URL);
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 402, height: 880 }, deviceScaleFactor: 2 });
-  await page.route('**/api/claude', route => route.fulfill({
+  await page.route('**/api/openai', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ content: [{ type: 'text', text: 'That tracks. Your read lands right where this cup starts to sparkle.' }] }),
+    body: JSON.stringify({ text: 'That tracks. Your read lands right where this cup starts to sparkle.' }),
   }));
   await page.emulateMedia({ reducedMotion: 'reduce' }); // deterministic, also exercises R10
   const errors = [];
@@ -140,11 +144,11 @@ try {
   }, name);
   await page.getByRole('button', { name: 'Bright & light', exact: true }).first().click();
   await page.waitForTimeout(220);
-  const p1 = await page.locator('button[aria-pressed="true"]').count();
+  const p1 = await page.locator('[data-wizard-step] button[aria-pressed="true"]').count();
   const h1 = await hlIn('Bright & light');
   await page.getByRole('button', { name: 'Round & smooth', exact: true }).first().click();
   await page.waitForTimeout(320);
-  const p2 = await page.locator('button[aria-pressed="true"]').count();
+  const p2 = await page.locator('[data-wizard-step] button[aria-pressed="true"]').count();
   const h2 = await hlIn('Round & smooth');
   if (p1 === 1 && h1 && p2 === 1 && h2) ok('R3 single-select highlight slides between picks (one selected at a time)');
   else fail(`R3 single-select slide: pressed=${p1}/${p2} highlight=${h1}/${h2}`);
@@ -269,15 +273,15 @@ try {
   else ok('R4 close with progress shows a confirm instead of discarding');
   await page.getByRole('button', { name: 'Leave', exact: true }).first().click();
   await page.waitForTimeout(400);
-  if (!(await page.getByText('Resume your Geometry Blend tasting', { exact: false }).first().isVisible().catch(() => false))) fail('R4: guided entry did not offer Resume after exit');
+  if (!(await page.getByRole('button', { name: 'Resume your Geometry Blend tasting', exact: true }).first().isVisible().catch(() => false))) fail('R4: guided entry did not offer Resume after exit');
   else ok('R4 guided entry offers Resume while the in-session draft exists');
   await page.evaluate(() => window.__SET_TASTING_TAB_MOUNTED__?.(false));
   await page.waitForTimeout(160);
   await page.evaluate(() => window.__SET_TASTING_TAB_MOUNTED__?.(true));
   await page.waitForTimeout(400);
-  if (!(await page.getByText('Resume your Geometry Blend tasting', { exact: false }).first().isVisible().catch(() => false))) fail('R4: App-level draft did not survive TastingTab unmount/remount');
+  if (!(await page.getByRole('button', { name: 'Resume your Geometry Blend tasting', exact: true }).first().isVisible().catch(() => false))) fail('R4: App-level draft did not survive TastingTab unmount/remount');
   else ok('R4 in-session draft survives TastingTab unmount/remount');
-  await page.getByText('Resume your Geometry Blend tasting', { exact: false }).first().click();
+  await page.getByRole('button', { name: 'Resume your Geometry Blend tasting', exact: true }).first().click();
   await page.waitForTimeout(STEP_PAUSE);
   if (!(await stepVisible('sweetness'))) fail('R4: resume did not restore the active Sweetness step');
   const resumedBone = await page.evaluate(() => document.querySelector('[data-expected-marker="bone"]')?.getAttribute('data-revealed'));
@@ -332,7 +336,10 @@ try {
   const saved = await page.evaluate(() => window.__SAVED__);
   if (!saved) fail('R8: save did not call addTasting');
   else {
-    const ALLOWED = new Set(['beanId', 'date', 'aroma', 'firstSip', 'acidity', 'sweetness', 'body', 'finish', 'oneWord', 'notes', 'changeTomorrow', 'rating', 'tastingScores']);
+    const ALLOWED = new Set(['beanId', 'date', 'aroma', 'firstSip', 'acidity', 'sweetness', 'body', 'finish', 'oneWord', 'notes', 'changeTomorrow', 'rating', 'tastingScores', 'cupContext']);
+    if (saved.cupContext?.version !== 1 || !saved.cupContext.method || saved.cupContext.brewSessionId) {
+      fail('R8: a standalone tasting should have a method and no timer session');
+    }
     const extra = Object.keys(saved).filter(k => !ALLOWED.has(k));
     if (extra.length) fail('R8: saved record has non-schema fields: ' + extra.join(','));
     else ok('R8 saved record is the existing tasting shape');
@@ -365,14 +372,14 @@ try {
   await switchPage.emulateMedia({ reducedMotion: 'reduce' });
   await switchPage.goto(`${URL}?evidence=draft-switch`, { waitUntil: 'networkidle' });
   await switchPage.waitForTimeout(700);
-  if (!(await switchPage.getByText('Resume your Geometry Blend tasting', { exact: false }).first().isVisible().catch(() => false))) {
+  if (!(await switchPage.getByRole('button', { name: 'Resume your Geometry Blend tasting', exact: true }).first().isVisible().catch(() => false))) {
     fail('R4: seeded draft did not show Resume CTA');
   }
   await switchPage.getByLabel('Pick bean to taste').selectOption('b2');
   await switchPage.waitForTimeout(300);
   const freshSwitch = {
     start: await switchPage.getByText('Start guided tasting', { exact: false }).first().isVisible().catch(() => false),
-    resume: await switchPage.getByText('Resume your Geometry Blend tasting', { exact: false }).first().isVisible().catch(() => false),
+    resume: await switchPage.getByRole('button', { name: 'Resume your Geometry Blend tasting', exact: true }).first().isVisible().catch(() => false),
     bean: await switchPage.getByText('Kenya Karinga', { exact: false }).first().isVisible().catch(() => false),
   };
   if (!freshSwitch.start || freshSwitch.resume || !freshSwitch.bean) {

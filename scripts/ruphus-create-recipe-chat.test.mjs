@@ -56,6 +56,30 @@ test('semantic recipe-preview requests do not depend on magic words and finish w
   }
 });
 
+test('a first Switch 03 preview keeps the sole verified Hybrid when the model mislabels the adapter', async () => {
+  const userText = 'Please make a recipe for jar 2 at 20g on the Switch 03.';
+  for (const conflicting of [false, true]) {
+    const { tools, context } = harness(null, userText);
+    const body = { coffeeRef: 'c1', slot: 'v60_hot', intent: 'recipe_preview' };
+    const read = await tools.call('read_technique_options', body);
+    const id = 'kasuya-new-hybrid-2025';
+    assert.deepEqual(read.options.map(item => item.id), [id]);
+    let rounds = 0;
+    const result = await runRuphusTurn({ turnId: 'switch-starter', context, userText, tools, emit: () => {},
+      provider: { runTurn: async () => ++rounds === 1 ? { toolCalls: [{
+        callId: 'prepare', name: 'propose_recipe_change', args: { ...body, servingDoseGrams: 20, change: null,
+          experiment: { kind: 'manual_source_technique', techniqueId: id, familyId: id, sourceId: conflicting ? 'other' : id } },
+      }] } : { text: 'I could not verify this option.' } } });
+    if (conflicting) assert.equal(result.artifacts?.length || 0, 0);
+    else {
+      const card = result.artifacts[0];
+      assert.equal(card?.after.technique, id, result.text);
+      assert.equal(card.after.waterGrams, 300);
+      assert.equal(card.before, null);
+    }
+  }
+});
+
 test('semantic information intent does not create unsolicited cards even for technique vocabulary', async () => {
   const { tools, context } = harness(null, 'Explain the different V60 methods I could try');
   const options = await tools.call('read_technique_options', { coffeeRef: 'c1', slot: 'v60_hot', intent: 'information' });

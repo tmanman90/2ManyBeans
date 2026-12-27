@@ -228,7 +228,7 @@ function ArchiveEntry({ bean, hero, showMonth, onOpen, reduce, index }) {
   );
 }
 
-export const ArchiveTab = ({ beans, tastings = [], updateBean, deleteBean, getBeanById, uid, isDemo, onDemoAction }) => {
+export const ArchiveTab = ({ onOpenBrews, beans, tastings = [], updateBean, deleteBean, getBeanById, uid, isDemo, onDemoAction }) => {
   const [query, setQuery] = useState('');
   const [year, setYear] = useState('all');
   const [sort, setSort] = useState('recent');
@@ -457,6 +457,7 @@ export const ArchiveTab = ({ beans, tastings = [], updateBean, deleteBean, getBe
           onRestore={(b) => { closeDetail(); handleRestore(b); }}
           onDelete={deleteBean ? (b) => { closeDetail(); handleDelete(b); } : undefined}
           onEdit={(b) => { closeDetail(); setEditBean(b); }}
+          onOpenBrews={onOpenBrews ? id => { closeDetail(); onOpenBrews(id); } : undefined}
           onOpenTasting={(t) => setDetailTasting(t)}
         />
       )}

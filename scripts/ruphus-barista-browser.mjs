@@ -1,7 +1,7 @@
 // Sign into the local emulators before mounting the actual app, including its
 // subscription, chat history, recipe sheet, navigation and timer.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { build, preview } from 'vite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,6 +22,7 @@ export async function runBrowser({ test, email, password, uid, read, account, en
     TMB_APP_VARIANT: 'prod',
     CAPACITOR_BUILD: 'true',
     VITE_RUPHUS_AGENT_V3_UIDS: uid,
+    VITE_FAKE_SCALE: test.id === 'uiscale' ? '1' : '0',
     VITE_FIREBASE_API_KEY: 'demo-key',
     VITE_FIREBASE_AUTH_DOMAIN: 'example.invalid',
     VITE_FIREBASE_PROJECT_ID: projectId,
@@ -42,7 +43,17 @@ export async function runBrowser({ test, email, password, uid, read, account, en
         name: 'demo-auth',
         enforce: 'pre',
         transform(code, id) {
+          // WebKit's intercepted localhost transport can buffer an open
+          // emulator watch. Keep the real SDK and use its polling transport.
+          if (test.webkit && id.endsWith('/src/firebase.js')) {
+            assert.ok(code.includes('initializeFirestore(app, firestoreSettings)'));
+            return code.replace('initializeFirestore(app, firestoreSettings)',
+              'initializeFirestore(app, { ...firestoreSettings, experimentalForceLongPolling: true })');
+          }
           if (!id.endsWith('/src/main.jsx')) return;
+          // Distinguish the three otherwise identical loading gates in QA traces.
+          code = code.replace(/if \((authLoading|!profileLoaded|!dataLoaded)\) return <LoadingScreen \/>/g,
+            'if ($1) return <LoadingScreen message="Waiting on $1" />');
           return (
             `
         import { auth, db } from './firebase.js';
@@ -65,9 +76,10 @@ export async function runBrowser({ test, email, password, uid, read, account, en
     await build(config);
     server = await preview(config);
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    browser = await chromium.launch({ headless: true });
+    browser = await (test.webkit ? webkit : chromium).launch({ headless: true });
     const startPage = async () => {
-      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+      const page = await browser.newPage({ viewport: test.id === 'uihistorysmall' ? { width: 320, height: 568 } : { width: 390, height: 844 },
+        ...(test.cupUi ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2, reducedMotion: ['uiscale', 'uibean'].includes(test.id) ? 'no-preference' : 'reduce' } : {}), serviceWorkers: 'block' });
       page.setDefaultTimeout(15000);
       const index = pageLoads.push(0) - 1;
       page.on('domcontentloaded', () => pageLoads[index]++);
@@ -75,6 +87,9 @@ export async function runBrowser({ test, email, password, uid, read, account, en
         errors.push([e.name, e.message?.slice(0, 145), e.stack?.split('\n')[1]?.slice(0, 120)]),
       );
       page.on('console', (msg) => {
+        if (msg.type() === 'error' && /Firestore|IndexedDB/.test(msg.text())) {
+          output({ test: test.id, warning: msg.text().match(/Firestore|IndexedDB/)[0] });
+        }
         if (/\[ChatSession\]|\[ChatTab\]/.test(msg.text()) && msg.type() === 'warning')
           output({ test: test.id, warning: msg.text().slice(0, 248) });
       });
@@ -87,11 +102,18 @@ export async function runBrowser({ test, email, password, uid, read, account, en
       await page.route('**/*', async (route) => {
         const req = route.request();
         const url = new URL(req.url());
-        if (['/api/ruphus-agent', '/api/ruphus-preview', '/api/recipe-command'].includes(url.pathname)) {
+        if (['/api/ruphus-agent', '/api/ruphus-preview', '/api/recipe-command', '/api/brew-history'].includes(url.pathname)) {
           const response = await route.fetch({ url: endpoint + url.pathname, timeout: 75000, maxRedirects: 0 });
           const body = req.postDataJSON();
           requests.push([url.pathname, body.mode || '', response.status(), body.slotKey]);
+          // Drop just the first response after Firestore has committed it.
+          if (test.id === 'uifailbrew' && body.action === 'record' && requests.length === 1) return route.abort();
           return route.fulfill({ response });
+        }
+        // The Capgo package omits these images. In production the WKWebView
+        // uses Vercel, so serve the same checked-in files on local preview.
+        if (url.origin === origin && /^\/images\/ruphus-animations\/nobg\/ruphus-[a-z-]+\.png$/.test(url.pathname)) {
+          return route.fulfill({ path: join('public', url.pathname), contentType: 'image/png' });
         }
         if (url.origin === origin || url.origin === emulator || url.origin === 'http://127.0.0.1:58115')
           return route.continue();
@@ -110,6 +132,12 @@ export async function runBrowser({ test, email, password, uid, read, account, en
     const slot = device + '_hot';
     try {
       await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      if (test.cupUi) {
+        const { journalBrowser } = await import('./ruphus-journal-browser.mjs');
+        const checks = await journalBrowser({ test, page, button, input, account, read, output, requests, errors });
+        assert.deepEqual(errors, []);
+        return { ...checks, requests, verified: true };
+      }
       await button('Chat').click();
       await page.locator('[data-ruphus-agent-enabled="true"]').waitFor();
       if (test.id === 'uinavigate') {
@@ -128,13 +156,12 @@ export async function runBrowser({ test, email, password, uid, read, account, en
       }
       if (test.id === 'uinavigate') {
         await button('Log a tasting').waitFor();
-        await input.fill('Log this cup');
+        await input.fill('Start a guided tasting for this cup');
         await input.press('Enter');
         const header = page.getByText('Guided tasting', { exact: true }).locator('..');
         await header.getByText(beans[1].name, { exact: true }).waitFor();
         assert.equal(await page.getByLabel('Tasting method').inputValue(), slot);
-        assert.equal(requests.length, 1);
-        assert.equal(requests[0][0], '/api/ruphus-agent');
+        assert.deepEqual(requests.filter(([url]) => url !== '/api/brew-history').map(([url]) => url), ['/api/ruphus-agent']);
         assert.deepEqual((await account.collection('tastings').get()).docs, []);
         assert.deepEqual(await read('jar1'), beans[0]);
         assert.deepEqual(await read('jar2'), beans[1]);
@@ -308,9 +335,10 @@ export async function runBrowser({ test, email, password, uid, read, account, en
         requests,
         errors,
         pageLoads,
+        reason: test.cupUi ? e.message?.split('\n')[0]?.slice(0, 120) : undefined,
         failedAt: e.stack
           ?.split('\n')
-          .find((l) => l.includes('barista-browser'))
+          .find((l) => l.includes('barista-browser') || l.includes('journal-browser'))
           ?.split('/')
           .at(-1),
         screen: (

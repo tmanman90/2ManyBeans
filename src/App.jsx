@@ -30,6 +30,7 @@ import { BrewTimer } from './components/BrewTimer';
 import { clearBrewTimerSession, readBrewTimerSession } from './lib/brewTimerSession';
 import { endBrewActivity } from './lib/brewLiveActivity';
 import { useRuphusAttemptOutbox } from './hooks/useRuphusAttemptOutbox';
+import { isRuphusAgentV3Enabled } from './lib/ruphus/featureFlags';
 import { validateLaunchContext } from './lib/ruphus/conversationContract.js';
 
 // Minimal fallback while a lazy tab chunk is fetching. Matches the app
@@ -79,6 +80,11 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
   const [pendingTastingAttemptId, setPendingTastingAttemptId] = useState(null);
   const [pendingTastingContext, setPendingTastingContext] = useState(null);
   const [pendingRuphusAutoStartId, setPendingRuphusAutoStartId] = useState(null);
+  const [journalLaunch, setJournalLaunch] = useState(null);
+  const openBrews = (beanId = null) => {
+    setJournalLaunch({ section: 'brews', beanId });
+    setTab('tasting');
+  };
   const [ruphusLaunch, setRuphusLaunch] = useState(null);
   const { attempt: ruphusAttemptRecord, put: putRuphusAttempt, update: updateRuphusAttempt, dismiss: dismissRuphusAttempt, clear: clearRuphusAttempt } = useRuphusAttemptOutbox(uid);
   const ruphusAttempt = ruphusAttemptRecord?.stage === 'tasting' || ruphusAttemptRecord?.stage === 'dismissed' ? null : ruphusAttemptRecord;
@@ -328,7 +334,7 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
       {/* Content */}
       <div style={{ flex: 1, minHeight: 0, overflowY: (tab === 'inventory' || tab === 'rotation' || tab === 'chat') ? 'hidden' : 'auto', padding: (tab === 'inventory' || tab === 'rotation') ? 0 : tab === 'archive' ? `12px 0 calc(100px + env(safe-area-inset-bottom, 0px))` : `12px 20px calc(100px + env(safe-area-inset-bottom, 0px))`, position: 'relative', zIndex: 1 }}>
         {tab === 'rotation' && (
-          <RotationTab
+          <RotationTab onOpenBrews={openBrews}
             uid={uid}
             beans={beans}
             tastings={tastings}
@@ -357,7 +363,7 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
         )}
         {tab === 'inventory' && (
           <Suspense fallback={<TabFallback />}>
-            <InventoryTab
+            <InventoryTab onOpenBrews={openBrews}
               uid={uid}
               beans={beans}
               tastings={tastings}
@@ -389,6 +395,10 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
               onUpdateTasting={updateTasting}
               onDeleteTasting={deleteTasting}
               updateBean={updateBean}
+              saveHandBrewTiming={saveHandBrewTiming}
+              onStartTasting={handleStartTastingSession}
+              journalLaunch={journalLaunch}
+              onJournalConsumed={() => setJournalLaunch(null)}
               wizardDraft={tastingWizardDraft}
               preferences={preferences}
               pendingTastingContext={pendingTastingContext}
@@ -411,6 +421,8 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
           <div style={{ display: tab === 'chat' ? 'contents' : 'none' }}>
             <Suspense fallback={<TabFallback />}>
               <ChatTab
+                onOpenRuphus={openRuphus}
+                refetchBeans={refetchBeans}
                 beans={beans}
                 tastings={tastings}
                 addBean={addBean}
@@ -431,8 +443,10 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
                   handleStartTastingSession(beanId, attemptId, context);
                 }}
                 onNavigateToTasting={() => setTab('tasting')}
-                onOpenSection={(section) => {
+                onOpenSection={(section, target) => {
                   if (section === 'settings') setSettingsOpen(true);
+                  else if (section === 'brews') { setJournalLaunch({ section, brew: target }); setTab('tasting'); }
+                  else if (section === 'reviews') { setJournalLaunch({ section, tastingId: target }); setTab('tasting'); }
                   else if (['rotation', 'inventory', 'tasting', 'archive'].includes(section)) setTab(section);
                 }}
                 isDemo={isDemo}
@@ -446,7 +460,7 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
         )}
         {tab === 'archive' && (
           <Suspense fallback={<TabFallback />}>
-            <ArchiveTab beans={beans} tastings={tastings} updateBean={updateBean} deleteBean={deleteBean} getBeanById={getBeanById} uid={uid} isDemo={isDemo} onDemoAction={onDemoAction} />
+            <ArchiveTab onOpenBrews={openBrews} beans={beans} tastings={tastings} updateBean={updateBean} deleteBean={deleteBean} getBeanById={getBeanById} uid={uid} isDemo={isDemo} onDemoAction={onDemoAction} />
           </Suspense>
         )}
       </div>
@@ -474,7 +488,7 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
               style={{
                 background: 'none', border: 'none', cursor: 'pointer',
                 display: 'flex', flexDirection: 'column', alignItems: 'center',
-                gap: 2, padding: '4px 8px',
+                gap: 2, padding: '4px 2px', minWidth: 0, flex: '1 1 0',
                 WebkitTapHighlightColor: 'transparent',
               }}
             >
@@ -582,10 +596,15 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
           onSaveTimingEvent={recoveringTimer.bean?.id && saveHandBrewTiming
             ? (snapshot) => saveHandBrewTiming(recoveringTimer.bean.id, snapshot)
             : undefined}
-          onStartTasting={recoveringTimer.bean?.id ? (beanId) => {
+          onOpenRuphus={isRuphusAgentV3Enabled({ uid, isDemo }) ? context => {
             clearBrewTimerSession(uid);
             setRecoveringTimer(null);
-            handleStartTastingSession(beanId, recoveringTimer.timingContext?.attemptId || null);
+            openRuphus(context);
+          } : undefined}
+          onStartTasting={recoveringTimer.bean?.id ? (beanId, context) => {
+            clearBrewTimerSession(uid);
+            setRecoveringTimer(null);
+            handleStartTastingSession(beanId, recoveringTimer.timingContext?.attemptId || null, context);
           } : undefined}
           onClose={() => {
             clearBrewTimerSession(uid);

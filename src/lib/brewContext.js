@@ -69,6 +69,7 @@ export function resolveBrewContext({ method = null, setup = null, preferences = 
   const context = {
     version: 1,
     method: resolvedMethod || 'unknown',
+    ...(source.brewSessionId ? { brewSessionId: text(source.brewSessionId, 160) } : {}),
     ...(resolvedDrink ? { drinkType: resolvedDrink } : {}),
     // Equipment is already a canonical cup snapshot here, including when
     // only its grinder is known. Keep that distinct from general preferences.

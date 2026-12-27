@@ -1,5 +1,5 @@
 import { ExternalLink } from 'lucide-react';
-import { C, radius, shadows, type as typeScale } from '../../styles/theme';
+import { C, radius, shadows, type as typeScale, brewSize } from '../../styles/theme';
 import { RecipeCard } from './RecipeCard';
 
 export function ChatMessage({ msg, recipeActions, onRetryErrored }) {
@@ -49,6 +49,8 @@ export function ChatMessage({ msg, recipeActions, onRetryErrored }) {
               : `${radius.lg}px ${radius.lg}px ${radius.lg}px ${radius.sm}px`,
             padding: '12px 16px',
             ...typeScale.bodyL,
+            fontSize: brewSize(typeScale.bodyL.fontSize),
+            overflowWrap: 'anywhere',
             border: msg.role === 'user' ? 'none' : `1px solid ${msg.errored ? C.accentSoft : C.hairline}`,
             boxShadow: msg.role === 'user' ? shadows.button : shadows.e1,
             whiteSpace: 'pre-wrap',

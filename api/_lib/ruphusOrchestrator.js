@@ -281,14 +281,14 @@ function scheduleSummary(artifact) {
   return null;
 }
 
-export function proposalHandoff(artifact = {}, { includeDifference = true, userText } = {}) {
+export function proposalHandoff(artifact = {}, { includeDifference = true, userText, fromBrew = false } = {}) {
   // Source lineage can be the first diff even on a single grinder click.
   const control = artifact.changedPaths?.map(recipeControl).find(key => key !== 'sourceLineage');
   const accepted = isBriefRecipeAcceptance(userText) && !artifact.techniqueExperiment && artifact.before != null;
   const summary = scheduleSummary(artifact);
   // The new pour targets are on the card. A short yes to a strength test
   // needs the agreed weights, not a second set of brewing instructions.
-  if (summary && accepted
+  if (summary && (accepted || (fromBrew && !artifact.techniqueExperiment && artifact.before))
     && ['water', 'ratio'].includes(control) && artifact.after.technique !== KASUYA_HYBRID
     && artifact.before?.technique === artifact.after.technique
     && artifact.before?.sourceId === artifact.after.sourceId
@@ -410,6 +410,21 @@ function espressoMutationHandoff(artifact) {
  *   the selected option identity. A typed recipe_preview additionally needs
  *   an exact owner-bound recipe in __ruphusResolvedTargets.
  */
+// The model can label a Switch as a manual source even after reading the
+// sole native Hybrid. Correct only its adapter tag. Authorization, freshness,
+// selected IDs and the exact requested equipment still pass the usual checks.
+function bindSwitchOption(request, ready) {
+  const args = request.args;
+  const selected = args?.experiment;
+  if (request.name !== 'propose_recipe_change' || args?.intent !== 'recipe_preview'
+    || selected?.kind !== 'manual_source_technique' || ready?.kind !== 'v60_technique'
+    || ready.slot !== 'v60_hot' || args.slot !== ready.slot || ready.coffeeRef !== args.coffeeRef
+    || ready.optionIds?.length !== 1 || ready.optionIds[0] !== KASUYA_HYBRID
+    || selected.techniqueId !== KASUYA_HYBRID
+    || [selected.sourceId, selected.familyId].some(id => id != null && id !== KASUYA_HYBRID)) return request;
+  return { ...request, args: { ...args, experiment: { ...selected, kind: ready.kind } } };
+}
+
 export function proposalEligibleForTarget(context, request = {}) {
   const state = context?.proposalState;
   if (!state || state.proposalIssued === true || state.issued === true) return false;
@@ -676,7 +691,8 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
     while (response) {
       responseEnvelope = response?.envelope || null;
       if (response.text) text += String(response.text);
-      const calls = Array.isArray(response.toolCalls) ? response.toolCalls : [];
+      const calls = Array.isArray(response.toolCalls)
+        ? response.toolCalls.map(request => bindSwitchOption(request, context?.proposalState?.techniqueReady)) : [];
       // Check before any read, correction or persistence can run. A provider
       // ignoring the proposal-only repair instruction must stop visibly.
       if (sensoryRepairBinding && calls.some(request => request.name !== 'propose_recipe_change'
@@ -1056,7 +1072,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       if (proposed) {
         // A model may have narrated a previous failed attempt before the
         // successful call. Only the validated proposal can describe the result.
-        text = proposalHandoff(proposed.result.artifact, { userText });
+        text = proposalHandoff(proposed.result.artifact, { userText, fromBrew: Boolean(context?.selectedBrew) });
         break;
       }
       const invalidGrind = results.find(item => item.name === 'propose_recipe_change' && item.result?.code === 'physical_grind_required');
@@ -1075,7 +1091,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
           if (result?.ok && result.artifact) {
             const difference = result.artifact?.techniqueExperiment?.differences?.[0];
             text = appendHandoff(text, proposalHandoff(result.artifact, {
-              userText, includeDifference: typeof difference !== 'string' || !String(text).includes(difference),
+              userText, fromBrew: Boolean(context?.selectedBrew), includeDifference: typeof difference !== 'string' || !String(text).includes(difference),
             }));
             break;
           }
@@ -1303,7 +1319,7 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
     // prose fails; never regenerate a competing proposal after publication.
     const preparedRecipe = artifacts.find(artifact => artifact?.type === 'recipe_proposal');
     if (preparedRecipe && checkedTriggers({ reply: checked, userTurn: userText, trace, evidence: checkedEvidence, methodBinding: context?.methodBinding, context }).length) {
-      checked = proposalHandoff(preparedRecipe, { userText });
+      checked = proposalHandoff(preparedRecipe, { userText, fromBrew: Boolean(context?.selectedBrew) });
     }
     const triggers = checkedTriggers({ reply: checked, userTurn: userText, trace, evidence: checkedEvidence, methodBinding: context?.methodBinding, context });
     if (!checked) triggers.push({ code: 'RESPONSE_EMPTY' });
