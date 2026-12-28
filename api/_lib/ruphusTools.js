@@ -8,6 +8,8 @@ import { generateSd1Recipe } from '../../src/lib/sd1Generation.js';
 import { canonicalRecipeSnapshot, validateExecutableRecipe } from '../../src/lib/ruphus/legacyRecipeResolver.js';
 import { absentRecipeSourceHash } from '../../src/lib/ruphus/recipeSourceState.js';
 import { resolveCoffeeReference } from '../../src/lib/ruphus/referenceResolver.js';
+import { APP_ACTION_CAPABILITY } from '../../src/lib/ruphus/appActions.js';
+import { CONTROL_TOOL, controlDefinition, prepareControl } from './ruphusAppAction.js';
 import { equipmentClarificationAnswer, explicitKalitaSizeFromText, explicitMethodFromText, explicitMethodVariantFromText, resolveMethod } from '../../src/lib/ruphus/methodResolver.js';
 import { generateV60Recipe, generateV60RecipeForTechnique, isTimedShopCard, mameyaTechniqueFor, usesShopDoseSchedule, V60_ADAPTATION_RULE_ID, V60_REVIEWED_RATIO_BOUNDS, V60_REVIEWED_TEMPERATURE_BOUNDS } from '../../src/lib/v60Adapter.js';
 import { V60_TECHNIQUES } from '../../src/data/v60SourceRegistry.js';
@@ -1297,7 +1299,7 @@ function techniqueReadinessMatches(context, { coffeeRef, slotKey, target = null,
     && (!target?.sourceHash || !ready.sourceHash || ready.sourceHash === target.sourceHash));
 }
 
-export function createRuphusTools({ uid, context, readers = {}, proposalStore, canPropose = true, proposalActions = [], db = null } = {}) {
+export function createRuphusTools({ uid, context, readers = {}, proposalStore, canPropose = true, proposalActions = [], db = null, previous = null } = {}) {
   if (!uid || !context) throw new Error('tools require owner and context');
   if (!(context.__ruphusResolvedTargets instanceof Map)) Object.defineProperty(context, '__ruphusResolvedTargets', { value: new Map(), enumerable: false, writable: true, configurable: true });
   if (!(context.__ruphusEspressoOperations instanceof Map)) Object.defineProperty(context, '__ruphusEspressoOperations', { value: new Map(), enumerable: false, writable: true, configurable: true });
@@ -1602,7 +1604,18 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       message: mode === 'undo_revision' ? 'The espresso recipe was undone and the prior saved setup was restored.' : 'The espresso recipe was saved to this bean.',
     });
   };
+  const allowAppControls = context.__ruphusClientCapabilities?.includes(APP_ACTION_CAPABILITY);
+  let offered = null;
+  const offer = (card, recipeLink) => {
+    if (offered) return false;
+    offered = { card, recipeLink };
+    return true;
+  };
   const call = async (name, args = {}) => {
+    if (allowAppControls && name === CONTROL_TOOL) {
+      forbidOwner(args);
+      return prepareControl({ args, context, uid, db, readers, resolveId, ownerSlots, previous, offer });
+    }
     if (!RUPHUS_READ_TOOL_NAMES.includes(name) && !RUPHUS_ESPRESSO_TOOL_NAMES.includes(name)) throw Object.assign(new Error(`tool unavailable: ${name}`), { code: 'tool_unavailable' });
     forbidOwner(args);
     const requestedSlot = args.slot ?? args.slotKey;
@@ -2759,5 +2772,7 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
     { type: 'function', name: 'save_espresso_recipe', description: 'Save one explicit espresso recipe adjustment after reading the exact current espresso recipe or general framework. Missing equipment is valid; a concrete positive basket-appropriate dose is required. A dose on an incomplete general framework derives output from its ratio. Generic recipes do not use Breville temperature offsets, and unknown/preground grinders never receive invented settings. This is the only conversational save tool: use it only when the user explicitly asks to save, apply, or make the change. Preserve every field not requested. Provide exact saved fields in the response; do not save observations or a shot log. Use null for untouched fields.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: ['espresso'] }, doseGrams: nullable({ type: 'number' }), yieldGrams: nullable({ type: 'number' }), grinderValue: nullable({ anyOf: [{ type: 'number' }, { type: 'string' }] }), temperatureOffsetF: nullable({ type: 'integer', enum: [-4, -2, 0, 2, 4] }) }, required: ['coffeeRef', 'slot', 'doseGrams', 'yieldGrams', 'grinderValue', 'temperatureOffsetF'], additionalProperties: false } },
     { type: 'function', name: 'undo_espresso_recipe', description: 'Undo the latest explicit espresso save for the exact coffee and setup when the user explicitly asks to undo it. Use only after a saved espresso action receipt; never undo another brewer or a stale revision.', strict: true, parameters: { type: 'object', properties: { coffeeRef: { type: 'string' }, slot: { type: 'string', enum: ['espresso'] } }, required: ['coffeeRef', 'slot'], additionalProperties: false } },
   );
-  return Object.freeze({ names: Object.freeze([...RUPHUS_READ_TOOL_NAMES, ...RUPHUS_ESPRESSO_TOOL_NAMES]), definitions, call });
+  if (allowAppControls) definitions.push(controlDefinition);
+  return Object.freeze({ names: Object.freeze([...RUPHUS_READ_TOOL_NAMES, ...RUPHUS_ESPRESSO_TOOL_NAMES, ...(allowAppControls ? [CONTROL_TOOL] : [])]),
+    definitions, call, get offeredControl() { return offered; } });
 }

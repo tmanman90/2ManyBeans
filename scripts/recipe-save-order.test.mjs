@@ -63,7 +63,7 @@ const mocks = {
     export const onSnapshot = (path, next) => { const push = async () => next(await read(path)); (window.__push ||= []).push(push); push(); return () => {}; };
     export const updateDoc = async () => { if (window.__writesFail) throw new Error('Refused'); };
     export { none as doc, none as getDocs, none as setDoc, none as deleteDoc, none as writeBatch, none as serverTimestamp,
-      none as query, none as where, none as getDoc, none as deleteField, none as runTransaction };`,
+      none as query, none as where, none as getDoc, none as getDocFromServer, none as deleteField, none as runTransaction };`,
   'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "user-1", getIdToken: async () => "placeholder" } });',
   '@capacitor/core': 'export const Capacitor = { isNativePlatform: () => location.search === "?native", getPlatform: () => "web", isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export class WebPlugin {} export const buildRequestInit = () => ({}); export class CapacitorException extends Error {}',
   'firebase.js': 'export const db = {};',

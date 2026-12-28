@@ -3,11 +3,12 @@
 // the old chat-takeover coach was removed once the wizard replaced its entry points.
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { assetUrl } from "../lib/assetUrl";
-import { MessageCircle, Plus, Check, Pencil, Trash2, Share2, ChevronRight } from 'lucide-react';
-import { C, fonts, type, shadows, radius, glass, cardBase, brewSize } from '../styles/theme';
+import { MessageCircle, Plus, Share2, ChevronRight } from 'lucide-react';
+import { C, fonts, type, shadows, radius, glass, brewSize } from '../styles/theme';
 import { m, listContainer, listItem, fadeUp } from '../lib/motion';
 import { AnimatePresence, useReducedMotion } from 'framer-motion';
 import { TasteFingerprint } from '../components/TasteFingerprint';
+import { TastingEditor } from '../components/TastingEditor';
 import { TastingDetailCard } from '../components/TastingDetailCard';
 import { BrewHistory } from '../components/BrewHistory';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -88,38 +89,40 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
   const [linkedReview, setLinkedReview] = useState(null);
   useEffect(() => {
     if (!linkedReview) return;
-    const item = tastings.find(t => t.id === linkedReview);
-    if (item) { setDetailTasting(item); setLinkedReview(null); }
-  }, [linkedReview, tastings]);
+    const item = tastings.find(t => t.id === linkedReview.id && (!linkedReview.beanId || t.beanId === linkedReview.beanId));
+    if (item) {
+      if (linkedReview.edit) setEditForm(item);
+      else setDetailTasting(item);
+      setLinkedReview(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setLinkedReview(null);
+      showError('Couldn’t find this review. Check your journal and try again.');
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [linkedReview, tastings, showError]);
   const showReviews = mode === 'list' && journal === 'reviews';
   useEffect(() => {
     if (!journalLaunch) return;
     setFilterBean(journalLaunch.beanId || null);
-    setLinkedReview(journalLaunch.tastingId || null);
+    setLinkedReview(journalLaunch.tastingId ? { id: journalLaunch.tastingId, edit: journalLaunch.edit, beanId: journalLaunch.beanId } : null);
     setLinkedBrew(journalLaunch.brew || null);
     setJournal(journalLaunch.section);
-    setMode('list');
+    setMode(journalLaunch.manual ? 'form' : 'list');
+    setManualCup(journalLaunch.manual || null);
     onJournalConsumed?.();
     if (journalLaunch.beanId && tastable.some(b => b.id === journalLaunch.beanId)) setSel(journalLaunch.beanId);
-    topRef.current?.scrollIntoView?.({ block: 'start' });
+    // Reset the tab's scroll only. Scrolling the webview can tuck the page
+    // title under the sticky app header when returning from a long chat.
+    topRef.current?.parentElement?.scrollTo({ top: 0 });
   }, [journalLaunch, onJournalConsumed, tastable]);
-  const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState(null);
   // Intelligent tasting wizard — the guided-tasting experience (replaces the chat takeover).
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardAttemptId, setWizardAttemptId] = useState(null);
   const [wizardLaunchContext, setWizardLaunchContext] = useState(null);
   const setWizardDraft = onWizardDraftChange;
-
-  const tastingFields = {
-    aroma: 'Aroma', firstSip: 'First sip', acidity: 'Acidity', sweetness: 'Sweetness',
-    body: 'Body', finish: 'Finish', oneWord: 'One-word score', notes: 'Notes', changeTomorrow: 'Change tomorrow?',
-  };
-  const inputStyle = {
-    width: '100%', padding: '8px 10px', minHeight: 44, borderRadius: 8,
-    border: `1px solid ${C.border}`, fontFamily: fonts.body,
-    fontSize: 16, background: C.bg, color: C.text, boxSizing: 'border-box',
-  };
 
   const getBeanName = (id) => {
     const b = beans.find(x => x.id === id);
@@ -128,7 +131,7 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
 
   const handleFormSubmit = async (formData) => {
     if (manualCup) {
-      const saved = await saveWizardTasting({ ...formData, ...manualCup, date: today() });
+      const saved = await saveWizardTasting({ ...formData, ...manualCup, date: manualCup.date || today() });
       if (saved) setManualCup(null);
       return;
     }
@@ -155,23 +158,7 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
     catch (err) { showError(saveErrorMessage(err, "Couldn't update rating. Check your connection.")); }
   };
 
-  const editRef = useRef(null);
-  useEffect(() => {
-    if (editingId) editRef.current?.scrollIntoView({ block: 'start' });
-  }, [editingId]);
-  const startEdit = (t) => { setDetailTasting(null); setJournal('reviews'); setEditingId(t.id); setEditForm({ ...t }); };
-  const saveEdit = async () => {
-    if (!editForm) return;
-    const { id, createdAt, updatedAt, ...fields } = editForm;
-    try {
-      await onUpdateTasting(editingId, fields);
-      setEditingId(null);
-      setEditForm(null);
-    } catch (err) {
-      showError(saveErrorMessage(err, "Couldn't save changes. Check your connection and try again."));
-    }
-  };
-  const cancelEdit = () => { setEditingId(null); setEditForm(null); };
+  const startEdit = (t) => { setDetailTasting(null); setJournal('reviews'); setEditForm(t); };
 
   // Open the intelligent tasting wizard (same demo + free-tier gate as the old chat entry).
   const startWizard = async () => {
@@ -486,39 +473,6 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
       {showReviews && (
       <div>
       {sorted.map((t, idx) => {
-        const isEditing = editingId === t.id;
-
-        if (isEditing && editForm) return (
-          <div ref={editRef} key={t.id} style={{ ...cardBase, scrollMarginTop: 12, border: `1px solid ${C.accent}`, padding: 16, marginBottom: 12 }}>
-            <div style={{ display: 'grid', gap: 8, marginBottom: 10 }}>
-              <div style={{ minWidth: 0 }}>
-                <label style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, display: 'block', marginBottom: 3 }}>Bean</label>
-                <select aria-label="Bean" disabled={Boolean(editForm.attemptId || editForm.brewSessionId || editForm.cupContext?.brewSessionId)} value={editForm.beanId} onChange={e => setEditForm(p => ({ ...p, beanId: e.target.value }))} style={inputStyle}>
-                  {beans.map(b => <option key={b.id} value={b.id}>{b.name} ({b.roaster})</option>)}
-                </select>
-              </div>
-              <div style={{ display: 'flex', gap: 6, justifyContent: 'end', gridRow: 1 }}>
-                <Btn variant="primary" onClick={saveEdit} style={{ fontSize: 14, minHeight: 44, padding: '4px 10px' }}><Check size={12} /> Save</Btn>
-                <Btn variant="ghost" onClick={cancelEdit} style={{ fontSize: 14, minHeight: 44, padding: '4px 10px' }}>Cancel</Btn>
-              </div>
-            </div>
-            <div style={{ marginBottom: 10 }}>
-              <label style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, display: 'block', marginBottom: 4 }}>Rating</label>
-              <StarRating value={editForm.rating || 0} onChange={r => setEditForm(p => ({ ...p, rating: r }))} size={26} />
-            </div>
-            {Object.entries(tastingFields).map(([key, label]) => (
-              <div key={key} style={{ marginBottom: 8 }}>
-                <label style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, display: 'block', marginBottom: 3 }}>{label}</label>
-                {key === 'notes' ? (
-                  <textarea aria-label={label} value={editForm[key] || ''} onChange={e => setEditForm(p => ({ ...p, [key]: e.target.value }))} rows={2} style={{ ...inputStyle, resize: 'vertical' }} />
-                ) : (
-                  <input aria-label={label} value={editForm[key] || ''} onChange={e => setEditForm(p => ({ ...p, [key]: e.target.value }))} style={inputStyle} />
-                )}
-              </div>
-            ))}
-          </div>
-        );
-
         const b = beans.find(x => x.id === t.beanId);
         const notePreview = (t.notes || t.aroma || '').trim();
         // Compact, tappable summary — the full organized review opens in the detail card.
@@ -586,6 +540,8 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
       )}
 
       {/* Tap-through tasting review — animated radar + organized detail */}
+      {editForm && <TastingEditor key={editForm.id} tasting={editForm} beans={beans}
+        onUpdate={onUpdateTasting} onClose={() => setEditForm(null)} />}
       <TastingDetailCard
         tasting={detailTasting}
         bean={detailTasting ? beans.find(x => x.id === detailTasting.beanId) : null}

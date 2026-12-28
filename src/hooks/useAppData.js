@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch,
-  serverTimestamp, query, where, getDoc, getDocs, getDocsFromServer, deleteField
+  serverTimestamp, query, where, getDoc, getDocFromServer, getDocs, getDocsFromServer, deleteField
 } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import { db } from '../firebase';
@@ -341,7 +341,9 @@ export const useAppData = (uid) => {
   // a network failure between them can't leave slot 2 empty with the new bean
   // orphaned. openBeanInflightRef serializes rapid taps so two parallel calls
   // can't both evict + assign against the same slot.
-  const openBean = useCallback(async (beanId, slot, maxSlot) => {
+  const openBean = useCallback(async (beanId, slot, maxSlot, { requireEmpty = false } = {}) => {
+    const unavailable = () => Object.assign(new Error('That jar is unavailable.'), { code: 'jar_unavailable' });
+    if (requireEmpty && (openBeanInflightRef.current || !Number.isInteger(slot) || slot < 1 || slot > maxSlot)) throw unavailable();
     if (maxSlot && slot > maxSlot) {
       console.warn(`[openBean] Slot ${slot} exceeds max ${maxSlot}, rejecting`);
       return;
@@ -355,6 +357,11 @@ export const useAppData = (uid) => {
       const existing = beansStateRef.current.find(
         b => b.status === 'ACTIVE' && b.jarSlot === slot && b.id !== beanId
       );
+      if (requireEmpty) {
+        if (existing) throw unavailable();
+        const active = await getDocsFromServer(query(collection(db, 'users', uid, 'beans'), where('status', '==', 'ACTIVE')));
+        if (active.docs.some(item => normalizeBean(item).jarSlot === slot)) throw unavailable();
+      }
       const batch = writeBatch(db);
       if (existing) {
         batch.update(doc(db, 'users', uid, 'beans', existing.id), {
@@ -409,11 +416,11 @@ export const useAppData = (uid) => {
   // refetch, 5-10s window) the local state can be seconds behind the
   // server. The enrichment merge needs truly-latest state so a
   // concurrent user edit is never clobbered.
-  const getBeanById = useCallback(async (beanId) => {
+  const getBeanById = useCallback(async (beanId, { fresh = false } = {}) => {
     if (!uid || !beanId) return null;
     try {
       const beanRef = doc(db, 'users', uid, 'beans', beanId);
-      const snap = await getDoc(beanRef);
+      const snap = await (fresh ? getDocFromServer(beanRef) : getDoc(beanRef));
       if (!snap.exists()) return null;
       return normalizeBean(snap);
     } catch {

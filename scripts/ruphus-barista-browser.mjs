@@ -70,6 +70,9 @@ export async function runBrowser({ test, email, password, uid, read, account, en
   };
   let browser, server;
   const requests = [];
+  // Protocol buffers can evict a completed response before the UI settles.
+  // Keep the exact payload fulfilled for each matching browser request.
+  const agentBodies = new WeakMap();
   const errors = [];
   const pageLoads = [];
   try {
@@ -104,6 +107,7 @@ export async function runBrowser({ test, email, password, uid, read, account, en
         const url = new URL(req.url());
         if (['/api/ruphus-agent', '/api/ruphus-preview', '/api/recipe-command', '/api/brew-history'].includes(url.pathname)) {
           const response = await route.fetch({ url: endpoint + url.pathname, timeout: 75000, maxRedirects: 0 });
+          if (url.pathname === '/api/ruphus-agent') agentBodies.set(req, await response.text());
           const body = req.postDataJSON();
           requests.push([url.pathname, body.mode || '', response.status(), body.slotKey]);
           // Drop just the first response after Firestore has committed it.
@@ -134,7 +138,14 @@ export async function runBrowser({ test, email, password, uid, read, account, en
       await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 45000 });
       if (test.cupUi) {
         const { journalBrowser } = await import('./ruphus-journal-browser.mjs');
-        const checks = await journalBrowser({ test, page, button, input, account, read, output, requests, errors });
+        const relaunch = async () => {
+          // New profile, no IndexedDB or local transcript. The other client
+          // stays connected so WebKit doesn't cancel an open Firestore watch.
+          const fresh = await startPage();
+          await fresh.goto(origin, { waitUntil: 'domcontentloaded', timeout: 45000 });
+          return fresh;
+        };
+        const checks = await journalBrowser({ test, page, button, input, account, read, output, requests, agentBodies, errors, relaunch });
         assert.deepEqual(errors, []);
         return { ...checks, requests, verified: true };
       }
@@ -181,7 +192,7 @@ export async function runBrowser({ test, email, password, uid, read, account, en
         assert.equal(contextRef.launchItem.method, 'v60_hot');
         assert.equal(contextRef.launchItem.ref, (await read('jar2')).activeRevisionIds.v60_hot);
         assert.match(userText, /V60 recipe at 20 g/);
-        const lines = (await response.text()).split('\n').filter((line) => line && JSON.parse(line).type !== 'usage');
+        const lines = agentBodies.get(response.request()).split('\n').filter((line) => line && JSON.parse(line).type !== 'usage');
         const frames = parseAgentFrames(lines.join('\n'));
         assert.equal(frames.at(-1).type, 'turn_completed');
         const answer =
@@ -198,8 +209,15 @@ export async function runBrowser({ test, email, password, uid, read, account, en
         return { requests, answer, verified: true };
       }
       if (!typed) {
-        await button(saved ? 'Open recipe' : 'View recipe').click();
+        if (saved) {
+          // Both the dedicated saved-recipe link and an explicit contextual
+          // control can open this sheet. A different jar or brewer must fail.
+          await page.getByRole('button', {
+            name: /^(?:Open recipe|Open recipe · hot Kalita Jar 2 · 774 Ethiopia Sky Project Pearl)$/,
+          }).click();
+        } else await button('View recipe').click();
         await page.getByText('Hand Brew Recipe', { exact: true }).last().waitFor();
+        if (saved) await page.getByText(/Wave 185 · Hot/i).first().waitFor();
       } else {
         await button('View recipe').waitFor();
       }
@@ -338,7 +356,7 @@ export async function runBrowser({ test, email, password, uid, read, account, en
         reason: test.cupUi ? e.message?.split('\n')[0]?.slice(0, 120) : undefined,
         failedAt: e.stack
           ?.split('\n')
-          .find((l) => l.includes('barista-browser') || l.includes('journal-browser'))
+          .find((l) => l.includes('barista-browser') || l.includes('journal-browser') || l.includes('controls-browser'))
           ?.split('/')
           .at(-1),
         screen: (

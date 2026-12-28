@@ -3,6 +3,9 @@ import { completedTrial, journalRow } from './brewJournal.js';
 
 export function historyRequest(raw) {
   const text = raw.trim().toLowerCase().replace(/^(?:(?:could|can|would) you |please )+/i, '');
+  // In "take me to the manual tasting for this cup", the cup provides
+  // context for a different screen. Don't consume the navigation request.
+  if (/\b(?:tastings?|reviews?|form|editor|settings|equipment|inventory|archive|details|timer)\b/.test(text)) return null;
   if (/^(?:what|which) was (?!.*\b(?:best|highest[- ]rated|top[- ]rated)\b)/.test(text)
     || /\b(?:grind|time|dose|water|temperature|taste|flavou?r|wrong|using|tasted|changed|different|recommend|versus|compare|rating|review|notes|should|suggest|why|how)\b/.test(text)) return null;
   const repeat = /^(?:recreate|repeat|rebrew|re-brew|make again|make|brew)\b/.test(text);
@@ -29,6 +32,14 @@ export function journalTarget(context) {
   const binding = context.turnBinding;
   const target = binding?.status === 'locked' ? binding.coffeeRef : context.launchCoffeeId;
   return { target, beanId: binding?.status === 'ambiguous' ? null : context.__ruphusRefs?.[target] || null };
+}
+
+export function brewMatch(brew, name, rating = 0, repeat = false) {
+  return {
+    beanId: brew.beanId, sessionId: brew.sessionId, name,
+    brewer: brewerName(brew), date: brew.createdAt, dose: brew.doseGrams, rating,
+    grind: brew.actualGrind || null, repeat,
+  };
 }
 
 // Look up the exact owner's brews. No model-generated document IDs, and no
@@ -75,11 +86,8 @@ export async function historyTurn({ db, uid, userText, context, contextRef, time
   if (request.best && !top) return { text: 'None of those brews has a rating yet. Would you like to see the latest one?' };
   const candidates = request.best ? matches.filter(m => m.rating === top) : matches;
   const count = request.best || request.many || request.when ? 3 : 1;
-  const brewMatches = candidates.slice(0, count).map(({ brew, rating }) => ({
-    beanId: brew.beanId, sessionId: brew.sessionId, name: beans.find(b => b.id === brew.beanId).name,
-    brewer: brewerName(brew), date: brew.createdAt, dose: brew.doseGrams, rating,
-    grind: brew.actualGrind || null, repeat: request.repeat,
-  }));
+  const brewMatches = candidates.slice(0, count).map(({ brew, rating }) =>
+    brewMatch(brew, beans.find(b => b.id === brew.beanId).name, rating, request.repeat));
   const introduction = request.best ? (candidates.length > 1 ? 'Your highest rating was ' + top + '/5. These cups tied.' : 'You rated this cup ' + top + '/5.')
     : brewMatches.length === 1 ? 'I found this brew.' : 'Here are the matching brews.';
   return { text: introduction + (request.repeat ? ' Open the brew and tap Brew again to use its saved settings.' : ''), brewMatches };

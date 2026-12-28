@@ -66,7 +66,7 @@ export const C = {
 
   // Navigation — glass tab bar (translucent; chrome blurs content behind)
   navBg: "rgba(255,254,251,0.72)",
-  navText: "#8A7765",
+  navText: "#796655",
   navActive: "#A2632F",    // caramel — matches brand accent
 };
 

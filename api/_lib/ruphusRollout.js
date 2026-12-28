@@ -24,7 +24,7 @@ export const MUTATION_ROLLOUT_MODES = new Set([
   'prepare_attempt',
   'promote_attempt',
 ]);
-const TRACE_TOOL_NAMES = new Set([...RUPHUS_READ_TOOL_NAMES, ...RUPHUS_ESPRESSO_TOOL_NAMES]);
+const TRACE_TOOL_NAMES = new Set([...RUPHUS_READ_TOOL_NAMES, ...RUPHUS_ESPRESSO_TOOL_NAMES, 'prepare_app_control']);
 const TRACE_OUTCOMES = new Set(['started', 'succeeded', 'failed']);
 // Telemetry carries diagnostic categories only. Keep this closed so a
 // provider/tool supplied identifier (or credential-shaped string) can never

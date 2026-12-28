@@ -104,7 +104,8 @@ export function BrewHistory({ beans, uid, tastings, isDemo, filterBeanId, onFilt
   }
   useEffect(() => {
     if (!linkedBrew || !byBean.has(linkedBrew.beanId)) return;
-    setSelection(entries.find(item => brewKey(item) === brewKey(linkedBrew)) || linkedBrew);
+    const found = entries.find(item => brewKey(item) === brewKey(linkedBrew));
+    setSelection({ ...(found || linkedBrew), initialAction: linkedBrew.initialAction });
     onLinkConsumed();
   }, [linkedBrew, entries, byBean, onLinkConsumed]);
   const selectedBean = byBean.get(selection?.beanId);

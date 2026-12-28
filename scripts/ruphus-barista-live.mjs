@@ -13,6 +13,7 @@ import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { generateV60Recipe, generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 import { generateKasuyaSwitch } from '../src/lib/v60SwitchAdapter.js';
 import { generateKalitaHotForBean } from '../src/lib/kalitaGeneration.js';
+import { recipeWithGrind } from '../src/lib/brewJournal.js';
 import { buildTimingEvent, timingContextFromRecipe } from '../src/lib/brewTimingMemory.js';
 import { recipeSourceHash } from '../src/lib/ruphus/contracts.js';
 import { absentRecipeSourceHash } from '../src/lib/ruphus/recipeSourceState.js';
@@ -223,6 +224,14 @@ async function setup(test) {
     const [name, roaster, origin, process] = coffees[key];
     const id = 'jar' + (index + 1);
     const bean = { id, name, roaster, origin, process, roastLevel: 'Light', jarSlot: index + 1, status: 'ACTIVE' };
+    if (index && test.id === 'uicontrolmachine') {
+      bean.aidenRecipe = {
+        title: 'Pearl on Aiden', profileType: 0, ratio: 16,
+        bloomEnabled: true, bloomRatio: 2, bloomDuration: 30, bloomTemperature: 95,
+        ssPulsesEnabled: true, ssPulsesNumber: 2, ssPulsesInterval: 20, ssPulseTemperatures: [96, 95],
+        batchPulsesEnabled: true, batchPulsesNumber: 2, batchPulsesInterval: 30, batchPulseTemperatures: [95, 94],
+      };
+    }
     await account.collection('beans').doc(id).set(bean);
     const evidence = normalizeRecipeEvidence(bean);
     const intent = buildExtractionIntent(evidence);
@@ -233,7 +242,8 @@ async function setup(test) {
         : index && test.legacy
         ? generateV60RecipeForTechnique(test.legacy, intent, configuration, evidence)
         : generateV60Recipe(intent, configuration, evidence);
-    const kalita = generateKalitaHotForBean({ intent, configuration: { ...configuration, size }, evidence });
+    const waveRecipe = generateKalitaHotForBean({ intent, configuration: { ...configuration, size }, evidence });
+    const kalita = index && test.logEdit ? recipeWithGrind(waveRecipe, '8', grinder) : waveRecipe;
     if (index && test.empty) continue;
     for (const [device, recipe] of Object.entries({ v60, kalita })) {
       Object.assign(recipe, {
@@ -507,6 +517,14 @@ function checkAdvice(id, turn, answer, state) {
   }
   if (id === 'lift' && turn === 3) assert.match(answer, /abaca/i);
   if (id === 'ode' && turn === 2) assert.match(answer, /300\s*g/i);
+  if (id === 'leavesdm') {
+    assert.match(answer, /card/i);
+    assert.match(answer, /203|202\.5/);
+    assert.match(answer, /216/);
+    assert.match(answer, /162/);
+    assert.match(answer, /\b(?:no|didn['’]t|did not|never|wasn['’]t|weren['’]t)\b.{0,45}(?:times?|timing|schedule|pours?)|(?:times?|timing|schedule).{0,35}(?:wasn['’]t|weren['’]t|not|unspecified)/i);
+    assert.doesNotMatch(answer.replace(/\b1:1[256]\b/g, ''), /\b[0-3]:[0-5]\d\b|[0-9]\s*g\/s/);
+  }
   if (id === 'leaves' && turn === 1) {
     assert.match(answer, /92/);
     assert.match(answer, /(?:9|nine)\s*s/i);
@@ -711,6 +729,14 @@ const tests = [
   ...['uihistory','uigrind','uitimerreview','uiwebkit','uijournalchat','uihistorysmall','uiscale','uifailbrew','uisaveboth','uifullreview','uibean','uimanual','uiguided','uirevisit','uiattached'].map(id =>
     ({ id, browser: true, cupUi: true, size: '155', dose: 15, webkit: ['uiwebkit','uihistorysmall'].includes(id) })),
   { id: 'journal', journal: true, size: '155', dose: 15 },
+  ...['cupcontrols', 'beancontrols', 'generalcontrols', 'recipecontrols', 'journalaccept'].map(id => ({ id, logEdit: true, journal: true, size: '155', dose: 15 })),
+  ...['correctgrind', 'journalundo', 'editreview', 'selectgrind', 'editreplay', 'lookupreview', 'stalegrindreview', 'reusegrind'].map(id => ({ id, logEdit: true, journal: true, size: '155', dose: 15 })),
+  ...['reuseclassic', 'reuseswitch', 'reusewave185'].map(id => ({ id, logEdit: true, journal: true, size: '185', dose: 20, switch: id === 'reuseswitch' })),
+  { id: 'uicorrectgrind', logEdit: true, browser: true, cupUi: true, size: '155', dose: 15, webkit: true },
+  ...['uicontrolgrind', 'uicontrolreview', 'uicontrolbag', 'uicontrolgear', 'uicontroltimer', 'uicontrolrecipe',
+    'uicontrolbean', 'uicontrolmachine', 'uicontroljar', 'uicontrolquick', 'uicontrolboth', 'uicontrolstale',
+    'uicontrolguided', 'uicontrolmanualcup', 'uicontrolundo']
+    .map(id => ({ id, logEdit: true, browser: true, cupUi: true, size: '155', dose: 15, webkit: ['uicontrolgrind', 'uicontroltimer', 'uicontrolrecipe'].includes(id) })),
   ...['review', 'directreview', 'brewlookup', 'retention', 'revisit', 'latestreview', 'clarifyreview', 'fullinline', 'directfull', 'oldreview', 'selectedbefore', 'switchcup', 'trialreview', 'archivedcup'].map(id => ({ id, journal: true, size: '155', dose: 15 })),
   { id: 'tomorrow', journal: true, size: '155', dose: 15 },
   {
@@ -1233,6 +1259,10 @@ const tests = [
       'Jar 2 Switch 03, Kasuya Hybrid. By the time I finished the last pour it only steeped about 7 seconds and there was no time for my kettle to cool naturally.',
       'It was round, full and sweet. How long should I actually steep after the pour and how do I cool the water in time?',
     ],
+  },
+  {
+    id: 'leavesdm',
+    turns: ['What did LEAVES actually tell us by DM for their own beans vs other roasters? For another roaster at 13.5g in the Pinn, how many grams of water for light and for medium-dark? Did they specify pour times?'],
   },
   {
     id: 'leaves',

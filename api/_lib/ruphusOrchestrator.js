@@ -12,8 +12,9 @@ import { manualSourceRecipeView } from '../../src/lib/manualSourceRecipeView.js'
 import { shopForWaveSource } from '../../src/data/waveSchedules.js';
 import { KASUYA_HYBRID } from '../../src/data/v60SwitchSourceRegistry.js';
 import { espressoSetupKey } from '../../src/lib/espressoRecipes.js';
+import { controlInstructions, CONTROL_TOOL } from './ruphusAppAction.js';
 
-const READS = new Set(['resolve_coffee', 'read_coffee_evidence', 'read_recipe', 'read_technique_options', 'review_trial_recipe']);
+const READS = new Set(['resolve_coffee', 'read_coffee_evidence', 'read_recipe', 'read_technique_options', 'review_trial_recipe', CONTROL_TOOL]);
 const SEVERE_SECOND_FAILURES = new Set([
   'CF5_MACHINE_TOKEN', 'CF5_OPAQUE_REFERENCE', 'CF5_SECRET', 'CF5_DRAFT_LEAK',
   'CF6_JSON_PROSE', 'CF6_PROPOSAL_PROSE', 'RT2_FALSE_AUTHORITY', 'CF4_FALSE_AUTHORITY',
@@ -551,7 +552,7 @@ function sensoryRepairIdentity(args = {}) {
   return canonicalHash(identity);
 }
 
-export async function runRuphusTurn({ turnId, context, userText, provider, tools, emit, signal, maxToolCalls = Number.POSITIVE_INFINITY, maxToolRounds = MAX_TOOL_ROUNDS } = {}) {
+export async function runRuphusTurn({ turnId, context, userText, provider, tools, emit, signal, grindPreview, maxToolCalls = Number.POSITIVE_INFINITY, maxToolRounds = MAX_TOOL_ROUNDS } = {}) {
   if (!turnId || !provider?.runTurn || !tools?.call) throw new Error('turn requires identity, provider, and tools');
   const turnStartedAt = performance.now(); let firstFrameAt = null; let readRoundMs = 0;
   const send = (type, fields = {}) => {
@@ -675,8 +676,9 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
     const shopSlot = shop && ['M1', 'M1b', 'M1-correction', 'shop-default'].includes(context.methodBinding?.source)
       && TECHNIQUE_SLOT_KEYS.includes(context.methodBinding.slot) && (context.methodBinding.slot !== 'sd1_hot' || context.methodBinding.source === 'shop-default')
       && tools.names?.includes('read_technique_options') ? context.methodBinding.slot : null;
-    if ((context?.equipmentAnswer?.slot || shopSlot) && context?.turnBinding?.status === 'locked') {
-      const request = { callId: shopSlot ? 'named-shop-options' : 'answered-equipment-options', name: 'read_technique_options', args: {
+    if ((grindPreview && tools.names?.includes('propose_recipe_change')) || ((context?.equipmentAnswer?.slot || shopSlot) && context?.turnBinding?.status === 'locked')) {
+      const request = grindPreview ? { callId: 'logged-grind-preview', name: 'propose_recipe_change', args: grindPreview }
+        : { callId: shopSlot ? 'named-shop-options' : 'answered-equipment-options', name: 'read_technique_options', args: {
         coffeeRef: context.turnBinding.coffeeRef, slot: context.equipmentAnswer?.slot || shopSlot,
         ...(shop ? { intent: 'recipe_preview' } : {}),
       } };
@@ -966,6 +968,14 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       const rejected = settled.find((item) => item.status === 'rejected');
       if (rejected) throw rejected.reason;
       const results = [...(justInTimeRead ? [justInTimeRead] : []), ...settled.map((item) => item.value)];
+      const controlKind = tools.offeredControl?.card?.kind;
+      if (!artifacts.length && Object.hasOwn(controlInstructions, controlKind)
+        && results.some(result => result.name === CONTROL_TOOL && result.result.ok)
+        && results.every(result => READS.has(result.name))) {
+        text = controlInstructions[controlKind];
+        responseEnvelope = { intent: 'information', state: 'answered' };
+        break;
+      }
       const sizeQuestion = shop && results.find(item => item.name === 'read_technique_options' && item.result?.needsSize)?.result;
       if (sizeQuestion && !artifacts.length) {
         text = sizeQuestion.message;
@@ -1346,11 +1356,13 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
     throwIfCancelled();
     if (checked) send('text_delta', { text: checked });
     const timing = { firstFrameMs: firstFrameAt == null ? null : firstFrameAt - turnStartedAt, checkedReplyMs: performance.now() - turnStartedAt, readRoundMs: readRoundMs || null, regenerationCount: trace.regenerations.length };
-    const recipeLink = savedRecipeLink(context, responseEnvelope, toolEvidence, artifacts);
+    const control = !artifacts.length && tools.offeredControl;
+    const appAction = control?.card;
+    const recipeLink = control?.recipeLink || savedRecipeLink(context, responseEnvelope, toolEvidence, artifacts);
     send('turn_completed', { text: checked, ...(responseEnvelope?.state ? { state: responseEnvelope.state } : {}),
-      ...(recipeLink ? { recipeLink } : {}), timing });
+      ...(recipeLink ? { recipeLink } : {}), ...(appAction ? { appAction } : {}), timing });
     const emittedArtifacts = artifacts.map((artifact) => ({ type: 'artifact_ready', artifact }));
-    return { ok: true, turnId, text: checked, state: responseEnvelope?.state || null, intent: responseEnvelope?.intent || null, artifacts, toolCalls, toolNames, proposalIds, trace, timing, requestId: response?.requestId || null, model: response?.model || null, ...accounting(), grader: gradeReply({ reply: checked, userTurn: userText, trace, frames: emittedArtifacts, previewReady: context?.proposalState?.previewReady === true }) };
+    return { ok: true, turnId, text: checked, ...(appAction ? { appAction } : {}), state: responseEnvelope?.state || null, intent: responseEnvelope?.intent || null, artifacts, toolCalls, toolNames, proposalIds, trace, timing, requestId: response?.requestId || null, model: response?.model || null, ...accounting(), grader: gradeReply({ reply: checked, userTurn: userText, trace, frames: emittedArtifacts, previewReady: context?.proposalState?.previewReady === true }) };
     }
   } catch (error) {
     const cancelled = signal?.aborted === true || error?.code === 'turn_cancelled';

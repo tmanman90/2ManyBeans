@@ -16,7 +16,7 @@ import { TastingDetailCard } from '../components/TastingDetailCard';
 import { saveErrorMessage } from '../lib/confirmWrite';
 import { Toast } from '../components/Toast';
 import { useErrorToast } from '../hooks/useErrorToast';
-import { useBeanDetail } from '../hooks/useBeanDetail';
+import { useBeanDetail, useBeanLaunch } from '../hooks/useBeanDetail';
 import { entryHero } from '../lib/tastingHero';
 import { ProfessorRuphusSlideUp } from '../components/ProfessorRuphusSlideUp';
 import { useProfessorRuphus } from '../hooks/useProfessorRuphus';
@@ -228,7 +228,7 @@ function ArchiveEntry({ bean, hero, showMonth, onOpen, reduce, index }) {
   );
 }
 
-export const ArchiveTab = ({ onOpenBrews, beans, tastings = [], updateBean, deleteBean, getBeanById, uid, isDemo, onDemoAction }) => {
+export const ArchiveTab = ({ beanLaunch, onOpenBrews, beans, tastings = [], updateBean, deleteBean, getBeanById, uid, isDemo, onDemoAction }) => {
   const [query, setQuery] = useState('');
   const [year, setYear] = useState('all');
   const [sort, setSort] = useState('recent');
@@ -243,6 +243,8 @@ export const ArchiveTab = ({ onOpenBrews, beans, tastings = [], updateBean, dele
 
   const { detailBean, morphRect, openDetail, closeDetail } = useBeanDetail();
   const { handleLearn, ruphusProps } = useProfessorRuphus(updateBean, tastings, getBeanById);
+
+  useBeanLaunch(beanLaunch, beans, { openDetail, setEditBean });
 
   const open = (bean, rect) => { haptic.light(); openDetail(bean, rect); };
 

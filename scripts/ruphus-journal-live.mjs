@@ -7,6 +7,8 @@ import { addRuphusAgentCapabilities, parseAgentFrames } from '../src/lib/ruphus/
 import { buildTimingEvent, timingContextFromRecipe } from '../src/lib/brewTimingMemory.js';
 import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
 import { brewLaunch, recipeWithGrind } from '../src/lib/brewJournal.js';
+import { journalEditTurn } from '../api/_lib/ruphusJournalEdit.js';
+import { resolveRuphusActionRequest } from '../src/lib/ruphusActionIdentity.js';
 
 export function cupFixture(saved, options = {}) {
   const { sessionId = randomUUID(), createdAt = Date.now(), duration = 130000, grind = '8', measured = true } = options;
@@ -59,7 +61,7 @@ export async function runJournal({ account, post, read, command, test, version, 
     const frames = parseAgentFrames(raw.split('\n').filter(line => line && JSON.parse(line).type !== 'usage').join('\n'));
     const end = frames.at(-1);
     const calls = verify();
-    output({ test: test.id, userText, answer: end?.text, calls, cards: frames.filter(f => f.type === 'artifact_ready').map(f => f.artifact?.type), saved: Boolean(end.tastingId), status: end.type,
+    output({ test: test.id, userText, answer: end?.text, calls, cards: frames.filter(f => f.type === 'artifact_ready').map(f => f.artifact?.type), saved: Boolean(end.tastingId), control: end.appAction?.kind, loggedGrind: end.brewMatches?.[0]?.grind, status: end.type,
       tools: frames.filter(f => f.type === 'tool_started').map(f => f.name || f.toolName) });
     assert.equal(end.type, 'turn_completed');
     assert.equal(calls > 0, live);
@@ -69,6 +71,213 @@ export async function runJournal({ account, post, read, command, test, version, 
   const reviews = async () => (await account.collection('tastings').get()).docs.map(doc => doc.data());
   const get = sessionId => journal('get', { beanId: 'jar2', sessionId });
   launch(yesterday);
+  if (test.id === 'editreplay') {
+    const sessionId = yesterday.event.sessionId;
+    const db = account.firestore;
+    const start = Date.now();
+    const context = { selectedBrew: { reportedGrind: null }, launchCoffeeId: 'c2', __ruphusRefs: { c2: 'jar2' } };
+    const input = { db, uid: account.id, context, contextRef, userText: 'Please log my grind as 7.2',
+      turnId: randomUUID(), now: start, canWrite: true };
+    const edit = changes => journalEditTurn({ ...input, ...changes });
+    assert.match((await edit({ canWrite: false })).text, /Tasting/);
+    assert.match((await edit({ uid: 'other-' + randomUUID() })).text, /Which brew/);
+    assert.match((await edit({ contextRef: { ...contextRef, coffeeRef: 'jar1' } })).text, /Which brew/);
+    assert.match((await edit({ userText: 'Update grind to 7.2 for the V60 brew in my log' })).text, /Which brew/);
+    assert.equal((await account.collection('journalEdits').get()).size, 0);
+    assert.ok(!(await get(sessionId)).brew.actualGrind);
+    const [first, second] = await Promise.all([edit(), edit()]);
+    assert.equal(first.brewMatches[0].grind, '7.2');
+    assert.deepEqual(second, first);
+    const receipts = await account.collection('journalEdits').get();
+    assert.equal(receipts.size, 1);
+    assert.deepEqual(Object.keys(receipts.docs[0].data()), ['identity']);
+    const undo = { turnId: randomUUID(), replyTo: input.turnId, userText: 'Undo that',
+      priorSession: { contextRef, messages: [
+        { role: 'user', turnId: input.turnId, text: input.userText, createdAt: start },
+        { role: 'assistant', turnId: input.turnId, text: first.text, createdAt: start },
+      ] } };
+    assert.equal(await edit({ ...undo, now: start + 45 * 60000 }), null);
+    assert.equal(await edit({ ...undo, contextRef: { ...contextRef, sessionId: randomUUID() } }), null);
+    assert.equal((await get(sessionId)).brew.actualGrind, '7.2');
+    const next = await edit({ ...undo, now: start + 1 });
+    assert.equal(next.brewMatches[0].grind, null);
+    assert.match((await edit()).text, /already been handled/);
+    assert.ok(!(await get(sessionId)).brew.actualGrind);
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    assert.equal((await reviews()).length, 0);
+    output({ test: test.id, checks: { noWriteWithoutScope: true, concurrentReplay: true, expiry: true, rollback: true } });
+    return;
+  }
+  if (test.id.endsWith('controls')) {
+    const ask = async (text, kind, beanId = null) => {
+      const answer = await say(text, true);
+      assert.equal(answer.appAction?.kind, kind);
+      assert.equal(answer.appAction?.beanId || null, beanId);
+      assert.doesNotMatch(answer.text, /I(?:’ve|'ve)? (?:opened|updated|logged|moved|froze|archived|saved|changed)|can[’']t (?:access|open|change|edit)/i);
+      return answer;
+    };
+    if (test.id === 'cupcontrols') {
+      const exact = await ask('Can you take me straight to the screen where I can fix the grinder setting I actually used for this cup?', 'record_grind', 'jar2');
+      assert.equal(exact.appAction.sessionId, yesterday.event.sessionId);
+      const repeat = await ask('Get this exact cup ready so I can brew it again, using this log.', 'repeat_brew', 'jar2');
+      assert.equal(repeat.appAction.sessionId, yesterday.event.sessionId);
+      const { tastingId } = await say('Log this cup. Cocoa and plum, 4/5.');
+      const edit = await ask('Pull up that tasting for editing please', 'edit_review', 'jar2');
+      assert.equal(edit.appAction.tastingId, tastingId);
+    } else if (test.id === 'recipecontrols') {
+      launch(null);
+      const result = await ask('Can you bring up the timer for my saved hot Kalita recipe in jar 2?', 'open_timer', 'jar2');
+      assert.equal(result.recipeLink.slotKey, 'kalita_hot');
+      assert.equal(result.recipeLink.dose, 15);
+    } else if (test.id === 'beancontrols') {
+      launch(null);
+      await ask('Can you bring up jar 2 so I can change the details on that bean?', 'edit_bean', 'jar2');
+      await ask('Can you put that bag back into inventory for me?', 'return_bag', 'jar2');
+      await ask('I finished the bag in jar 1. Mark it finished for me', 'finish_bag', 'jar1');
+      await ask('Let’s freeze the beans in jar 2', 'freeze_bag', 'jar2');
+    } else {
+      launch(null);
+      await ask('Where can I switch which coffee grinder I own? Take me there', 'equipment');
+      await ask('I have a new bag, can you pull up the scanner?', 'scan_bag');
+      await ask('Take me to the manual tasting form for jar 2', 'manual_tasting', 'jar2');
+    }
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    assert.equal((await read('jar1')).status, 'ACTIVE');
+    assert.equal((await read('jar2')).status, 'ACTIVE');
+    assert.ok(!(await read('jar2')).frozenAt);
+    assert.ok(!(await get(yesterday.event.sessionId)).brew.actualGrind);
+    return;
+  }
+  if (test.id === 'journalaccept') {
+    const report = await say('I actually used 7.2 on the Ode for this one.', true);
+    assert.match(report.text, /\b(?:log|save|record)\b.*\?/i);
+    assert.ok(!(await get(yesterday.event.sessionId)).brew.actualGrind);
+    assert.equal((await say('Yes please')).brewMatches[0].grind, '7.2');
+    assert.equal((await reviews()).length, 0);
+    return;
+  }
+  if (test.id === 'journalundo') {
+    await say('Update my log, I used 7.4 on my Ode.');
+    assert.ok(!(await get(yesterday.event.sessionId)).brew.actualGrind);
+    assert.equal((await say('7.2')).brewMatches[0].grind, '7.2');
+    await say('Undo that');
+    assert.ok(!(await get(yesterday.event.sessionId)).brew.actualGrind);
+    const report = await say('I used 7.6 on my Ode.', true);
+    assert.doesNotMatch(report.text, /can[’']t|cannot|unable|already (?:saved|logged)|I[’']ve logged/);
+    const follow = await say('Can u log that?');
+    assert.equal(follow.brewMatches[0].grind, '7.6');
+    await journal('grind', { beanId: 'jar2', sessionId: yesterday.event.sessionId, grind: '7', previousGrind: '7.6' });
+    assert.match((await say('Undo that')).text, /changed since/);
+    assert.equal((await get(yesterday.event.sessionId)).brew.actualGrind, '7');
+    assert.equal((await reviews()).length, 0);
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    return;
+  }
+  if (test.id === 'editreview') {
+    const { tastingId } = await say('Log this one. Sweet chocolate and a clean finish. 4/5.');
+    assert.ok(tastingId);
+    const [first] = await reviews();
+    assert.equal((await say('Update this brew log. Grind was 7.2.')).brewMatches[0].grind, '7.2');
+    assert.deepEqual(await reviews(), [first]);
+    assert.equal((await say('Change my rating to 4.5')).tastingId, tastingId);
+    assert.equal((await reviews())[0].rating, 4.5);
+    assert.equal((await say('Add “Still sweet as it cooled” to my review')).tastingId, tastingId);
+    assert.equal((await reviews())[0].notes, first.notes + '\nStill sweet as it cooled');
+    await say('Undo that');
+    const rows = await reviews();
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0], { ...first, rating: 4.5, updatedAt: rows[0].updatedAt });
+    assert.equal((await get(yesterday.event.sessionId)).brew.actualGrind, '7.2');
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    return;
+  }
+  if (test.id === 'selectgrind') {
+    launch(null);
+    const extra = cupFixture(base, { createdAt: yesterday.event.createdAt + 1 });
+    await journal('record', extra);
+    const ask = await say("Update the grind in yesterday's brew log for jar 2 to 7.2");
+    assert.equal(ask.brewMatches.length, 2);
+    for (const target of [today, yesterday, extra]) assert.ok(!(await get(target.event.sessionId)).brew.actualGrind);
+    assert.equal((await say('The second one')).brewMatches[0].sessionId, yesterday.event.sessionId);
+    assert.equal((await get(yesterday.event.sessionId)).brew.actualGrind, '7.2');
+    for (const target of [today, extra]) assert.ok(!(await get(target.event.sessionId)).brew.actualGrind);
+    assert.equal((await reviews()).length, 0);
+    launch(null);
+    await say('Change the grind for my last Kalita brew for jar 2 to 7.6');
+    assert.equal((await get(today.event.sessionId)).brew.actualGrind, '7.6');
+    return;
+  }
+  if (['reuseclassic', 'reuseswitch', 'reusewave185'].includes(test.id)) {
+    const device = test.id === 'reusewave185' ? 'kalita' : 'v60';
+    const slotKey = device + '_hot';
+    const recipe = (await read('jar2')).handBrewRecipes[device];
+    const initial = String(recipe.grindSize.setting);
+    const setting = initial === '7.2' ? '7.6' : '7.2';
+    const fixture = device === 'kalita'
+      ? cupFixture(recipe, { grind: initial, measured: false, duration: 133000 })
+      : { recipe, event: buildTimingEvent({ ...timingContextFromRecipe({ beanId: 'jar2', recipe }), createdAt: Date.now(),
+        completionKind: 'userFinished', actualElapsedMs: 133000, sessionId: randomUUID() }) };
+    const { event } = fixture;
+    assert.ok(event);
+    await journal('record', fixture);
+    launch(fixture);
+    const log = await say('I used ' + setting + ' on the Ode. Update the log.');
+    assert.equal(log.brewMatches[0].sessionId, event.sessionId);
+    const draft = await say(test.switch ? 'Update the recipe too.' : 'Use that grind for my saved recipe.');
+    assert.equal(draft.cards.length, 1);
+    const artifact = draft.cards[0];
+    assert.equal(artifact.slotKey, slotKey);
+    assert.equal(String(artifact.after.grindSize.setting), setting);
+    assert.equal(artifact.after.variant, recipe.variant);
+    assert.equal(artifact.after.kalitaSize, recipe.kalitaSize);
+    assert.equal(artifact.after.coffeeGrams, recipe.coffeeGrams);
+    assert.equal(artifact.after.waterGrams, recipe.waterGrams);
+    assert.deepEqual((await read('jar2')).handBrewRecipes[device], recipe);
+    const { request } = resolveRuphusActionRequest({ uid: account.id, mode: 'apply_proposal', artifact });
+    const result = await command(request);
+    assert.equal(String((await read('jar2')).handBrewRecipes[device].grindSize.setting), setting);
+    await command({ mode: 'undo_revision', coffeeId: 'jar2', actionId: randomUUID(), slotKey, expectedRevisionId: result.revision.id });
+    assert.equal(String((await read('jar2')).handBrewRecipes[device].grindSize.setting), initial);
+    assert.equal((await get(event.sessionId)).brew.actualGrind, setting);
+    return;
+  }
+  if (test.id === 'reusegrind') {
+    await say('I used 7.2 on the Ode. Update the log.');
+    const draft = await say('Can you also make that grind my saved recipe for this Kalita? Keep the rest the same.');
+    assert.deepEqual(draft.cards.map(c => c.type), ['recipe_proposal']);
+    assert.equal(String(draft.cards[0].after.grindSize.setting), '7.2');
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    launch(yesterday);
+    await say('I used 7.6 on the Ode. Update the log.');
+    await account.collection('brewHistory').doc(yesterday.event.sessionId).update({ actualGrind: '7' });
+    const changed = await say('Save that grind to my recipe too.');
+    assert.equal(changed.cards.length, 0);
+    assert.match(changed.text, /changed since/);
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    return;
+  }
+  if (test.id === 'correctgrind') {
+    assert.equal(String(base.grindSize.setting), '8');
+    const before = await get(yesterday.event.sessionId);
+    const other = await get(today.event.sessionId);
+    const edit = await say('I ended up brewwing that one with a 7.2 grind size can u update in the log');
+    assert.equal(edit.brewMatches?.[0]?.sessionId, yesterday.event.sessionId);
+    assert.match(edit.text, /7\.2/);
+    const updated = await get(yesterday.event.sessionId);
+    assert.deepEqual(updated, { ...before, brew: { ...before.brew, actualGrind: '7.2' } });
+    assert.deepEqual(await get(today.event.sessionId), other);
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    assert.equal((await reviews()).length, 0);
+    const recall = await say('What did I actually grind this cup at, and what is the saved recipe setting now?', true);
+    assert.match(recall.text, /7\.2/);
+    assert.match(recall.text, /\b8\b/);
+    assert.doesNotMatch(recall.text, /(?:recipe (?:is|now|lists|shows)|saved to|saved as)[^.!?]{0,18}7\.2/i);
+    const advice = await say('What does going one finer on grind size do? What should I expect', true);
+    assert.match(advice.text, /(?:extract|flow|slower|slow down|drain)/i);
+    assert.deepEqual(await get(yesterday.event.sessionId), updated);
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    return;
+  }
   if (test.id === 'retention') {
     const oldCup = cupFixture(base, { createdAt: Date.now() - 8 * 86400000 });
     const bean = account.collection('beans').doc('jar2');
@@ -114,6 +323,36 @@ export async function runJournal({ account, post, read, command, test, version, 
     assert.equal(result.removed, 102);
     assert.equal((await account.collection('brewHistory').get()).size, 0);
     output({ test: test.id, cache: cache.length, unique: 100, ownerGuard: true, conflict: true, cleaned: result.removed });
+    return;
+  }
+  if (test.id === 'lookupreview') {
+    launch(null);
+    const multiple = await say('Show me my recent Kalita brews for jar 2.');
+    assert.equal(multiple.brewMatches.length, 2);
+    const undecided = await say('Log that cup. Sweet and floral. 4/5.');
+    assert.equal(undecided.brewMatches.length, 2);
+    assert.equal((await reviews()).length, 0);
+    const one = await say('Show me yesterday’s Kalita for jar 2.');
+    assert.equal(one.brewMatches[0].sessionId, yesterday.event.sessionId);
+    const saved = await say('Log that one. Sweet and floral. 4/5. Used 7.2 instead of 8.');
+    assert.ok(saved.tastingId);
+    const all = await reviews();
+    assert.equal(all.length, 1);
+    assert.equal(all[0].brewSessionId, yesterday.event.sessionId);
+    assert.equal(all[0].rating, 4);
+    assert.equal((await get(yesterday.event.sessionId)).brew.actualGrind, '7.2');
+    assert.ok(!(await get(today.event.sessionId)).brew.actualGrind);
+    return;
+  }
+  if (test.id === 'stalegrindreview') {
+    await say('Log a full review for this cup. Aroma: Jasmine. I used 7.2 on my Ode.');
+    await journal('grind', { beanId: 'jar2', sessionId: yesterday.event.sessionId, grind: '7.6', previousGrind: null });
+    const reply = await say('Save it');
+    assert.ok(reply.tastingId);
+    assert.match(reply.text, /grind unchanged/);
+    assert.equal((await get(yesterday.event.sessionId)).brew.actualGrind, '7.6');
+    assert.equal((await reviews()).length, 1);
+    assert.equal((await reviews())[0].aroma, 'Jasmine.');
     return;
   }
   if (test.id === 'latestreview') {

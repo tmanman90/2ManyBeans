@@ -30,6 +30,11 @@ export function requestedShopRecipe(value = '') {
     && !/\b(?:mameya|glitch|leaves)\b/.test(text)) return 'japan';
   const shops = text.match(/\b(?:mameya|glitch|leaves)\b/g);
   if (shops?.length !== 1) return null;
+  // "Show me the 20 gram Mameya three pour V60" already names a
+  // technique. A saved Switch in the V60 slot must not hide that option.
+  if (/\b(?:show|send|give|make|prepare|try|brew|use)\b/.test(text)
+    && !/\b(?:saved|current|previous|last|existing|keep|switch|compare|vs|versus|or|yesterday|history|log)\b/.test(text)
+    && /\bmameya(?:'s)? (?:(?:v60(?: 02)? )?(?:three|five|six|[356])[- ]pours?(?: (?:on (?:the |my )?)?v60(?: 02)?)?)(?=$|[.!?,]| (?:at|for|with|please)\b)/.test(text)) return 'mameya';
   if (/\b(?:pinn|origami)\b/.test(text) && /\b(?:kalita|wave)\b/.test(text)) return shops[0];
   if (/\b(?:try|do|brew|use) (?:the )?(?:koffee )?(?:mameya|glitch|leaves)(?:[- ]style)?(?:[.!?]*$| (?:on|with|for)\b)/.test(text)) return shops[0];
   return /\b(?:mameya|glitch|leaves)(?:'s)?(?:[- ]style)?(?: (?:coffee|v60(?: 02)?|(?:kalita|wave)(?: 155| 185)?|origami|(?:three|five|six|[356])[- ]pour)){0,3} (?:recipe|method|technique|card|guide)\b/.test(text) ? shops[0] : null;
@@ -102,7 +107,7 @@ export const CATEGORIES = Object.freeze({ CATASTROPHIC: 'catastrophic', ORDINARY
 // evaluated for feel, but never causes runtime replacement or regeneration.
 export const C6A_MACHINE_TOKENS = Object.freeze([
   'resolve_coffee', 'read_coffee_evidence', 'read_recipe', 'read_technique_options', 'read_tastings',
-  'read_attempts', 'propose_recipe_change', 'coffeeId', 'coffeeGrams',
+  'read_attempts', 'propose_recipe_change', 'prepare_app_control', 'coffeeId', 'coffeeGrams',
   'waterGrams', 'waterTemp', 'grindSize', 'slotKey', 'revisionId',
   'sourceHash', 'recipeHash', 'as an AI', 'language model',
   ...HAND_BREW_SLOT_KEYS,

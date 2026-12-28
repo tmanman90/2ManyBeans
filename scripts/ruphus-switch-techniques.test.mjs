@@ -342,7 +342,7 @@ test('stream client advertises the source-format capability without mutating cal
   const body = { turnId: 'switch-capability', commandCapabilities: ['existing-capability', RUPHUS_SOURCE_FORMAT_CAPABILITY] };
   const enriched = addRuphusAgentCapabilities(body);
   assert.deepEqual(body.commandCapabilities, ['existing-capability', RUPHUS_SOURCE_FORMAT_CAPABILITY]);
-  assert.deepEqual(enriched.commandCapabilities, ['existing-capability', RUPHUS_SOURCE_FORMAT_CAPABILITY, 'sd1_hot']);
+  assert.deepEqual(enriched.commandCapabilities, ['existing-capability', RUPHUS_SOURCE_FORMAT_CAPABILITY, 'sd1_hot', 'app_controls_v1']);
   assert.notEqual(enriched, body);
   assert.equal(addRuphusAgentCapabilities({}).commandCapabilities.includes(RUPHUS_SOURCE_FORMAT_CAPABILITY), true);
 });

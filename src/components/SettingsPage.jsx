@@ -178,7 +178,16 @@ function fellowConnectError(err) {
   return "We couldn't connect your Fellow account. Check the email and password, or try again later.";
 }
 
-export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans, refetchBeans }) => {
+export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans, refetchBeans, showEquipment = false }) => {
+  const equipmentRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!open || !showEquipment) return;
+    const frame = requestAnimationFrame(() => {
+      equipmentRef.current?.scrollIntoView({ block: 'start' });
+      equipmentRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, showEquipment]);
   const { preferences, updatePreferences } = usePreferences();
   const { logOut } = useAuthContext();
   const { hasPro, plan, status, planKnown } = useSubscription();
@@ -736,7 +745,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
               fontFamily: fonts.body,
               fontSize: 15,
               fontWeight: 700,
-              color: C.accent,
+              color: C.accentText,
               minWidth: 44,
               ...compactActionStyle,
               display: 'flex',
@@ -874,13 +883,15 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
           </div>
 
           {/* --- Equipment Section --- */}
-          <div style={{ ...sectionHeaderStyle, paddingTop: 16 }}>Equipment</div>
+          <div ref={equipmentRef} tabIndex={-1} role="heading" aria-level={2}
+            style={{ ...sectionHeaderStyle, paddingTop: 16, scrollMarginTop: 72 }}>Equipment</div>
           <div style={groupStyle}>
             {/* Grinder */}
             <div style={rowStyle}>
               <span style={rowLabelStyle}>Grinder</span>
               <div style={{ ...rowValueStyle, position: 'relative' }}>
                 <select
+                  aria-label="Grinder"
                   value={preferences.grinder}
                   onChange={handleGrinderChange}
                   style={{
@@ -937,6 +948,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
               <span style={rowLabelStyle}>Default brew method</span>
               <div style={rowValueStyle}>
                 <select
+                  aria-label="Default brew method"
                   value={preferences.brewMethod}
                   onChange={handleBrewMethodChange}
                   style={selectStyle}
@@ -976,6 +988,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
               <span style={rowLabelStyle}>Grind Size Display</span>
               <div style={rowValueStyle}>
                 <select
+                  aria-label="Grind size display"
                   value={preferences.grindSizeDisplay}
                   onChange={handleGrindDisplayChange}
                   style={selectStyle}
@@ -1009,6 +1022,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
               <span style={rowLabelStyle}>Coffee Jars</span>
               <div style={rowValueStyle}>
                 <select
+                  aria-label="Coffee jars"
                   value={preferences.canisterCount}
                   onChange={handleCanisterChange}
                   style={selectStyle}
@@ -1164,7 +1178,7 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
               <span style={{
                 ...rowValueStyle,
                 fontWeight: 700,
-                color: hasPro ? C.accent : C.textMuted,
+                color: hasPro ? C.accentText : C.textMuted,
                 background: hasPro ? C.accentSoft : 'transparent',
                 borderRadius: radius.pill,
                 padding: hasPro ? '3px 12px' : 0,

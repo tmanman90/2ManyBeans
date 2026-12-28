@@ -19,6 +19,8 @@ const ChatTab = lazy(() => import('./tabs/ChatTab').then(m => ({ default: m.Chat
 const ArchiveTab = lazy(() => import('./tabs/ArchiveTab').then(m => ({ default: m.ArchiveTab })));
 import { OpenBeanFlow } from './components/OpenBeanFlow';
 import { SettingsPage } from './components/SettingsPage';
+import { RuphusBagAction } from './components/RuphusBagAction';
+import { BAG_ACTIONS, CUP_ACTIONS, REVIEW_ACTIONS, appControl } from './lib/ruphus/appActions';
 import { TourOverlay } from './components/TourOverlay';
 import { Wordmark } from './components/Wordmark';
 import { usePreferences } from './hooks/useUserProfile';
@@ -81,6 +83,8 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
   const [pendingTastingContext, setPendingTastingContext] = useState(null);
   const [pendingRuphusAutoStartId, setPendingRuphusAutoStartId] = useState(null);
   const [journalLaunch, setJournalLaunch] = useState(null);
+  const [beanLaunch, setBeanLaunch] = useState(null);
+  const [bagAction, setBagAction] = useState(null);
   const openBrews = (beanId = null) => {
     setJournalLaunch({ section: 'brews', beanId });
     setTab('tasting');
@@ -163,6 +167,47 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
   const handleStartAddBeanScan = () => {
     setTab('inventory');
     setPendingAddBeanMode('scan');
+  };
+
+  const openChatSection = (section, target) => {
+    if (isDemo || !uid) return;
+    if (section === 'control') {
+      const card = appControl(target);
+      if (!card) return showError('That shortcut is unavailable. Ask Ruphus to check it again.');
+      const { kind, beanId } = card;
+      if (BAG_ACTIONS.includes(kind)) { setBagAction(card); return; }
+      if (kind === 'scan_bag') return handleStartAddBeanScan();
+      if (kind === 'add_bean') { setTab('inventory'); setPendingAddBeanMode('manual_add'); return; }
+      if (kind === 'settings' || kind === 'equipment') { setSettingsOpen(kind); return; }
+      if (['rotation', 'inventory', 'archive', 'tasting'].includes(kind)) { setTab(kind); return; }
+      if (kind === 'brew_history') return openBrews(beanId);
+      if (kind === 'reviews' || REVIEW_ACTIONS.includes(kind)) {
+        setJournalLaunch({ section: 'reviews', beanId, tastingId: card.tastingId, edit: kind === 'edit_review' });
+        setTab('tasting');
+        return;
+      }
+      if (CUP_ACTIONS.includes(kind)) {
+        setJournalLaunch({ section: 'brews', brew: { beanId, sessionId: card.sessionId, initialAction: card } });
+        setTab('tasting');
+        return;
+      }
+      if (['quick_recipe', 'bean_details', 'edit_bean', 'open_recipe'].includes(kind)) {
+        setBeanLaunch({ card, done: error => { setBeanLaunch(null); if (error) showError(error); } });
+        setTab(card.status === 'SEALED' ? 'inventory' : card.status === 'FINISHED' ? 'archive' : 'rotation');
+      }
+      return;
+    }
+    if (section === 'manual') {
+      if (tastingWizardDraft?.beanId || ruphusAttemptRecord?.stage === 'tasting') {
+        showError('Finish or discard your open tasting before starting another one.');
+        return;
+      }
+      setJournalLaunch({ section: 'reviews', beanId: target.beanId, manual: target });
+      setTab('tasting');
+    } else if (section === 'settings') setSettingsOpen(true);
+    else if (section === 'brews') { setJournalLaunch({ section, brew: target }); setTab('tasting'); }
+    else if (section === 'reviews') { setJournalLaunch({ section, tastingId: target }); setTab('tasting'); }
+    else if (['rotation', 'inventory', 'tasting', 'archive'].includes(section)) setTab(section);
   };
 
   const handleModalOpen = (beanId, slot) => {
@@ -334,7 +379,7 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
       {/* Content */}
       <div style={{ flex: 1, minHeight: 0, overflowY: (tab === 'inventory' || tab === 'rotation' || tab === 'chat') ? 'hidden' : 'auto', padding: (tab === 'inventory' || tab === 'rotation') ? 0 : tab === 'archive' ? `12px 0 calc(100px + env(safe-area-inset-bottom, 0px))` : `12px 20px calc(100px + env(safe-area-inset-bottom, 0px))`, position: 'relative', zIndex: 1 }}>
         {tab === 'rotation' && (
-          <RotationTab onOpenBrews={openBrews}
+          <RotationTab beanLaunch={beanLaunch} onOpenBrews={openBrews}
             uid={uid}
             beans={beans}
             tastings={tastings}
@@ -363,7 +408,7 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
         )}
         {tab === 'inventory' && (
           <Suspense fallback={<TabFallback />}>
-            <InventoryTab onOpenBrews={openBrews}
+            <InventoryTab beanLaunch={beanLaunch} onOpenBrews={openBrews}
               uid={uid}
               beans={beans}
               tastings={tastings}
@@ -443,12 +488,7 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
                   handleStartTastingSession(beanId, attemptId, context);
                 }}
                 onNavigateToTasting={() => setTab('tasting')}
-                onOpenSection={(section, target) => {
-                  if (section === 'settings') setSettingsOpen(true);
-                  else if (section === 'brews') { setJournalLaunch({ section, brew: target }); setTab('tasting'); }
-                  else if (section === 'reviews') { setJournalLaunch({ section, tastingId: target }); setTab('tasting'); }
-                  else if (['rotation', 'inventory', 'tasting', 'archive'].includes(section)) setTab(section);
-                }}
+                onOpenSection={openChatSection}
                 isDemo={isDemo}
                 onDemoAction={onDemoAction}
                 ruphusLaunch={ruphusLaunch}
@@ -460,7 +500,7 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
         )}
         {tab === 'archive' && (
           <Suspense fallback={<TabFallback />}>
-            <ArchiveTab onOpenBrews={openBrews} beans={beans} tastings={tastings} updateBean={updateBean} deleteBean={deleteBean} getBeanById={getBeanById} uid={uid} isDemo={isDemo} onDemoAction={onDemoAction} />
+            <ArchiveTab beanLaunch={beanLaunch} onOpenBrews={openBrews} beans={beans} tastings={tastings} updateBean={updateBean} deleteBean={deleteBean} getBeanById={getBeanById} uid={uid} isDemo={isDemo} onDemoAction={onDemoAction} />
           </Suspense>
         )}
       </div>
@@ -552,9 +592,14 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
 
       <Toast message={errorMsg} open={!!errorMsg} onClose={hideError} variant="error" />
 
+      {bagAction && !isDemo && <RuphusBagAction card={bagAction} beans={beans} count={preferences.canisterCount || 3}
+        getBeanById={getBeanById} openBean={openBean} finishBean={finishBean} returnBean={returnBean} updateBean={updateBean}
+        onClose={() => setBagAction(null)} onComplete={destination => { setBagAction(null); setTab(destination); }} />}
+
       {/* Settings */}
       <SettingsPage
-        open={settingsOpen}
+        open={Boolean(settingsOpen)}
+        showEquipment={settingsOpen === 'equipment'}
         onClose={() => setSettingsOpen(false)}
         profile={profile}
         updateProfile={updateProfile}

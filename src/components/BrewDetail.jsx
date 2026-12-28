@@ -6,6 +6,7 @@ import { useTemperature } from '../hooks/useTemperature';
 import { GRINDER_LABELS } from '../lib/brewMethods';
 import { brewLaunch, brewerName, grindUpdate, journalSlot, matchingRecipe, recipeWithGrind } from '../lib/brewJournal';
 import { journalRequest } from '../lib/brewJournalClient';
+import { grindControlVersion } from '../lib/ruphus/appActions';
 import { PourBreakdown } from './scale/ScaleSummary';
 import { Modal } from './Modal';
 import { GrindEditor } from './GrindEditor';
@@ -46,13 +47,21 @@ export function BrewDetail({ entry, bean, uid, isDemo, review, onClose, onChange
     journalRequest('get', { beanId, sessionId }, uid).then(data => {
       if (stale) return;
       setBrew(data.brew);
-      setRecipe(repeatable(data.recipe));
+      const ready = repeatable(data.recipe);
+      setRecipe(ready);
+      if (entry.initialAction?.kind === 'record_grind') setEditing(entry.initialAction);
+      if (entry.initialAction?.kind === 'repeat_brew' && ready) {
+        const dial = data.brew.plan?.grinder || ready.grinder;
+        setRepeat(data.brew.actualGrind ? recipeWithGrind(ready, data.brew.actualGrind, dial, { forSave: false }) : ready);
+      }
       setState('ready');
     }).catch(() => { if (!stale) setState('error'); });
     return () => { stale = true; };
-  }, [uid, beanId, sessionId, state]);
+  }, [uid, beanId, sessionId, state, entry.initialAction]);
 
   const saved = matchingRecipe(bean, brew);
+  const changedSinceChat = Boolean(editing?.grindVersion
+    && editing.grindVersion !== grindControlVersion(brew, editing.alsoRecipe ? saved : null));
   const grinder = plan?.grinder || saved?.grinder || preferences?.grinder;
   const water = scale?.finalWaterG ?? brew.pouredGrams;
   const target = plan?.waterG ?? scale?.perStep.at(-1)?.targetG;
@@ -63,13 +72,16 @@ export function BrewDetail({ entry, bean, uid, isDemo, review, onClose, onChange
     onOpenRuphus(brewLaunch(brew));
   } : null;
   async function saveGrind(grind, alsoRecipe) {
+    // Bind the second change to the matching recipe visible at confirmation.
+    const patch = alsoRecipe && grindUpdate(recipeWithGrind(saved, grind, grinder), brew.mode === 'iced');
     const result = await journalRequest('grind', { beanId, sessionId, grind, previousGrind: actualGrind || null }, uid);
+    setEditing(true);
     const changed = { ...brew, actualGrind: result.actualGrind };
     setBrew(changed);
     onChange(changed);
     if (alsoRecipe) {
       try {
-        await updateBean(beanId, grindUpdate(recipeWithGrind(saved, grind, grinder), brew.mode === 'iced'));
+        await updateBean(beanId, patch);
       } catch {
         throw new Error('The brew was updated. The recipe couldn’t be saved. Try again.');
       }
@@ -97,7 +109,7 @@ export function BrewDetail({ entry, bean, uid, isDemo, review, onClose, onChange
   </div>;
 
   return <>
-    <Modal manageFocus title="Brew details" open={!editing} onClose={onClose} footer={footer}>
+    <Modal solid manageFocus title="Brew details" open={!editing} onClose={onClose} footer={footer}>
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
         <div>
           <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted }}>{brewerName(brew)} · {new Date(brew.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</div>
@@ -143,7 +155,13 @@ export function BrewDetail({ entry, bean, uid, isDemo, review, onClose, onChange
         {state === 'ready' && !recipe && <div style={label}>This earlier brew has no compatible timer to repeat.</div>}
       </div>
     </Modal>
-    {editing && <GrindEditor history initial={actualGrind ?? plan?.grind} grinder={grinder}
+    {editing && !changedSinceChat && <GrindEditor history initial={editing.grind ?? actualGrind ?? plan?.grind} grinder={grinder}
+      cup={{ name: bean.name, brewer: brewerName(brew), createdAt: brew.createdAt, planned: plan?.grind, logged: actualGrind }}
+      savedGrind={saved?.grindSize?.setting} paired={editing.alsoRecipe}
       allowRecipe={Boolean(saved && updateBean)} onClose={() => setEditing(false)} onSave={saveGrind} />}
+    {changedSinceChat && <Modal solid manageFocus open title="Grind changed" onClose={() => setEditing(false)}>
+      <p style={type.body}>This brew or its saved recipe changed. Check the current settings before editing.</p>
+      <button type="button" style={row} onClick={() => setEditing(false)}>View current brew</button>
+    </Modal>}
   </>;
 }

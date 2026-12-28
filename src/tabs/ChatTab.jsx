@@ -6,6 +6,7 @@ import { AnimatePresence, useReducedMotion } from 'framer-motion';
 import { C, fonts, glass, shadows, radius, type as typeScale, motion as motionTokens, brewSize } from '../styles/theme';
 import { m, spring, fadeUp, popIn } from '../lib/motion';
 import { haptic } from '../lib/haptics';
+import { appControl, appControlLabel, bagStatusForOldControl, currentBeanForControl } from '../lib/ruphus/appActions';
 import { buildChatContext, compressImage, prepareChatMessagesForClaude } from '../lib/claude';
 import { getOnboardingPalate, palateSummaryLine } from '../lib/palateProfile';
 import { searchWeb } from '../lib/gemini';
@@ -59,7 +60,7 @@ import { latestBrewAction, latestBrewProposal } from '../lib/ruphusActionIdentit
 import { chatDestination, resolveChatRecipe } from '../lib/ruphus/chatNavigation';
 import { recipeCardMetadata } from '../lib/ruphus/recipeCardMetadata';
 import { journalRequest } from '../lib/brewJournalClient';
-import { journalSlot, reviewForBrew } from '../lib/brewJournal';
+import { journalSlot, localBrewDate, reviewForBrew } from '../lib/brewJournal';
 import { tastingSnapshotFromContext } from '../lib/brewContext';
 
 const MAX_API_MESSAGES = 20;
@@ -74,6 +75,19 @@ const NEEDS_SEARCH_RE = /---NEEDS_SEARCH---([\s\S]*?)---END_SEARCH---/;
 const STALE_RECIPE_PREVIEW_MESSAGE = 'Your saved recipe changed, so this preview is out of date. Return to chat and ask Ruphus for a fresh recipe.';
 
 const isStaleRecipeError = (error) => error?.code === 'stale' || /(?:stale|out of date)/i.test(error?.message || '');
+
+function JournalUndo({ undo, onSend }) {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setExpired(true), Math.max(0, Math.min(45 * 60000, undo.until - Date.now())));
+    return () => clearTimeout(id);
+  }, [undo.until]);
+  if (expired) return null;
+  return <Btn variant="ghost" onClick={() => onSend('Undo my last ' + undo.kind + ' edit')}
+    style={{ minHeight: 44, fontSize: brewSize(15), color: C.accentText, justifyContent: 'center', width: '100%' }}>
+    {undo.kind === 'grind' ? 'Undo grind change' : 'Undo review change'}
+  </Btn>;
+}
 
 function newMessage(fields) {
   return { id: crypto.randomUUID(), createdAt: Date.now(), ...fields };
@@ -579,6 +593,8 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
   const agentArtifactsRef = useRef([]);
   const agentContextRef = useRef(null);
   const agentSessionIdRef = useRef(null);
+  const activeControl = useRef(null);
+  useEffect(() => () => { activeControl.current = null; }, [uid]);
   const recipePreviewRef = useRef(null);
   const recipePreviewActionPendingRef = useRef(false);
   const recipePreviewStaleRef = useRef(false);
@@ -604,7 +620,40 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
   // Freeze a running timer's plan even if the saved recipe changes. A
   // changed card can no longer start another timer from this conversation.
   const visibleSheet = savedSheet?.uid === uid ? savedSheet : null;
-  const linkChanged = Boolean(visibleSheet && (!linked || linked.link !== visibleSheet.link));
+  const linkChanged = Boolean(visibleSheet && (visibleSheet.fromControl
+    ? !resolveChatRecipe(visibleSheet.link, beans) : (!linked || linked.link !== visibleSheet.link)));
+  const openControl = async card => {
+    const request = { session: agentSessionIdRef.current };
+    activeControl.current = request;
+    if (sendingRef.current || isDemo || !uid || !dataLoaded) return;
+    if (card.beanId && !currentBeanForControl(card, beans, preferences)) return showError('That coffee has changed. Ask me to check it again.');
+    inputRef.current?.blur();
+    if (card.recipeLink) {
+      const current = resolveChatRecipe(card.recipeLink, beans);
+      if (!current) return showError('This recipe changed. Ask me to check it again.');
+      setSavedSheet({ ...current, uid, openTimer: card.kind === 'open_timer', fromControl: true });
+      return;
+    }
+    if (card.kind === 'guided_tasting' || card.kind === 'manual_tasting') {
+      let brew;
+      if (card.sessionId) {
+        try {
+          ({ brew } = await journalRequest('get', { beanId: card.beanId, sessionId: card.sessionId }, uid));
+        } catch {
+          if (activeControl.current !== request || agentSessionIdRef.current !== request.session) return;
+          return showError('Couldn’t open this brew. Try again from Tasting.');
+        }
+        if (activeControl.current !== request || agentSessionIdRef.current !== request.session) return;
+        const review = reviewForBrew(brew, tastings);
+        if (review) return onOpenSection?.('reviews', review.id);
+      }
+      const context = brew ? { method: journalSlot(brew) || 'unknown', brewSessionId: brew.sessionId } : null;
+      if (card.kind === 'guided_tasting') return onStartTastingSession?.(card.beanId, brew?.attemptId || null, context);
+      return onOpenSection?.('manual', { beanId: card.beanId, ...(context ? { cupContext: context, date: localBrewDate(brew) } : {}),
+        ...(brew?.attemptId ? { attemptId: brew.attemptId } : {}) });
+    }
+    onOpenSection?.('control', card);
+  };
   const openLinkedRecipe = (openTimer = false) => {
     if (!linked) return showError('This recipe changed or is still syncing. Ask me to check it again.');
     setSavedSheet({ ...linked, uid, openTimer });
@@ -1267,12 +1316,16 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
       let recipeLink = null;
       let tastingId = null;
       let brewMatches = null;
+      let appAction = null;
+      let journalUndo = null;
       const onFrame = (frame) => {
         if (!isCurrentTurn()) return;
         if (frame.type === 'turn_completed' && frame.turnId === turnId) {
           recipeLink = frame.recipeLink || null;
           tastingId = frame.tastingId || null;
           brewMatches = Array.isArray(frame.brewMatches) ? frame.brewMatches : null;
+          appAction = appControl(frame.appAction);
+          if (['grind', 'review'].includes(frame.journalUndo?.kind) && Number.isFinite(frame.journalUndo.until)) journalUndo = frame.journalUndo;
         }
         setAgentFrame(frame);
         const recovery = recoveryForAgentFrame(frame);
@@ -1297,13 +1350,14 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
       });
       if (!isCurrentTurn()) return;
       if (!result.ok) throw result.error || new Error('Agent turn failed');
-      if (tastingId) {
-        // A finished review has a receipt. Keep the keyboard for follow-up
-        // questions, but let the user see the link when the review is done.
+      if (tastingId || brewMatches?.length || appAction) {
+        // Make room for the journal receipt without discarding a new draft.
         if (!inputRef.current?.value) inputRef.current?.blur();
-        void refetchBeans?.();
+        if (tastingId) void refetchBeans?.();
       }
-      const assistant = newMessage({ role: 'assistant', ...(tastingId ? { tastingId } : {}), ...(brewMatches ? { brewMatches } : {}), content: agentTextRef.current || result.text || '', turnId, artifacts: agentArtifactsRef.current });
+      const assistant = newMessage({ role: 'assistant', ...(tastingId ? { tastingId } : {}), ...(brewMatches ? { brewMatches } : {}),
+        ...(journalUndo ? { journalUndo } : {}),
+        ...(appAction ? { appAction } : {}), content: agentTextRef.current || result.text || '', turnId, artifacts: agentArtifactsRef.current });
       // Keep this shortcut out of stored chat and future model input.
       liveBrewTurn.current = { turnId, uid, recipeLink: assistant.artifacts?.length ? null : recipeLink };
       commitAssistantMessage(assistant, {
@@ -1875,6 +1929,7 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
         {/* Message bubbles — skip the first assistant message when showing intro card */}
         <AnimatePresence initial={false}>
           {messages.map((msg, i) => {
+            const bagStatus = dataLoaded && bagStatusForOldControl(msg.appAction, beans);
             if (isIntroState && i === 0) return null;
             if (i === 0 && msg.role === 'assistant' && !msg.content?.trim() && !msg.artifacts?.length && !msg.photos?.length) return null;
             return (
@@ -1894,7 +1949,24 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
                   </button>)}
                   {msg.tastingId && <Btn variant="secondary" onClick={() => onOpenSection?.('reviews', msg.tastingId)}
                     style={{ marginTop: 10, minHeight: 46, fontSize: brewSize(15), display: 'flex', width: '100%', justifyContent: 'center' }}>View review</Btn>}
-                  {i === messages.length - 1 && linked && !loading && (
+                  {i === messages.length - 1 && msg.journalUndo && !loading && !photos.length && mutationEnabled
+                    && <JournalUndo undo={msg.journalUndo} onSend={handleSend} />}
+                  {bagStatus && <div style={{ ...typeScale.body, fontSize: brewSize(14), color: C.textMuted, marginTop: 6 }}>
+                    {msg.appAction.name} · {bagStatus}
+                  </div>}
+                  {msg.appAction && !bagStatus && <button type="button" onClick={() => openControl(msg.appAction)} disabled={loading || !dataLoaded}
+                    style={{ width: '100%', marginTop: 10, minHeight: 52, border: '1px solid ' + C.border, background: C.card,
+                      color: C.accentDark, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderRadius: radius.lg,
+                      padding: '13px 16px', textAlign: 'left', fontFamily: fonts.body, cursor: 'pointer' }}>
+                    <span style={{ display: 'grid', gap: 4, minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <strong style={{ fontSize: brewSize(16), lineHeight: 1.35 }}>{appControlLabel(msg.appAction)}</strong>
+                      {msg.appAction.name && <span style={{ fontSize: brewSize(14), lineHeight: 1.4, color: C.textMuted }}>
+                        {msg.appAction.jarSlot ? 'Jar ' + msg.appAction.jarSlot + ' · ' : ''}{msg.appAction.name}
+                      </span>}
+                    </span>
+                    <ChevronDown aria-hidden size={19} style={{ transform: 'rotate(-90deg)', flexShrink: 0 }} />
+                  </button>}
+                  {i === messages.length - 1 && linked && !msg.appAction && !loading && (
                     <section aria-label="Saved recipe" style={{ marginTop: 12, padding: 14, border: `1px solid ${C.borderLight}`, borderRadius: radius.lg, background: C.card }}>
                       <div style={{ ...typeScale.caption, color: C.textMuted }}>Saved · {recipeCardMetadata(linked.recipe, linked.link.slotKey).brewerLabel} · {linked.link.dose}g</div>
                       <div style={{ ...typeScale.h3, color: C.text, marginTop: 4, overflowWrap: 'anywhere' }}>{linked.bean.name}</div>

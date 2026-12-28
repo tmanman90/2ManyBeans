@@ -4,7 +4,7 @@ import { cupFixture } from './ruphus-journal-live.mjs';
 import { recordBrew } from '../api/_lib/brewJournal.js';
 import { getFirestore } from 'firebase-admin/firestore';
 
-export async function journalBrowser({ test, page, button, input, account, read, output, requests }) {
+export async function journalBrowser({ test, page, button, input, account, read, output, requests, agentBodies, relaunch }) {
   const { id } = test;
   // A time of day such as 12:10 PM can also contain the duration "2:10".
   const waveBrew = time => page.getByRole('button', { name: /Kalita Wave 155/ })
@@ -33,6 +33,8 @@ export async function journalBrowser({ test, page, button, input, account, read,
         }).slice(0, 10);
       });
       output({ test: id, screen: name, violations, smallTargets });
+      assert.deepEqual(violations, [], id + ' accessibility check on ' + name);
+      assert.deepEqual(smallTargets, [], id + ' touch targets on ' + name);
     }
     if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, id + '-' + name + '.png'), animations: 'disabled', scale: 'css' });
     const width = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -45,7 +47,7 @@ export async function journalBrowser({ test, page, button, input, account, read,
     const res = await finished;
     assert.equal(res.status(), 200);
     await page.waitForFunction(() => !document.querySelector('textarea:disabled'));
-    const frames = (await res.text()).split('\n').filter(Boolean).map(line => JSON.parse(line));
+    const frames = agentBodies.get(res.request()).split('\n').filter(Boolean).map(line => JSON.parse(line));
     const terminal = frames.find(frame => frame.type === 'turn_completed');
     output({ test: id, question: text, response: terminal?.text });
     assert.ok(terminal);
@@ -188,6 +190,10 @@ export async function journalBrowser({ test, page, button, input, account, read,
   const yesterday = cupFixture(base, { createdAt: Date.now() - 86400000 });
   const today = cupFixture(base, { measured: false, duration: 121000, grind: '7.6' });
   for (const cup of [yesterday, today]) await recordBrew(getFirestore(), account, cup);
+  if (id.startsWith('uicontrol')) {
+    const { verifyAppControls } = await import('./ruphus-controls-browser.mjs');
+    return verifyAppControls({ id, page, send, screenshot, button, waveBrew, yesterday, today, read, base, history, tastings, requests });
+  }
   if (id === 'uirevisit') {
     await account.collection('tastings').doc('yesterday').set({
       beanId: 'jar2', notes: 'Sweet cocoa but slightly flat', rating: 4,
@@ -304,6 +310,26 @@ export async function journalBrowser({ test, page, button, input, account, read,
     assert.equal((await tastings.doc(answer.tastingId).get()).data().notes, 'Beautiful as it cooled');
     assert.equal((await tastings.get()).size, 1);
     return { full: true, edited: true };
+  }
+  if (id === 'uicorrectgrind') {
+    await button('Chat with Ruphus').click();
+    await button('Full review').waitFor();
+    const result = await send('I ended up brewwing that one with a 7.2 grind size can u update in the log');
+    assert.equal(result.brewMatches[0].sessionId, yesterday.event.sessionId);
+    assert.equal(result.brewMatches[0].grind, '7.2');
+    assert.equal((await tastings.get()).size, 0);
+    const receipt = () => page.getByRole('button', { name: /Grind 7\.2.*View brew/ });
+    await receipt().waitFor();
+    await screenshot('receipt');
+    page = await relaunch();
+    await page.getByRole('button', { name: 'Chat', exact: true }).last().click();
+    await receipt().click();
+    await page.getByText(/Used 7\.2/).waitFor();
+    await screenshot('detail');
+    assert.equal((await history.doc(yesterday.event.sessionId).get()).data().actualGrind, '7.2');
+    assert.equal((await history.doc(today.event.sessionId).get()).data().actualGrind, undefined);
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    return { edited: true, reloaded: true };
   }
   if (id === 'uijournalchat') {
     await button('Chat with Ruphus').click();
