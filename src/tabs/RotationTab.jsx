@@ -37,7 +37,7 @@ import { haptic } from '../lib/haptics';
 import { getBrewMethod, isEspressoBrewMethod, isManualBrewMethod } from '../lib/brewMethods';
 import { usePreferences } from '../hooks/useUserProfile';
 import { m, listContainer, listItem, fadeUp, cardPress } from '../lib/motion';
-import { useBeanDetail } from '../hooks/useBeanDetail';
+import { useBeanDetail, useBeanLaunch } from '../hooks/useBeanDetail';
 import { isRuphusAgentV3Enabled } from '../lib/ruphus/featureFlags';
 import { espressoHasUnsavedEdits } from '../lib/espressoUi';
 import { espressoRecipeFingerprint } from '../lib/espressoRecipes';
@@ -78,7 +78,7 @@ const PillButton = ({ color, bg, icon, label, onClick }) => (
   </m.button>
 );
 
-export const RotationTab = ({ onOpenBrews, uid, beans, tastings, onFinishBean, onReturnBean, onOpenBean, updateBean, saveHandBrewTiming, deleteBean, addBean, addTasting, updateTasting, getBeanById, onStartTastingSession, onAddBeanQuickAction, onboardingPalate = null, isDemo, onDemoAction, onOpenRuphus, ruphusAttempt = null, onDismissRuphusAttempt = null, onUpdateRuphusAttempt = null, ruphusAttemptAutoStartId = null, onRuphusAttemptAutoStartConsumed = null }) => {
+export const RotationTab = ({ beanLaunch, onOpenBrews, uid, beans, tastings, onFinishBean, onReturnBean, onOpenBean, updateBean, saveHandBrewTiming, deleteBean, addBean, addTasting, updateTasting, getBeanById, onStartTastingSession, onAddBeanQuickAction, onboardingPalate = null, isDemo, onDemoAction, onOpenRuphus, ruphusAttempt = null, onDismissRuphusAttempt = null, onUpdateRuphusAttempt = null, ruphusAttemptAutoStartId = null, onRuphusAttemptAutoStartConsumed = null }) => {
   const { preferences } = usePreferences();
   const brewMethod = getBrewMethod(preferences.brewMethod);
   const isHandBrew = isManualBrewMethod(preferences.brewMethod);
@@ -278,6 +278,8 @@ export const RotationTab = ({ onOpenBrews, uid, beans, tastings, onFinishBean, o
     setQuickRecipeMenuOpen(false);
     setQuickRecipeOpen(true);
   }, [isDemo, onDemoAction]);
+
+  useBeanLaunch(beanLaunch, beans, { openDetail, setEditBean, aiden, openEspresso, openQuickRecipe, preferences });
 
   const tapQuickRecipe = useCallback((event) => {
     haptic.light();

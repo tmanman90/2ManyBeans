@@ -57,7 +57,7 @@ const IceParamCard = ({ label, value, sub }) => (
   }}>
     <div style={{ ...type.label, color: C.textMuted, marginBottom: 4 }}>{label}</div>
     <div style={{ ...type.h2, color: C.text }}>{value}</div>
-    {sub && <div style={{ ...type.caption, color: C.textLight, marginTop: 2 }}>{sub}</div>}
+    {sub && <div style={{ ...type.caption, color: C.textMuted, marginTop: 2 }}>{sub}</div>}
   </div>
 );
 
@@ -161,7 +161,7 @@ const DialCell = ({ label, value, sub, borderRight, borderBottom }) => (
       letterSpacing: '-0.01em',
     }}>{value}</div>
     {sub && (
-      <div style={{ ...type.caption, color: C.textLight, marginTop: 5, fontFeatureSettings: "'tnum'" }}>{sub}</div>
+      <div style={{ ...type.caption, color: C.textMuted, marginTop: 5, fontFeatureSettings: "'tnum'" }}>{sub}</div>
     )}
   </div>
 );
@@ -264,7 +264,7 @@ const TempCard = ({ recipe }) => {
     }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <SectionLabel>Temperature curve</SectionLabel>
-        <div style={{ ...type.caption, color: C.textLight, fontFeatureSettings: "'tnum'" }}>°{unit}</div>
+        <div style={{ ...type.caption, color: C.textMuted, fontFeatureSettings: "'tnum'" }}>°{unit}</div>
       </div>
       {rows.map((r, i) => (
         <div key={r.label}>
@@ -361,7 +361,7 @@ const IconActionButton = ({ onClick, disabled, icon, children, ariaLabel }) => (
     style={{
       flex: 1,
       background: 'transparent',
-      color: C.accent,
+      color: C.accentText,
       border: 'none',
       padding: '13px 8px',
       fontFamily: fonts.body,
@@ -502,7 +502,7 @@ export const AidenModal = ({ open, onClose, bean, recipe, result, loading, error
           {attemptId && result?.status === 'uncertain' && onRetryAttempt && <Btn variant="ghost" onClick={onRetryAttempt} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Check Fellow again</Btn>}
           {attemptId && result?.status === 'uncertain' && onSendAsNewProfile && <Btn variant="ghost" onClick={onSendAsNewProfile} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Send as a new profile</Btn>}
           {attemptId && result?.status === 'profile_prepared' && onCompleteAttempt && <Btn variant="primary" onClick={handleAttemptComplete} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Start tasting</Btn>}
-          {onOpenRuphus && <Btn variant="ghost" onClick={() => onOpenRuphus(launchContext, 'How should I improve this Aiden recipe?')} style={{ width: '100%', justifyContent: 'center', marginBottom: 10 }}>Ask Ruphus about this recipe</Btn>}
+          {onOpenRuphus && <Btn variant="ghost" onClick={() => onOpenRuphus(launchContext, 'How should I improve this Aiden recipe?')} style={{ width: '100%', justifyContent: 'center', color: C.accentText, minHeight: 44, marginBottom: 10 }}>Ask Ruphus about this recipe</Btn>}
 
           <DialCard recipe={recipe} />
 

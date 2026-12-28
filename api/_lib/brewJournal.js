@@ -118,18 +118,25 @@ export async function readBrew(user, beanId, sessionId, tx = null) {
     }
   }
   if (!bean.exists || !isBrewed(event) || event.beanId !== beanId || event.sessionId !== sessionId) throw missing();
-  return { ref, event };
+  return { ref, event, bean: bean.data(), updated: stored.updateTime };
+}
+
+// A chat correction and the editor share the same dial validation and
+// optimistic check. Neither path writes into the historical recipe.
+export function correctedGrind(event, grind, previousGrind, grinder = event.plan?.grinder) {
+  if (!validGrind(grind, grinder)) throw journalError('Choose a valid grinder setting.');
+  const actualGrind = grindLabel(grind, grinder);
+  if ((event.actualGrind ?? null) !== (previousGrind ?? null) && event.actualGrind !== actualGrind) {
+    throw journalError('The grind changed. Reopen this brew before editing.', 409);
+  }
+  return actualGrind;
 }
 
 export async function setBrewGrind(db, user, { beanId, sessionId, grind, previousGrind }) {
   return db.runTransaction(async tx => {
     const { ref, event } = await readBrew(user, beanId, sessionId, tx);
-    if (!validGrind(grind, event.plan?.grinder)) throw journalError('Choose a valid grinder setting.');
-    const actualGrind = grindLabel(grind, event.plan?.grinder);
-    if ((event.actualGrind ?? null) !== (previousGrind ?? null) && event.actualGrind !== actualGrind) {
-      throw journalError('The grind changed. Reopen this brew before editing.', 409);
-    }
-    tx.set(ref, { ...event, actualGrind });
+    const actualGrind = correctedGrind(event, grind, previousGrind);
+    if (actualGrind !== event.actualGrind) tx.set(ref, { ...event, actualGrind });
     return { actualGrind };
   });
 }

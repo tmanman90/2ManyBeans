@@ -1,5 +1,6 @@
 import { SLOT_KEYS, slotDisplay } from '../brewSlots.js';
 import { cleanBeanCardLaunch } from './launch.js';
+import { appControl } from './appActions.js';
 import { createKeyedLatestWriteQueue } from '../latestWriteQueue.js';
 
 const AGENT_PROTOCOL_VERSION = 1;
@@ -7,6 +8,32 @@ const MAX_LEDGER_ENTRIES = 8;
 const MAX_LEDGER_BYTES = 4096;
 const byteLength = (value) => new TextEncoder().encode(value).byteLength;
 const textValue = (value) => String(value || '').trim();
+
+// Keep journal links through a relaunch. They can only open the signed-in
+// owner's live records and are never passed to the model as identifiers.
+function journalLinks(message) {
+  if (message.role !== 'assistant') return {};
+  const appAction = appControl(message.appAction);
+  const undo = message.journalUndo;
+  const valid = key => typeof key === 'string' && /^[\w-]{1,160}$/.test(key);
+  const matches = Array.isArray(message.brewMatches) ? message.brewMatches.filter(item =>
+    valid(item?.beanId) && valid(item.sessionId) && typeof item.name === 'string' &&
+    typeof item.brewer === 'string' && Number.isFinite(item.dose) &&
+    Number.isFinite(item.date) && Math.abs(item.date) < 8.64e15).slice(0, 3).map(item => ({
+    beanId: item.beanId, sessionId: item.sessionId, name: item.name.slice(0, 180),
+    brewer: item.brewer.slice(0, 90), date: item.date, dose: item.dose,
+    grind: item.grind ? String(item.grind).slice(0, 30) : null,
+    rating: Number(item.rating) > 0 && Number(item.rating) <= 5 ? Number(item.rating) : 0,
+    repeat: item.repeat === true,
+  })) : [];
+  return {
+    ...(matches.length ? { brewMatches: matches } : {}),
+    ...(appAction ? { appAction } : {}),
+    ...(['grind', 'review'].includes(undo?.kind) && Number.isFinite(undo.until)
+      ? { journalUndo: { kind: undo.kind, until: undo.until } } : {}),
+    ...(valid(message.tastingId) ? { tastingId: message.tastingId } : {}),
+  };
+}
 
 // Failed Agent turns may be retried after relaunch, but the persisted retry
 // record must never carry the request body, image data, auth state, or server
@@ -45,6 +72,7 @@ export function restoreChatMessage(message) {
     createdAt: message.createdAt,
     sources: Array.isArray(message.sources) ? message.sources : undefined,
     disclaimer: message.disclaimer,
+    ...journalLinks(message),
     ...(message.turnId ? { turnId: message.turnId } : {}),
     ...(Array.isArray(message.artifacts) ? { artifacts: message.artifacts.slice() } : {}),
     ...(retry ? {
@@ -189,6 +217,7 @@ export function normalizeAgentSession(session, options = {}) {
     const retry = message.errored ? safeAgentRetry(message.retry) : null;
     return {
       id: textValue(message.id), role: message.role, text: textValue(message.text || message.content), createdAt: Number.isFinite(Number(message.createdAt)) ? Number(message.createdAt) : Date.now(),
+      ...journalLinks(message),
       ...(message.turnId ? { turnId: textValue(message.turnId) } : {}),
       ...(Array.isArray(message.artifacts) ? { artifacts: message.artifacts.slice() } : {}),
       ...(retry ? { errored: true, retry } : {}),
@@ -208,6 +237,7 @@ export function inflateAgentSession(session, options = {}) {
     const retry = message.errored ? safeAgentRetry(message.retry) : null;
     return {
       id: textValue(message.id), role: message.role, content: textValue(message.text), createdAt: Number(message.createdAt) || Date.now(),
+      ...journalLinks(message),
       ...(message.turnId ? { turnId: textValue(message.turnId) } : {}),
       ...(Array.isArray(message.artifacts) ? { artifacts: message.artifacts.slice() } : {}),
       ...(retry ? { errored: true, retry } : {}),

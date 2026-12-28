@@ -17,7 +17,7 @@ function getKeyboard() {
   return keyboardModulePromise;
 }
 
-export const Modal = ({ open, onClose, title, children, footer, centered, manageFocus = false }) => {
+export const Modal = ({ open, onClose, title, children, footer, centered, manageFocus = false, solid = false }) => {
   const [kbHeight, setKbHeight] = useState(0);
   const dialog = useRef(null);
   const reduceMotion = useReducedMotion();
@@ -116,7 +116,7 @@ export const Modal = ({ open, onClose, title, children, footer, centered, manage
             exit={centered ? { opacity: 0, scale: 0.96, y: 8 } : { y: '100%' }}
             transition={reduceMotion ? { duration: 0 } : spring.soft}
             style={{
-              outline: 'none', background: glass.sheet,
+              outline: 'none', background: solid ? C.cream : glass.sheet,
               backdropFilter: glass.blurStrong,
               WebkitBackdropFilter: glass.blurStrong,
               borderRadius: centered ? radius.xl : `${radius.xl}px ${radius.xl}px 0 0`,

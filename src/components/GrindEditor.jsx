@@ -6,7 +6,7 @@ import { dialValue, grindLabel, validGrind } from '../lib/brewJournal';
 import { C, fonts, radius, type, brewSize } from '../styles/theme';
 import { haptic } from '../lib/haptics';
 
-export function GrindEditor({ grinder, initial, history = false, allowRecipe = true, onSave, onClose }) {
+export function GrindEditor({ grinder, initial, history = false, cup, allowRecipe = true, paired = false, savedGrind, onSave, onClose }) {
   const [value, setValue] = useState(String(initial ?? ''));
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -46,8 +46,17 @@ export function GrindEditor({ grinder, initial, history = false, allowRecipe = t
       {delta < 0 ? <Minus size={22} /> : <Plus size={22} />}
     </button>
   );
-  return <Modal manageFocus open title={history ? 'Grind used' : 'Adjust grind'} onClose={() => { if (!saving.current) onClose(); }}>
-    <div style={{ textAlign: 'center', ...type.body, fontSize: brewSize(14), color: C.textMuted }}>{GRINDER_LABELS[grinder] || 'Grinder setting'}</div>
+  return <Modal solid manageFocus open title={history ? 'Grind used' : 'Adjust grind'} onClose={() => { if (!saving.current) onClose(); }}>
+    {cup && <div style={{ textAlign: 'center', marginBottom: 18, overflowWrap: 'anywhere' }}>
+      <div style={{ ...type.body, fontSize: brewSize(17), fontWeight: 700, color: C.text }}>{cup.name}</div>
+      <div style={{ ...type.body, fontSize: brewSize(14), color: C.textMuted }}>
+        {cup.brewer} · {new Date(cup.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+      </div>
+    </div>}
+    <div style={{ textAlign: 'center', ...type.body, fontSize: brewSize(14), color: C.textMuted }}>
+      {GRINDER_LABELS[grinder] || 'Grinder setting'}{cup?.planned && ' · Planned ' + cup.planned}
+      {cup?.logged && ' · Logged ' + cup.logged}
+    </div>
     <div style={{ margin: '14px auto 20px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
       {change(-1)}
       <input aria-label="Grind setting" inputMode="decimal" value={value} maxLength={14} disabled={pending}
@@ -60,12 +69,14 @@ export function GrindEditor({ grinder, initial, history = false, allowRecipe = t
       {(!valid || error) && <div role="alert" style={{ ...type.body, fontSize: brewSize(14), color: C.red, textAlign: 'center' }}>
         {error || (ode ? 'Choose an Ode click from 1 to 11. Use a whole number, .2 or .6.' : 'Enter a grinder setting.')}
       </div>}
-      <button type="button" disabled={pending || !valid} onClick={() => save(false)}
-        style={{ ...button, color: 'white', background: C.accentDark, opacity: valid ? 1 : 0.55 }}>
-        {pending ? 'Saving…' : history ? 'Update this brew' : 'Use for this brew'}
-      </button>
-      {allowRecipe && <button type="button" disabled={pending || !valid} style={button}
-        onClick={() => save(true)}>{history ? 'Update brew and saved recipe' : 'Save to this bean’s recipe'}</button>}
+      {history && allowRecipe && savedGrind != null && <div style={{ ...type.body, textAlign: 'center',
+        fontSize: brewSize(14), color: C.textMuted, marginBottom: 4 }}>Saved recipe · {savedGrind}</div>}
+      {(allowRecipe ? [paired, !paired] : [false]).map((both, index) =>
+        <button key={String(both)} type="button" disabled={pending || !valid} onClick={() => save(both)}
+          style={{ ...button, ...(index === 0 && { color: 'white', background: C.accentDark }), opacity: valid ? 1 : 0.55 }}>
+          {pending && !index ? 'Saving…' : both ? history ? 'Update brew and saved recipe' : 'Save to this bean’s recipe'
+            : history ? 'Update this brew' : 'Use for this brew'}
+        </button>)}
     </div>
   </Modal>;
 }

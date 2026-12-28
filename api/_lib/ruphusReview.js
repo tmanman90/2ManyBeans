@@ -1,8 +1,10 @@
 import { canonicalHash, createLifecycleFrame } from '../../src/lib/ruphus/contracts.js';
 import { grindLabel, brewKey, journalSlot, reviewForBrew, validGrind } from '../../src/lib/brewJournal.js';
-import { readBrew, validKey } from './brewJournal.js';
+import { correctedGrind, readBrew, validKey } from './brewJournal.js';
 import { historyTurn, journalTarget, localDate } from './ruphusHistory.js';
 import { applyRuphusTastingState } from '../ruphus-tasting.js';
+import { isGrindOnly, reportedGrind } from './ruphusJournalIntent.js';
+import { sameBrewRequest } from './ruphusJournalTarget.js';
 
 const steps = [
   ['aroma', 'What did you smell before the first sip?'],
@@ -25,13 +27,14 @@ const promptBean = 'Which coffee is this for? You can tell me the jar number or 
 // and questions about the feature are never instructions to write a review.
 export function reviewRequest(raw) {
   const text = String(raw || '').trim();
+  if (isGrindOnly(text)) return null;
   if (/\b(?:don['’]?t|do not|never|not yet|without|before you|if (?:you|i)|how (?:do|can|would|should) (?:i|we|you)|should (?:i|we))\b/i.test(text)) return null;
   if (/\b(?:example|hypothetical|instead of logging|test message)\b/i.test(text)) return null;
-  const trailing = text.match(/^([^?]+?)[.!]\s+(?:(?:can|could|would) you |please )?(?:log|save|record|add) (?:this|that|it)(?: as (?:a |my )?(?:(?:quick|short) )?(?:review|tasting))?(?: please)?[.?!]*$/i);
+  const trailing = text.match(/^([^?]+?)[.!]\s+(?:(?:can|could|would) (?:you|u) |please )?(?:log|save|record|add) (?:this|that|it)(?: as (?:a |my )?(?:(?:quick|short) )?(?:review|tasting))?(?: please)?[.?!]*$/i);
   if (trailing && !/\b(?:recipe|profile|setting|inventory|purchase|remind|password)\b/i.test(trailing[1])) {
     return { mode: 'short', previous: false, remainder: trailing[1].trim() };
   }
-  const simple = text.replace(/^(?:(?:ok(?:ay)?|yes|yeah|sure|hey ruphus)[, ]+)?(?:(?:can|could|would|will) (?:you|we) |let['’]?s |i(?:['’]d| would) like (?:you )?to |i want (?:you )?to )?(?:please )?/i, '');
+  const simple = text.replace(/^(?:(?:ok(?:ay)?|yes|yeah|sure|hey ruphus)[, ]+)?(?:(?:can|could|would|will) (?:you|u|we) |let['’]?s |i(?:['’]d| would) like (?:you )?to |i want (?:you )?to )?(?:please )?/i, '').replace(/^(log|record)\s*:\s*/i, '$1 this. ');
   const command = simple.match(/^(?:(?:log|record|write down|jot down|save|create|add|start|take|do|give me|walk me through)\s+)?(?:(?:a|an|my|this|that|the|it|these)(?:\s+as)?\s+)*(?:(quick|short|full|detailed|complete|in[- ]depth)\s+)?(?:tasting(?: notes?| review)?|review|journal entry|cup notes?)\b[:.,!?\s-]*/i);
   const log = simple.match(/^(?:log|record|write down|jot down)\s+(?:(?:this|that|it|my)(?: (?:one|cup|coffee|brew|feedback|notes?))?\b[:.,!?\s-]*)?/i);
   const journal = simple.match(/^(?:save|add|put|write|log) (?:it|this|that|these notes|this cup|this brew|this feedback) (?:to|in|into) (?:my |the )?(?:journal|tasting log|reviews?)\b[:.,!?\s-]*/i);
@@ -63,16 +66,19 @@ export function sensoryFromText(text, pending = null) {
   const rating = value.match(/(?<![\d.])([1-5](?:\.5)?)\s*(?:\/\s*5|out of (?:5|five)|stars?)\b/i)
     || value.match(/\b(?:rating|rate (?:this|it))\s*[:=-]?\s*([1-5](?:\.5)?)\b(?!\.\d)/i)
     || (pending === 'rating' && value.match(/^([1-5](?:\.5)?)\s*[.!]?$/));
-  const grind = value.match(/\b(?:(?:ground(?: it)?|grind|ode)(?: (?:was|at|setting|of|to|on))?|(?:i )?(?:actually )?(?:used|went with)(?: (?:ode|grind))?)\s*[:=]?\s*(\d+(?:\.\d+)?(?:\.\d+)?)\b(?!\s*(?:g(?:rams?)?|°|seconds?\b|s\b|\/\s*5|out of|stars?\b|ml|pours?\b|minutes?\b|clicks? (?:finer|coarser))|[.:]\d)/i);
+  const grind = reportedGrind(value);
   const parts = [...value.matchAll(/(?:^|[,;.\n]\s*|\s+)(aroma|first sip|acidity|sweetness|body|finish|aftertaste|next time|change tomorrow|notes|rating)\s*[:=]\s*/gi)];
   const fields = {};
   if (rating && Number(rating[1]) <= 5) fields.rating = Number(rating[1]);
-  const dialMention = grind && (/\b(?:grind|ode|ground)\b/i.test(grind[0]) || grind[1].includes('.') ||
-    /^\s+(?:instead of|on (?:the |my )?(?:ode|grinder)|for (?:the |my )?grind)/i.test(value.slice(grind.index + grind[0].length)));
-  if (dialMention && !/\b(?:should|might|maybe|would|could|try|tomorrow|next time|will|plan|want|didn['’]?t|not|never)\b/i.test(value.slice(0, grind.index).split(/[.!?\n]/).at(-1))) fields.grind = grind[1];
+  if (grind) fields.grind = grind;
   for (const [idx, match] of parts.entries()) {
     const name = names[match[1].toLowerCase()];
-    const part = value.slice(match.index + match[0].length, parts[idx + 1]?.index ?? value.length).trim();
+    let part = value.slice(match.index + match[0].length, parts[idx + 1]?.index ?? value.length).trim();
+    // A separate grind sentence after "Aroma: jasmine." belongs to the
+    // brew. Preserve anything that also describes taste or a future change.
+    if (grind && name !== 'notes' && name !== 'changeTomorrow') {
+      part = part.replace(/\s+(?:i )?used (?:a )?\d+(?:[.,]\d+){0,2}(?: on (?:my |the )?ode| instead of \d+(?:[.,]\d+)?)?[.!]?$/i, '');
+    }
     if (name !== 'rating' && part) fields[name] = part;
   }
   const rest = value.slice(0, parts[0]?.index ?? value.length).replace(rating?.[0] || '\0', '').trim()
@@ -88,7 +94,7 @@ const reply = (text, extra = {}) => ({ text, ...extra });
 // A single short-lived draft per owner, bound to the chat, previous turn,
 // bean and (where available) the immutable brew. Never replay another reply.
 export async function reviewTurn({ db, uid, context, contextRef, userText, turnId, replyTo, timeZone,
-  conversation = [], canWrite = false, now = Date.now() }) {
+  conversation = [], previousTurn, canWrite = false, now = Date.now() }) {
   const text = userText.trim();
   const request = reviewRequest(text);
   if (!request && !replyTo) return null;
@@ -103,6 +109,12 @@ export async function reviewTurn({ db, uid, context, contextRef, userText, turnI
     change.source === 'turn_binding' && change.from === target && change.to === target);
   const recent = request?.recent && beanId && !selected
     ? await historyTurn({ db, uid, context, contextRef, timeZone, userText: 'Show me my ' + request.recent + ' brew' }) : null;
+  // "Log that one" after a lookup should review the result, even if a
+  // newer cup exists. Only use the immediately preceding server response.
+  const referencesResult = request && !request.recent && !selected && previousTurn?.matches?.length
+    && /\b(?:this|that) (?:one|cup|brew)\b/i.test(text);
+  const matches = referencesResult ? previousTurn.matches : recent?.brewMatches;
+  const match = matches?.length === 1 ? matches[0] : null;
   return db.runTransaction(async tx => {
     const previous = (await tx.get(state)).data();
     if (canWrite && previous?.identity === identity) return previous.result;
@@ -116,6 +128,9 @@ export async function reviewTurn({ db, uid, context, contextRef, userText, turnI
     if (request?.recent && (selected || recent?.brewMatches?.length !== 1)) {
       return respond(reply('Open the cup you mean in Tasting under Brews. I left the review unsaved.'));
     }
+    if (referencesResult && (!match || context.turnBinding?.status === 'ambiguous' || beanId && beanId !== match.beanId)) {
+      return respond(reply('Which cup should I review? Open the brew you mean and tap Chat with Ruphus.', { brewMatches: matches }));
+    }
     if (stop.test(text)) return respond(reply('I discarded the draft.'));
     if (draft && !request && !finish.test(text) && (/\b(?:don['’]?t (?:save|log)|do not (?:save|log)|cancel (?:my |the )?review)\b/i.test(text)
       || /^(?:hello|hi|help|hey|wait|stop|save|log|add|record|start|delete|remove|forget)\b/i.test(text) || /\?$/.test(text) || /^(?:change|open|brew|show|tell|give me|make|switch|explain|save the recipe)\b/i.test(text))) return null;
@@ -124,7 +139,8 @@ export async function reviewTurn({ db, uid, context, contextRef, userText, turnI
       return respond(reply('Which cup did you mean? Open it in Tasting under Brews so I can attach the right review.'));
     }
     let next = !request || (draft && finish.test(text)) ? { ...draft } : {
-      beanId: beanId || null, sessionId: selected || recent?.brewMatches?.[0]?.sessionId || null, mode: request.mode, fields: {}, pending: null,
+      beanId: beanId || match?.beanId || null, sessionId: selected || match?.sessionId || null, mode: request.mode, fields: {}, pending: null,
+      grindAtStart: (selected ? context.selectedBrew.reportedGrind : match?.grind) || null,
       slot: context.methodBinding?.slot || null, skipped: [], start: turnId,
     };
     if (next.beanId && beanId && next.beanId !== beanId || (contextRef.surface === 'brew_summary' && next.sessionId !== selected)) {
@@ -157,10 +173,27 @@ export async function reviewTurn({ db, uid, context, contextRef, userText, turnI
     if (!bean) return respond(reply('That coffee is no longer available.'));
     const jar = text.match(/\bjar\s*#?\s*(\d+)\b/i);
     if (jar && Number(jar[1]) !== Number(bean.jarSlot)) return respond(reply(promptBean));
-    const cup = next.sessionId ? await readBrew(user, next.beanId, next.sessionId, tx) : null;
+    const cup = next.sessionId ? await readBrew(user, next.beanId, next.sessionId, tx).catch(error => {
+      if (error.status === 404) return null;
+      throw error;
+    }) : null;
+    if (next.sessionId && (!cup || referencesResult && !sameBrewRequest(text, cup.event))) {
+      return respond(reply('I couldn’t verify this brew. I left the review unsaved.'));
+    }
+    const sameGrind = cup && (cup.event.actualGrind || null) === next.grindAtStart;
     const existing = cup ? await tx.get(user.collection('tastings').where('beanId', '==', next.beanId)) : null;
     const already = cup && reviewForBrew(cup.event, existing.docs.map(doc => ({ ...doc.data(), id: doc.id })));
-    if (already) return respond(reply('This cup already has a review. You can edit it in Tasting.', { tastingId: already.id }));
+    if (already) {
+      const grind = next.fields.grind;
+      const grinder = cup.event.plan?.grinder || context.rotationSnapshot?.setup?.grinder;
+      const canCorrect = selected && sameGrind && validGrind(grind, grinder);
+      if (canCorrect) {
+        const actualGrind = correctedGrind(cup.event, grind, context.selectedBrew.reportedGrind, grinder);
+        tx.set(cup.ref, { ...cup.event, actualGrind });
+        return respond(reply('Recorded grind ' + actualGrind + ' for this brew. Your earlier review is intact. To add a note, say “add to my review” followed by your note.', { tastingId: already.id }));
+      }
+      return respond(reply('This cup already has a review. You can ask me to change the rating or add a note.', { tastingId: already.id }));
+    }
     const pending = next.mode === 'full' && !finish.test(text)
       ? steps.find(([field]) => !next.fields[field] && !next.skipped.includes(field)) : null;
     if (pending) return respond(reply((next.pending ? '' : fullHint + ' ') + pending[1]), { ...next, pending: pending[0] });
@@ -188,7 +221,7 @@ export async function reviewTurn({ db, uid, context, contextRef, userText, turnI
       tasting = change.tasting;
       tx.update(ref, change.attempt);
     }
-    const applied = grind && event && validGrind(grind, event.plan?.grinder);
+    const applied = grind && sameGrind && validGrind(grind, event.plan?.grinder);
     if (applied) tx.set(cup.ref, { ...event, actualGrind: grindLabel(grind, event.plan?.grinder) });
     tx.create(ref, tasting);
     const rating = tasting.rating ? ' · ' + tasting.rating + '/5' : '';
@@ -198,10 +231,11 @@ export async function reviewTurn({ db, uid, context, contextRef, userText, turnI
 }
 
 export function emitJournalResult(result, turnId, emit) {
-  const { text, tastingId, brewMatches } = result;
+  const { text, tastingId, brewMatches, appAction, journalUndo } = result;
   emit(createLifecycleFrame('turn_accepted', turnId, { protocolVersion: 1 }));
   emit(createLifecycleFrame('context_loading', turnId));
   emit(createLifecycleFrame('text_delta', turnId, { text }));
-  emit(createLifecycleFrame('turn_completed', turnId, { state: 'answered', text, ...(tastingId ? { tastingId } : {}), ...(brewMatches ? { brewMatches } : {}) }));
-  return { ok: true, turnId, text, artifacts: [], toolCalls: 0, toolNames: [], proposalIds: [], state: 'answered', intent: brewMatches ? 'history' : 'review' };
+  emit(createLifecycleFrame('turn_completed', turnId, { state: 'answered', text, ...(tastingId ? { tastingId } : {}),
+    ...(brewMatches ? { brewMatches } : {}), ...(appAction ? { appAction } : {}), ...(journalUndo ? { journalUndo } : {}) }));
+  return { ok: true, turnId, ...result, artifacts: [], toolCalls: 0, toolNames: [], proposalIds: [], state: 'answered', intent: brewMatches ? 'history' : 'review' };
 }

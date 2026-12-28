@@ -172,6 +172,26 @@ export function useAidenBrew(updateBean) {
     if (isActive(rid)) setIcedLoading(false);
   }, [requirePlan, aidenBean, updateBean]);
 
+  // A request to see a recipe must never run the brew path, which can
+  // regenerate a stale profile or immediately send it to Fellow.
+  const openSavedAiden = (bean) => {
+    if (!recipeMatchesSource(bean, bean.aidenRecipe)) return false;
+    activeRequestRef.current = null;
+    setAttemptContext(null);
+    setAidenBean(bean);
+    setAidenRecipe(bean.aidenRecipe);
+    setAidenResearch(null);
+    setAidenResult(aidenLinkMatchesProfile(bean) ? { link: bean.aidenLink, usedRelay: bean.aidenUsedRelay || false } : null);
+    setIcedResult(aidenLinkMatchesProfile(bean, true) ? { link: bean.aidenIcedLink, usedRelay: bean.aidenIcedUsedRelay || false } : null);
+    setAidenError(null);
+    setIcedError(null);
+    setAidenPhase(null);
+    setAidenLoading(false);
+    setIcedLoading(false);
+    setAidenModal(true);
+    return true;
+  };
+
   const handleBrewWithAiden = async (bean, cachedResearch = null, forceRegenerate = false) => {
     // Cached recipe with no push pending: free to show (just displays stored data).
     const sourceHash = buildSourceContextHash(bean);
@@ -289,7 +309,7 @@ export function useAidenBrew(updateBean) {
     aidenModal, aidenRecipe, aidenResult, aidenLoading, aidenError,
     aidenPhase, aidenBean, aidenResearch, attemptContext,
     icedResult, icedLoading, icedError,
-    handleBrewWithAiden, closeAidenModal, openAttempt, retryAttempt, sendAsNewProfile, completeAttempt,
+    handleBrewWithAiden, openSavedAiden, closeAidenModal, openAttempt, retryAttempt, sendAsNewProfile, completeAttempt,
     onRetry: aidenBean ? () => handleBrewWithAiden(aidenBean, aidenResearch) : undefined,
     onRetryPush: aidenRecipe ? () => handlePushToAiden(aidenRecipe) : undefined,
     onRegenerate: aidenBean ? () => handleBrewWithAiden(aidenBean, aidenResearch, true) : undefined,

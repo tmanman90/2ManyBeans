@@ -2,7 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewRequest, sensoryFromText } from '../api/_lib/ruphusReview.js';
 import { historyRequest, localDate } from '../api/_lib/ruphusHistory.js';
-import { completedTrial, journalRow, validKey } from '../api/_lib/brewJournal.js';
+import { completedTrial, correctedGrind, journalRow, validKey } from '../api/_lib/brewJournal.js';
+import { grindRequest, reportedGrind, reviewCorrection, requestsLoggedGrind } from '../api/_lib/ruphusJournalIntent.js';
+import { priorJournalTurn, sameBrewRequest } from '../api/_lib/ruphusJournalTarget.js';
+import { journalEditTurn } from '../api/_lib/ruphusJournalEdit.js';
+import { APP_ACTION_CAPABILITY } from '../src/lib/ruphus/appActions.js';
+import { normalizeAgentSession, inflateAgentSession } from '../src/lib/ruphus/session.js';
 import { cupEvidence, includeTimerBrews, projectBrewEvidence } from '../api/_lib/ruphusBrewEvidence.js';
 import { brewLaunch, brewerName, cupFacts, dialValue, grindLabel, grindUpdate, isBrewed, journalEntries,
   matchingRecipe, recipePlan, recipeWithGrind, reviewForBrew, validGrind } from '../src/lib/brewJournal.js';
@@ -24,6 +29,157 @@ const timer = buildTimingEvent({
 });
 const event = { ...timer, plan: recipePlan(recipe), actualGrind: '7.6', snapshot: JSON.stringify(recipe) };
 const bean = { id: beanId, name: 'Pearl', handBrewRecipes: { kalita: recipe }, handBrewTimingMemory: [timer] };
+
+test('Reusing a logged setting in a recipe requires an explicit one-control follow-up', () => {
+  for (const text of ['Can you also make that grind my saved recipe for this Kalita? Keep the rest the same.',
+    'Save that grind to my recipe too', 'Use this grind for my recipe', 'Update my recipe to use the logged setting',
+    'Use that grind for my V60 recipe', 'Can u copy that grind into the saved recipe for this V60?']) assert.ok(requestsLoggedGrind(text), text);
+  for (const text of ['Update the recipe too', 'Can u also save that to my recipe?', 'And the recipe too?']) {
+    assert.equal(requestsLoggedGrind(text), false);
+    assert.equal(requestsLoggedGrind(text, true), true);
+  }
+  for (const text of ['Do I keep that grind in my saved recipe?', 'Do not use that grind for my recipe',
+    'Add that grind to my recipe and change it to 15g', 'Make 7.6 the grind in my recipe',
+    'Use that grind in my recipe for jar 2', 'Keep the recipe the same', 'Set my recipe one click finer',
+    'Use that grind in the log', 'What was that grind on my recipe?']) assert.equal(requestsLoggedGrind(text, true), false, text);
+});
+
+test('Use the linked grind editor for click and rotation dials, never treat the log value as microns', async () => {
+  for (const [dial, grind, setting, expected] of [
+    ['comandante-c40', '22 clicks', '24 clicks', '22'], ['1zpresso-jx-pro', '2.3.4', '2.3.6', '2.3.4'],
+  ]) {
+    const contextRef = { ...brewLaunch(event), sessionId: 'thread' };
+    const brew = { ...event, plan: { ...event.plan, grinder: dial }, actualGrind: grind };
+    const current = { ...bean, status: 'ACTIVE', handBrewRecipes: { kalita: { ...recipe, grinder: dial, grindSize: { setting } } } };
+    const user = { collection: name => ({ doc: id => ({ get: async () => {
+      assert.ok(name === 'beans' && id === beanId || name === 'brewHistory' && id === sessionId);
+      return { exists: true, data: () => name === 'beans' ? current : brew };
+    } }) }) };
+    const db = { collection: () => ({ doc: () => user }) };
+    const context = { turnBinding: { status: 'locked', coffeeRef: 'c1' }, __ruphusRefs: { c1: beanId }, selectedBrew: {},
+      __ruphusClientCapabilities: [APP_ACTION_CAPABILITY], rotationSnapshot: { setup: { grinder: dial } } };
+    const priorSession = { contextRef, messages: [
+      { role: 'user', turnId: 'a', text: 'Log my grind' },
+      { role: 'assistant', turnId: 'a', createdAt, text: 'Recorded', journalUndo: { kind: 'grind', until: createdAt + 55000 },
+        brewMatches: [{ beanId, sessionId, grind }] },
+    ] };
+    const input = { db, context, contextRef, priorSession, userText: 'Update my recipe too.', canWrite: true,
+      now: createdAt + 5000, turnId: 'b', replyTo: 'a' };
+    const result = await journalEditTurn(input);
+    assert.equal(result.appAction?.kind, 'record_grind');
+    assert.equal(result.appAction?.grind, expected);
+    assert.equal(result.appAction?.alsoRecipe, true);
+    assert.equal(result.grindPreview, undefined);
+    assert.equal((await journalEditTurn({ ...input, userText: 'Update my V60 recipe too.' })).appAction, undefined);
+  }
+});
+
+test('An explicit log correction uses the grind the user reports for the cup', () => {
+  for (const line of [
+    'I ended up brewwing that one with a 7.2 grind size can u update in the log',
+    'I used 7.2 instead of 8. Can you save that?',
+    'I ground at 7.2. Update the log',
+    'Change my grind from 8 to 7.2 in the brew log',
+    'Update the grind in yesterday’s Kalita log for jar 2 to 7.2',
+    'Log my grind as 7.2', 'Could you record a grind of 7.2?',
+    'Log my grind as 7.2 at 8 am', 'Update the log to grind 7,2',
+    'I used my Ode on setting 7.2 not 8, plz save that',
+    'Change the grind of yesterday’s cup to 7.2',
+    'I want you to correct the grind in the log to 7.2',
+    'I used 7.2. Please update my log without changing my saved recipe.',
+    'Log my grind as 7.2, don’t update my saved recipe.',
+    'My 15g Kalita finished in 2:10. I used 7.2 on my Ode, please fix this brew.',
+    '7.2 was my grind, update this in the log',
+  ]) assert.deepEqual(grindRequest(line), { grind: '7.2' }, line);
+  assert.deepEqual(grindRequest('log that', 'I actually used 7.2'), { grind: '7.2' });
+  assert.equal(reportedGrind('grind 7.2 or grind 7.6'), null);
+  assert.equal(grindRequest('Log my grind for that cup').grind, null);
+  assert.equal(grindRequest('Log my grind as 8? No, I did 7.2').grind, null);
+  assert.equal(grindRequest('Log the grind of 8/10').grind, null);
+  assert.equal(correctedGrind(event, '7.2', '7.6'), '7.2');
+  assert.throws(() => correctedGrind(event, '7.2', '8'), e => e.status === 409);
+  assert.throws(() => correctedGrind(event, '7.4', '7.6'), e => e.status === 400);
+});
+
+test('Advice, uncertainty, negation, another target and a full tasting do not enter grind-only writes', () => {
+  for (const line of [
+    'I used grind 7.2', 'Should I log 7.2 for that cup?', 'Use grind 7.2 next time',
+    'I haven’t brewed it. Can you record grind 7.2?', 'I have not tried it. Record grind 7.2.',
+    'Never update that brew log, I used grind 7.2', 'If I used grind 7.2 could you record it?',
+    'Could I update the log to grind 7.2?', 'Do not log that grind 7.2',
+    'Update my recipe to grind 7.2.', 'I used 7.2 on the grinder. What does that change?',
+    'What did I log as the grind for my last brew?', 'Log my review. Used 7.2, sweet and clean',
+    'Log a full review. 4/5, grind 7.2', 'I think it was 7.2 or 7.6, update my log',
+    'Log 15g', 'Log 4/5', 'Record this brew, finished at 2:10', 'Log this. I used 7.2 grams.',
+  ]) assert.equal(grindRequest(line), null, line);
+  for (const line of ['Try grind 7.2', 'Did I use 7.2?', 'I used 7.2 once for jar 1', 'Maybe I used 7.2'])
+    assert.equal(grindRequest('log that', line), null, line);
+  assert.ok(!sameBrewRequest('the V60', event));
+  assert.ok(!sameBrewRequest('iced Kalita 185', event));
+  assert.ok(sameBrewRequest('the Kalita 155', event));
+  assert.ok(sameBrewRequest('Glitch Coffee Origami × Kalita Wave 155', event));
+  assert.ok(!sameBrewRequest('the Origami or the Kalita', event));
+  for (const text of ['Chemex', 'Suprima SD-1', 'espresso', 'AeroPress', 'French press', '20g Kalita', 'Switch']) {
+    assert.equal(sameBrewRequest(text, event), false, text);
+  }
+});
+
+test('Requests covering a recipe and a cup are previews. Never treat both as permission for a log-only write', () => {
+  for (const text of [
+    'I used 7.2 on my Ode. Can u change it in both my log and the saved recipe?',
+    'Set the grind to 7.2 in my saved recipe and brew log.',
+    'I went with 7.2, update the log & recipe',
+  ]) assert.deepEqual(grindRequest(text), { grind: '7.2', alsoRecipe: true }, text);
+  for (const text of [
+    'Update the recipe, not the log. Grind 7.2',
+    'I used 7.2. Should I change the log and recipe?',
+    'Set my recipe and log to grind 7.2 or 7.6',
+  ]) assert.equal(grindRequest(text), null, text);
+});
+
+test('Unclear or negated grind instructions cannot turn into tasting entries', () => {
+  for (const text of [
+    'This cup wasn’t grind 7.2. Please update the log', 'Log my grind as 7.2 or 7.6',
+    'Log this grind as 7.2 if that sounds good', 'Log the grind I didn’t use, 7.2',
+    'I used grind 7.2, can you update the water to 8 in my brew log?',
+    'Record my grind as 7.2, or maybe 7', 'I went one click finer than 8. Log that.',
+  ]) {
+    assert.equal(grindRequest(text), null, text);
+    assert.equal(reviewRequest(text), null, text);
+  }
+  assert.equal(reviewRequest('Can u log it, sweet finish, 4/5').remainder, 'sweet finish, 4/5');
+  assert.equal(reviewRequest('Log: grind 7.2, sweet chocolate').remainder, 'grind 7.2, sweet chocolate');
+});
+
+test('Review amendments are narrow, validated field changes', () => {
+  assert.deepEqual(reviewCorrection('Can u change my rating to 4.5/5?'), { field: 'rating', value: 4.5 });
+  assert.deepEqual(reviewCorrection('Update my review to 4.5 stars'), { field: 'rating', value: 4.5 });
+  assert.deepEqual(reviewCorrection('Set my rating to 4.5 for that cup'), { field: 'rating', value: 4.5 });
+  assert.deepEqual(reviewCorrection('Add “Lingers longer” to my review'), { field: 'notes', value: 'Lingers longer', append: true });
+  assert.deepEqual(reviewCorrection('Update my aftertaste to Lemon tea'), { field: 'finish', value: 'Lemon tea', append: false });
+  for (const line of ['Love it 5/5', 'Set rating to 5.5', 'Do not change rating to 3/5', 'Can I change my rating to 4?', 'Change rating to 4 and grind to 7.2'])
+    assert.equal(reviewCorrection(line), null, line);
+});
+
+test('Only validated journal links survive a relaunch and only the exact preceding exchange is reusable', () => {
+  const contextRef = { ...brewLaunch(event), sessionId: 'thread' };
+  const match = { beanId, sessionId, date: createdAt, dose: 15, brewer: 'Kalita', name: 'Pearl', grind: '7.2' };
+  const link = { tastingId: 'review1', brewMatches: [{ ...match, arbitrary: 'no' }, { ...match, sessionId: '../bad' }] };
+  const priorSession = normalizeAgentSession({ contextRef, messages: [
+    { role: 'user', text: 'I used 7.2', turnId: 'a', ...link },
+    { role: 'assistant', text: 'Want me to log it?', turnId: 'a', ...link },
+    { role: 'user', text: 'log that', turnId: 'b' },
+  ] });
+  const { messages } = inflateAgentSession(priorSession);
+  assert.equal(messages[0].tastingId, undefined);
+  assert.equal(messages[1].tastingId, 'review1');
+  assert.deepEqual(messages[1].brewMatches, [{ ...match, rating: 0, repeat: false }]);
+  const input = { contextRef, priorSession, replyTo: 'a', turnId: 'b' };
+  assert.equal(priorJournalTurn(input).previous, 'I used 7.2');
+  assert.equal(priorJournalTurn({ ...input, contextRef: { ...contextRef, sessionId: 'other' } }), null);
+  assert.equal(priorJournalTurn({ ...input, replyTo: 'other' }), null);
+  assert.equal(priorJournalTurn({ ...input, now: Date.now() + 60 * 60000 }), null);
+});
 
 test('Ruphus compares only observations present on both sides of a brew comparison', () => {
   const now = { brewer: 'Wave 155', brewedAt: '2026-12-27T16:59Z', elapsedSeconds: 121, planned: { grind: '7.6', waterG: 240 } };
@@ -152,6 +308,8 @@ test('The user controls review details and grind. No inferred taste, rating, tar
   assert.deepEqual(sensoryFromText('for this cup.'), {});
   assert.deepEqual(sensoryFromText('aroma: tea, body: light, finish: cocoa. Rating: 4/5'),
     { aroma: 'tea', body: 'light', finish: 'cocoa', rating: 4 });
+  assert.deepEqual(sensoryFromText('Aroma: Jasmine. I used 7.2 on my Ode.'), { aroma: 'Jasmine.', grind: '7.2' });
+  assert.equal(sensoryFromText('Notes: I used 7.2 and it was sweeter.').notes, 'I used 7.2 and it was sweeter.');
   assert.equal(sensoryFromText('4.5', 'rating').rating, 4.5);
   assert.equal(sensoryFromText('Sweet. I used 7.6 instead of 8.').grind, '7.6');
   assert.equal(sensoryFromText('Ode at 7.6.').grind, '7.6');
@@ -166,6 +324,8 @@ test('Repeat brew requests never swallow a request to change the recipe or a fac
   assert.ok(match.best && match.repeat);
   assert.equal(match.size, '155');
   assert.equal(historyRequest('Show me yesterday’s V60 brew').when, 'yesterday');
+  for (const request of ['Take me to the manual tasting form for this cup', 'Open the guided tasting for this coffee',
+    'Show reviews for this cup', 'Pull up the timer for this coffee']) assert.equal(historyRequest(request), null);
   for (const raw of ['Show me a different recipe', 'How does it taste?', 'What was my last grind on the V60?',
     'Make this cup stronger', 'Make a 20g cup', 'Brew the last one at 15 g', 'Show me why the last cup tasted flat'])
     assert.equal(historyRequest(raw), null, raw);

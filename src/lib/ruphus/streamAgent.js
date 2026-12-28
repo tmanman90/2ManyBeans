@@ -1,6 +1,7 @@
 import { streamWithAuth } from '../streamChat.js';
 import { LIFECYCLE_TYPES, validateLifecycleFrame } from './contracts.js';
 import { AGENT_SLOT_CAPABILITIES } from '../brewSlots.js';
+import { APP_ACTION_CAPABILITY } from './appActions.js';
 
 const TERMINAL = new Set(['turn_completed', 'turn_interrupted', 'turn_cancelled', 'turn_failed']);
 const TRANSITIONS = {
@@ -74,7 +75,7 @@ export const RUPHUS_SOURCE_FORMAT_CAPABILITY = 'technique_experiment_v1';
 
 // What this app bundle can open: source-backed schedules and the SD1 slot.
 // The server never offers a slot to a bundle that did not declare it.
-export const RUPHUS_AGENT_CAPABILITIES = Object.freeze([RUPHUS_SOURCE_FORMAT_CAPABILITY, ...AGENT_SLOT_CAPABILITIES]);
+export const RUPHUS_AGENT_CAPABILITIES = Object.freeze([RUPHUS_SOURCE_FORMAT_CAPABILITY, ...AGENT_SLOT_CAPABILITIES, APP_ACTION_CAPABILITY]);
 
 export function addRuphusAgentCapabilities(body = {}) {
   const existing = Array.isArray(body?.commandCapabilities) ? body.commandCapabilities : [];

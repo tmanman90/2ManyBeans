@@ -8,7 +8,7 @@ import { ShelfCard } from '../components/ShelfCard';
 import { BeanDetailCard } from '../components/BeanDetailCard';
 import { TastingDetailCard } from '../components/TastingDetailCard';
 import { BrewMethodMenu } from '../components/BrewMethodMenu';
-import { useBeanDetail } from '../hooks/useBeanDetail';
+import { useBeanDetail, useBeanLaunch } from '../hooks/useBeanDetail';
 import { useLongPress } from '../hooks/useLongPress';
 import { Btn } from '../components/Btn';
 import { GlassButton } from '../components/GlassButton';
@@ -71,7 +71,7 @@ const OpenJarBtn = ({ onClick }) => (
   </GlassButton>
 );
 
-export const InventoryTab = ({ onOpenBrews, uid, beans, tastings, onOpenBean, onAddBean, updateBean, saveHandBrewTiming, deleteBean, onFinishBean, addTasting, updateTasting, getBeanById, pendingAddBeanMode, onPendingAddBeanConsumed, onStartTastingSession, isDemo, onDemoAction, onOpenRuphus }) => {
+export const InventoryTab = ({ beanLaunch, onOpenBrews, uid, beans, tastings, onOpenBean, onAddBean, updateBean, saveHandBrewTiming, deleteBean, onFinishBean, addTasting, updateTasting, getBeanById, pendingAddBeanMode, onPendingAddBeanConsumed, onStartTastingSession, isDemo, onDemoAction, onOpenRuphus }) => {
   const { preferences } = usePreferences();
   const isHandBrew = isManualBrewMethod(preferences.brewMethod);
   const isEspresso = isEspressoBrewMethod(preferences.brewMethod);
@@ -129,6 +129,8 @@ export const InventoryTab = ({ onOpenBrews, uid, beans, tastings, onOpenBean, on
   const { detailBean, morphRect, openDetail, closeDetail } = useBeanDetail();
   const [editBean, setEditBean] = useState(null);
   const [detailTasting, setDetailTasting] = useState(null); // tasting opened from the bean card
+
+  useBeanLaunch(beanLaunch, beans, { openDetail, setEditBean, aiden, openEspresso, preferences });
 
   const handleFreeze = async (bean) => {
     if (isDemo) { onDemoAction?.(); return; }

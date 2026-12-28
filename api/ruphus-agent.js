@@ -4,6 +4,7 @@ import { RATE_LIMIT } from './_lib/claudeShared.js';
 import { buildRuphusContext } from './_lib/ruphusContext.js';
 import { createRuphusTools } from './_lib/ruphusTools.js';
 import { historyTurn } from './_lib/ruphusHistory.js';
+import { journalEditTurn } from './_lib/ruphusJournalEdit.js';
 import { reviewTurn, emitJournalResult } from './_lib/ruphusReview.js';
 import { includeTimerBrews } from './_lib/ruphusBrewEvidence.js';
 import { readBrew } from './_lib/brewJournal.js';
@@ -12,6 +13,7 @@ import { runRuphusTurn } from './_lib/ruphusOrchestrator.js';
 import { createOpenAIProvider, RUPHUS_OPENAI_MODEL, ruphusOutputLimit } from './_lib/ruphusProviders/openai.js';
 import { persistProposal } from './_lib/ruphusRepository.js';
 import { RUPHUS_SYSTEM_PROMPT } from './_lib/ruphusPrompt.js';
+import { priorJournalTurn } from './_lib/ruphusJournalTarget.js';
 import { resolveLegacyRecipe, validateExecutableRecipe } from '../src/lib/ruphus/legacyRecipeResolver.js';
 import { hasManualSourceProjection, recipeSourceHash, SLOT_KEYS } from '../src/lib/ruphus/contracts.js';
 import { hydrateSavedSourceDose } from '../src/lib/savedSourceDose.js';
@@ -65,6 +67,10 @@ export function persistedMessagesForTurn({ priorMessages = [], suppliedMessages 
     : artifacts.length ? ARTIFACT_FAILURE_MESSAGE : '';
   const assistant = text ? {
     id: `${turnId}-assistant`, role: 'assistant', text, createdAt: Date.now(), turnId,
+    ...(turnResult?.tastingId ? { tastingId: turnResult.tastingId } : {}),
+    ...(turnResult?.brewMatches ? { brewMatches: turnResult.brewMatches } : {}),
+    ...(turnResult?.appAction ? { appAction: turnResult.appAction } : {}),
+    ...(turnResult?.journalUndo ? { journalUndo: turnResult.journalUndo } : {}),
     ...(Array.isArray(turnResult?.artifacts) ? { artifacts } : {}),
     ...(!turnResult?.ok ? { errored: true, retry: { kind: 'agent', text: userText, contextRef } } : {}),
   } : null;
@@ -514,15 +520,19 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     context.sessionId = turnId;
     context.sessionState.lastActivityAt = activeSession?.lastActivityAt || null;
     context.sessionState.boundaryIndex = activeSession?.boundaryIndex || 0;
-    const tools = createRuphusTools({ uid, context, readers, db, proposalActions: enabledProposalActions(uid), proposalStore: (input) => persistProposal({ db, ...input }) });
+    const previous = priorJournalTurn({ priorSession: replay.stale ? null : activeSession, contextRef: effectiveContextRef, replyTo: req.body.replyTo, turnId });
+    const tools = createRuphusTools({ uid, context, readers, db, previous, proposalActions: enabledProposalActions(uid), proposalStore: (input) => persistProposal({ db, ...input }) });
     // E5: retry the unavailable active-topic read before allowing a prose-only turn.
     await retryUnavailableEvidence({ session: activeSession, context, tools, force: replay.resumed });
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' });
     const journalInput = { db, uid, turnId, context, contextRef: effectiveContextRef, userText, conversation: suppliedConversation,
+      priorSession: replay.stale ? null : activeSession, previousTurn: previous,
       replyTo: req.body.replyTo, timeZone: req.body.timeZone, canWrite: enabledProposalActions(uid).includes('apply_proposal') };
-    const journal = !req.body.hasPhoto && (await historyTurn(journalInput) || await reviewTurn(journalInput));
-    const turnResult = journal ? emitJournalResult(journal, turnId, frame => writeFrame(res, frame))
-      : await runRuphusTurn({ turnId, context, userText: context.userText, tools, provider: createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: ruphusOutputLimit() }), signal: req.signal, emit: (frame) => { if (!firstFrameAt) firstFrameAt = Date.now(); writeFrame(res, frame); } });
+    const journal = !req.body.hasPhoto && (await journalEditTurn(journalInput)
+      || await historyTurn(journalInput) || await reviewTurn(journalInput));
+    const directReply = journal && !journal.grindPreview;
+    const turnResult = directReply ? emitJournalResult(journal, turnId, frame => writeFrame(res, frame))
+      : await runRuphusTurn({ turnId, context, userText: context.userText, tools, grindPreview: journal?.grindPreview, provider: createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: ruphusOutputLimit() }), signal: req.signal, emit: (frame) => { if (!firstFrameAt) firstFrameAt = Date.now(); writeFrame(res, frame); } });
     // Streaming failures share HTTP 200 with successful turns. Keep logs
     // useful without copying any coffee, user, provider or message data.
     if (!turnResult.ok && turnResult.code !== 'turn_cancelled') {
@@ -534,7 +544,7 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     const nextMessages = persistedMessagesForTurn({ priorMessages, suppliedMessages, turnId, userText: context.userText, contextRef: effectiveContextRef, startedAt, turnResult });
     const ledgerBytes = Math.min(context.__ruphusEvidenceByteCap || MAX_LEDGER_BYTES, MAX_LEDGER_BYTES);
     await writeActiveSession(db, uid, { protocolVersion: 1, messages: nextMessages, turns: [...(activeSession?.turns || []), { id: turnId, status: turnResult.ok ? 'completed' : 'interrupted' }], contextRef: effectiveContextRef, launchContext: context.launchContext, ledger: boundLedger(context.ledger, { maxBytes: ledgerBytes }), boundaryIndex: expectedBoundaryIndex, lastActivityAt: Date.now(), launchHintConsumed: context.__ruphusLaunchHintConsumed === true, historyWidened: context.historyWidened === true, updatedAt: Date.now() }, { maxBytes: ledgerBytes, expectedBoundaryIndex });
-    if (journal) {
+    if (directReply) {
       writeFrame(res, { type: 'usage', usage: null });
       res.end();
       return;

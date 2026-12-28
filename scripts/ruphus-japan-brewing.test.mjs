@@ -269,6 +269,10 @@ test('a shop recipe name can include the dripper size without turning into an al
     assert.match(result.text, /40 g at 0:00, 140 g at 0:35, 240 g at 1:20/);
   }
   assert.equal(requestedShopRecipe('Show the Mameya V60 02 recipe for jar 2.'), 'mameya');
+  assert.equal(requestedShopRecipe('Show me the 20 gram Mameya three pour V60 for jar 2.'), 'mameya');
+  assert.equal(requestedShopRecipe('Send the Mameya V60 3-pour at 15g'), 'mameya');
+  assert.equal(requestedShopRecipe('Show my saved 20 gram Mameya three pour V60 for jar 2.'), null);
+  assert.equal(requestedShopRecipe('Show me the Mameya three pour V60 grind size'), null);
   assert.equal(requestedShopRecipe('Show the LEAVES Wave 185 method.'), 'leaves');
   for (const text of ['Show my saved GLITCH Wave 185 recipe', 'Compare the Glitch Wave 185 method and V60',
     'Show me the GLITCH Wave 185g recipe', 'Can you explain the Mameya V60 02 recipe?']) {

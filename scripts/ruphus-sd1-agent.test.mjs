@@ -73,7 +73,7 @@ test('an Aiden owner brewing the SD1 from the brew menu still reaches sd1_hot', 
   signals.push(withSd1Recipe);
   for (const context of signals) assert.ok(agentSlotsForContext(context).includes('sd1_hot'), context.userText);
   assert.equal(agentSlotsForContext(harness({ userText: 'it tasted flat', defaultMethod: 'aiden' }).context).includes('sd1_hot'), false, 'no SD1 signal');
-  assert.deepEqual(addRuphusAgentCapabilities({}).commandCapabilities, ['technique_experiment_v1', 'sd1_hot']);
+  assert.deepEqual(addRuphusAgentCapabilities({}).commandCapabilities, ['technique_experiment_v1', 'sd1_hot', 'app_controls_v1']);
 });
 
 test('a request without the SD1 capability cannot reach the SD1 slot', async () => {

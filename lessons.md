@@ -2,6 +2,12 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2026-12-28 An Ode correction belongs to the selected cup
+
+Ruphus could describe a 7.2 grind on the Wave 155 but had no way to correct that brew from chat. Replay the user's wording against two cups of the same bean. Check the older cup, its planned grind, the newer cup and the saved recipe after reopening. A brew lookup must carry its timer session into a follow-up review. A log correction and a future recipe change need separate intent. Recheck the cup before saving or undoing. A new manual edit must win over an old chat button.
+
+For 2manybeans chat controls, verify what actually opens and what persists. A tool returning a button means the action is available. Reserve completion language for a confirmed change.
+
 ## 2026-12-27 Keep a timed cup separate from a recipe and a tasting
 
 The V60 slot can hold Classic or Switch. A bean and slot alone can put the wrong cup in chat. Resolve the owner's exact timer session first. Compare earlier cups of the same brewer, including Wave size. Preserve the dose, planned grind, actual grind and scale trace separately.

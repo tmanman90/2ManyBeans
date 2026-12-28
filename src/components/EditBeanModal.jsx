@@ -1,5 +1,5 @@
 // Edit Bean Modal — edit any bean field + grind settings + enriched details + photo
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useId } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Save, Camera, Trash2, X, Search } from 'lucide-react';
 import { C, fonts, type, shadows, radius, glass, motion } from '../styles/theme';
@@ -63,7 +63,7 @@ const ChapterHeader = ({ number, title, subtitle, collapsible, open, onToggle })
         {title}
       </div>
       {subtitle && (
-        <div style={{ ...type.caption, color: C.textLight, marginTop: 2 }}>{subtitle}</div>
+        <div style={{ ...type.caption, color: C.textMuted, marginTop: 2 }}>{subtitle}</div>
       )}
     </div>
     <SprigDivider />
@@ -101,7 +101,7 @@ const PeakTimeline = ({ bean }) => {
             {ps.label}
           </div>
         </div>
-        <div style={{ fontSize: 10, color: C.textLight, fontFamily: fonts.body }}>
+        <div style={{ fontSize: 10, color: C.textMuted, fontFamily: fonts.body }}>
           Peak {bean.peakStart}{'\u2013'}{bean.peakEnd}d
         </div>
       </div>
@@ -114,13 +114,14 @@ const PeakTimeline = ({ bean }) => {
         <div style={{ position: 'absolute', top: 0, left: `${peakEndPct*100}%`, transform: 'translateX(-50%)', fontSize: 9, color: C.green, fontWeight: 700 }}>{bean.peakEnd}d</div>
         <div style={{ position: 'absolute', top: 8, left: `${pct*100}%`, transform: 'translateX(-50%)', width: 2, height: 30, background: ps.color, borderRadius: 1 }} />
         <div style={{ position: 'absolute', top: 2, left: `${pct*100}%`, transform: 'translateX(-50%)', width: 12, height: 12, borderRadius: '50%', background: C.card, border: `2px solid ${ps.color}`, boxShadow: '0 1px 3px rgba(59,36,23,0.15)' }} />
-        <div style={{ position: 'absolute', top: 34, right: 0, fontSize: 9, color: C.textLight }}>+14d</div>
+        <div style={{ position: 'absolute', top: 34, right: 0, fontSize: 9, color: C.textMuted }}>+14d</div>
       </div>
     </div>
   );
 };
 
 export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid, isNewBean = false }) => {
+  const formId = useId();
   const { hasPro, freeUsage } = useSubscription();
   const { openPaywall, requirePlan } = usePaywall();
   const { preferences } = usePreferences();
@@ -490,7 +491,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   };
 
   const inputStyle = {
-    width: '100%', padding: '11px 14px', borderRadius: radius.md,
+    width: '100%', minHeight: 44, padding: '11px 14px', borderRadius: radius.md,
     border: `1px solid ${C.hairline}`, fontFamily: fonts.body,
     fontSize: 16, background: C.cream, color: C.text, boxSizing: 'border-box',
     outline: 'none', boxShadow: shadows.e1,
@@ -685,13 +686,13 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         <ChapterHeader number="1" title="Identity" />
       </div>
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ ...rowStyle, ['--nb-i']: 2 }}>
-        <label style={labelStyle}>Roaster *</label>
-        <input value={f.roaster} onChange={e => setF(p => ({ ...p, roaster: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
+        <label htmlFor={formId + '-roaster'} style={labelStyle}>Roaster *</label>
+        <input id={formId + '-roaster'} value={f.roaster} onChange={e => setF(p => ({ ...p, roaster: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
       </div>
 
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ ...rowStyle, ['--nb-i']: 2 }}>
-        <label style={labelStyle}>Coffee Name *</label>
-        <input value={f.name} onChange={e => setF(p => ({ ...p, name: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
+        <label htmlFor={formId + '-coffee-name'} style={labelStyle}>Coffee Name *</label>
+        <input id={formId + '-coffee-name'} aria-label="Coffee name" value={f.name} onChange={e => setF(p => ({ ...p, name: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
       </div>
 
       {f.roaster?.trim() && f.name?.trim() && (
@@ -705,7 +706,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
               fontSize: 13, fontWeight: 700,
               background: C.accentSoft, border: `1px solid ${C.accentLight}`,
               borderRadius: radius.md, padding: '10px 0', minHeight: 44,
-              color: C.accent,
+              color: C.accentText,
             }}
           >
             <Search size={13} /> {aiFilling ? 'Researching...' : 'AI Fill'}
@@ -718,19 +719,19 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
       </div>
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, ...rowStyle, ['--nb-i']: 4 }}>
         <div>
-          <label style={labelStyle}>Origin</label>
-          <input value={f.origin} onChange={e => setF(p => ({ ...p, origin: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
+          <label htmlFor={formId + '-origin'} style={labelStyle}>Origin</label>
+          <input id={formId + '-origin'} value={f.origin} onChange={e => setF(p => ({ ...p, origin: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
         </div>
         <div>
-          <label style={labelStyle}>Variety</label>
-          <input value={f.variety} onChange={e => setF(p => ({ ...p, variety: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
+          <label htmlFor={formId + '-variety'} style={labelStyle}>Variety</label>
+          <input id={formId + '-variety'} value={f.variety} onChange={e => setF(p => ({ ...p, variety: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
         </div>
       </div>
 
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, ...rowStyle, ['--nb-i']: 4 }}>
         <div>
-          <label style={labelStyle}>Process</label>
-          <select value={f.process} onChange={e => setF(p => ({ ...p, process: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus}>
+          <label htmlFor={formId + '-process'} style={labelStyle}>Process</label>
+          <select id={formId + '-process'} value={f.process} onChange={e => setF(p => ({ ...p, process: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus}>
             {f.process && !PROCESS_TYPES.includes(f.process) && (
               <option value={f.process}>{f.process}</option>
             )}
@@ -740,8 +741,8 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           </select>
         </div>
         <div>
-          <label style={labelStyle}>Bag Size (g)</label>
-          <input value={f.bagSize} onChange={e => setF(p => ({ ...p, bagSize: e.target.value }))} type="number" min={1} style={inputStyle} onFocus={scrollOnFocus} />
+          <label htmlFor={formId + '-bag-size-g'} style={labelStyle}>Bag Size (g)</label>
+          <input id={formId + '-bag-size-g'} value={f.bagSize} onChange={e => setF(p => ({ ...p, bagSize: e.target.value }))} type="number" min={1} style={inputStyle} onFocus={scrollOnFocus} />
         </div>
       </div>
 
@@ -751,7 +752,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ background: C.cream, borderRadius: radius.lg, padding: '16px 16px 12px', border: `1px solid ${C.hairline}`, marginBottom: 14, boxShadow: shadows.e2, ['--nb-i']: 6 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
           <div style={{ minWidth: 0 }}>
-            <label style={labelStyle}>Roast Date</label>
+            <label htmlFor={formId + '-roast-date'} style={labelStyle}>Roast Date</label>
             <div style={{
               ...inputStyle,
               padding: 0,
@@ -760,13 +761,13 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
               alignItems: 'center',
               background: C.bg,
             }}>
-              <input
+              <input id={formId + '-roast-date'}
                 value={f.roastDate}
                 onChange={e => setF(p => ({ ...p, roastDate: e.target.value }))}
                 type="date"
                 style={{
                   width: '100%', border: 'none', background: 'transparent',
-                  padding: '9px 12px', fontFamily: fonts.body, fontSize: 16,
+                  padding: '9px 12px', minHeight: 44, fontFamily: fonts.body, fontSize: 16,
                   color: C.text, outline: 'none', minWidth: 0,
                 }}
                 onFocus={scrollOnFocus}
@@ -774,8 +775,8 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
             </div>
           </div>
           <div style={{ minWidth: 0 }}>
-            <label style={labelStyle}>Producer</label>
-            <input value={f.producer} onChange={e => setF(p => ({ ...p, producer: e.target.value }))} placeholder="Optional" style={{ ...inputStyle, minWidth: 0, textOverflow: 'ellipsis' }} onFocus={scrollOnFocus} />
+            <label htmlFor={formId + '-producer'} style={labelStyle}>Producer</label>
+            <input id={formId + '-producer'} value={f.producer} onChange={e => setF(p => ({ ...p, producer: e.target.value }))} placeholder="Optional" style={{ ...inputStyle, minWidth: 0, textOverflow: 'ellipsis' }} onFocus={scrollOnFocus} />
           </div>
         </div>
         <PeakTimeline bean={{ ...bean, roastDate: f.roastDate,
@@ -813,7 +814,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
               padding: '6px 13px', borderRadius: radius.pill,
               border: `1px solid ${C.accentLight}`, background: C.cream,
               fontFamily: fonts.body, fontSize: 12, fontWeight: 600, color: C.accent,
-              cursor: 'pointer', minHeight: 30,
+              cursor: 'pointer', minHeight: 44,
               boxShadow: shadows.e1,
               transition: `background 0.15s, transform 0.15s`,
             }}
@@ -832,7 +833,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           lineHeight: 1.5,
           ['--nb-i']: 8,
         }}>
-          <div style={{ ...type.label, color: C.textLight, marginBottom: 5 }}>
+          <div style={{ ...type.label, color: C.textMuted, marginBottom: 5 }}>
             Source insight
           </div>
           <div style={{ ...type.body, fontSize: 13 }}>{sourceSummary}</div>
@@ -849,22 +850,22 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         <div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <div>
-              <label style={labelStyle}>Region</label>
-              <input value={f.region} onChange={e => setF(p => ({ ...p, region: e.target.value }))} placeholder="e.g. Huila" style={inputStyle} onFocus={scrollOnFocus} />
+              <label htmlFor={formId + '-region'} style={labelStyle}>Region</label>
+              <input id={formId + '-region'} value={f.region} onChange={e => setF(p => ({ ...p, region: e.target.value }))} placeholder="e.g. Huila" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
             <div>
-              <label style={labelStyle}>Farm</label>
-              <input value={f.farm} onChange={e => setF(p => ({ ...p, farm: e.target.value }))} placeholder="e.g. Finca La Palma" style={inputStyle} onFocus={scrollOnFocus} />
+              <label htmlFor={formId + '-farm'} style={labelStyle}>Farm</label>
+              <input id={formId + '-farm'} value={f.farm} onChange={e => setF(p => ({ ...p, farm: e.target.value }))} placeholder="e.g. Finca La Palma" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <div>
-              <label style={labelStyle}>Altitude</label>
-              <input value={f.altitude} onChange={e => setF(p => ({ ...p, altitude: e.target.value }))} placeholder="e.g. 1800 masl" style={inputStyle} onFocus={scrollOnFocus} />
+              <label htmlFor={formId + '-altitude'} style={labelStyle}>Altitude</label>
+              <input id={formId + '-altitude'} value={f.altitude} onChange={e => setF(p => ({ ...p, altitude: e.target.value }))} placeholder="e.g. 1800 masl" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
             <div>
-              <label style={labelStyle}>Roast Level</label>
-              <select value={f.roastLevel} onChange={e => setF(p => ({ ...p, roastLevel: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus}>
+              <label htmlFor={formId + '-roast-level'} style={labelStyle}>Roast Level</label>
+              <select id={formId + '-roast-level'} value={f.roastLevel} onChange={e => setF(p => ({ ...p, roastLevel: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus}>
                 <option value="">--</option>
                 {['light', 'medium-light', 'medium', 'medium-dark', 'dark'].map(l => (
                   <option key={l} value={l}>{l.charAt(0).toUpperCase() + l.slice(1)}</option>
@@ -874,27 +875,27 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <div>
-              <label style={labelStyle}>Cup Score</label>
-              <input value={f.cupScore} onChange={e => setF(p => ({ ...p, cupScore: e.target.value }))} placeholder="e.g. 87.5" style={inputStyle} onFocus={scrollOnFocus} />
+              <label htmlFor={formId + '-cup-score'} style={labelStyle}>Cup Score</label>
+              <input id={formId + '-cup-score'} value={f.cupScore} onChange={e => setF(p => ({ ...p, cupScore: e.target.value }))} placeholder="e.g. 87.5" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
             <div>
-              <label style={labelStyle}>Sourced By</label>
-              <input value={f.sourcedBy} onChange={e => setF(p => ({ ...p, sourcedBy: e.target.value }))} placeholder="e.g. Dayglow" style={inputStyle} onFocus={scrollOnFocus} />
+              <label htmlFor={formId + '-sourced-by'} style={labelStyle}>Sourced By</label>
+              <input id={formId + '-sourced-by'} value={f.sourcedBy} onChange={e => setF(p => ({ ...p, sourcedBy: e.target.value }))} placeholder="e.g. Dayglow" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <div>
-              <label style={labelStyle}>Brewing Rec</label>
-              <input value={f.brewingRec} onChange={e => setF(p => ({ ...p, brewingRec: e.target.value }))} placeholder="From roaster" style={inputStyle} onFocus={scrollOnFocus} />
+              <label htmlFor={formId + '-brewing-rec'} style={labelStyle}>Brewing Rec</label>
+              <input id={formId + '-brewing-rec'} value={f.brewingRec} onChange={e => setF(p => ({ ...p, brewingRec: e.target.value }))} placeholder="From roaster" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
             <div>
-              <label style={labelStyle}>Shelf Life</label>
-              <input value={f.shelfLifeOverride} onChange={e => setF(p => ({ ...p, shelfLifeOverride: e.target.value }))} placeholder="e.g. 60 days" style={inputStyle} onFocus={scrollOnFocus} />
+              <label htmlFor={formId + '-shelf-life'} style={labelStyle}>Shelf Life</label>
+              <input id={formId + '-shelf-life'} value={f.shelfLifeOverride} onChange={e => setF(p => ({ ...p, shelfLifeOverride: e.target.value }))} placeholder="e.g. 60 days" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
           </div>
           <div style={{ marginBottom: 10 }}>
-            <label style={labelStyle}>Roast Style</label>
-            <select value={f.roasterStyle} onChange={e => setF(p => ({ ...p, roasterStyle: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus}>
+            <label htmlFor={formId + '-roast-style'} style={labelStyle}>Roast Style</label>
+            <select id={formId + '-roast-style'} value={f.roasterStyle} onChange={e => setF(p => ({ ...p, roasterStyle: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus}>
               <option value="">Auto-detect</option>
               {Object.entries(ROAST_STYLE_CATEGORIES).map(([key, cat]) => (
                 <option key={key} value={key}>{cat.label}</option>
@@ -926,8 +927,8 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, position: 'relative' }}>
             <div>
-              <label style={labelStyle}>Single Serve</label>
-              <input
+              <label htmlFor={formId + '-single-serve'} style={labelStyle}>Single Serve</label>
+              <input id={formId + '-single-serve'}
                 value={f.ssGrind}
                 onChange={e => setF(p => ({ ...p, ssGrind: e.target.value }))}
                 type="number"
@@ -939,8 +940,8 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
               />
             </div>
             <div>
-              <label style={labelStyle}>Batch</label>
-              <input
+              <label htmlFor={formId + '-batch'} style={labelStyle}>Batch</label>
+              <input id={formId + '-batch'}
                 value={f.batchGrind}
                 onChange={e => setF(p => ({ ...p, batchGrind: e.target.value }))}
                 type="number"
