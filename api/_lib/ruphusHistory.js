@@ -42,6 +42,25 @@ export function brewMatch(brew, name, rating = 0, repeat = false) {
   };
 }
 
+// Tasting and history share the journal, including Switch brews made before
+// the user returned to a Classic recipe in the same V60 slot.
+export async function readBrewJournal({ db, uid }, beanId) {
+  const owner = db.collection('users').doc(uid);
+  const scope = (collection, field = 'beanId') => beanId
+    ? owner.collection(collection).where(field, '==', beanId) : owner.collection(collection);
+  const [beanDocs, records, trials, notes] = await Promise.all([
+    beanId ? owner.collection('beans').doc(beanId).get().then(doc => [doc]) : owner.collection('beans').select('name', 'jarSlot', 'status', 'handBrewTimingMemory').get().then(snap => snap.docs),
+    scope('brewHistory').select('beanId', 'sessionId', 'createdAt', 'mode', 'device', 'v60Variant', 'kalitaSize',
+      'doseGrams', 'completionKind', 'actualGrind', 'attemptId', 'plan').get(),
+    scope('brewAttempts', 'coffeeId').get(),
+    scope('tastings').select('beanId', 'attemptId', 'brewSessionId', 'cupContext', 'rating').get(),
+  ]);
+  const beans = beanDocs.filter(doc => doc.exists).map(doc => ({ ...doc.data(), id: doc.id }));
+  const rows = [...trials.docs.map(doc => completedTrial(uid, doc.data())).filter(Boolean).map(journalRow), ...records.docs.map(doc => doc.data())];
+  const reviews = notes.docs.map(doc => doc.data());
+  return { beans, reviews, entries: journalEntries(beans, rows) };
+}
+
 // Look up the exact owner's brews. No model-generated document IDs, and no
 // recipe substitution when a review is attached to an older version.
 export async function historyTurn({ db, uid, userText, context, contextRef, timeZone }) {
@@ -52,26 +71,14 @@ export async function historyTurn({ db, uid, userText, context, contextRef, time
   if (!beanId && (context.turnBinding?.status === 'ambiguous' || /\b(?:jar|this bean|this coffee|for|of)\b/i.test(userText))) {
     return { text: 'Which coffee should I look up? Tell me the jar or bean name.' };
   }
-  const owner = db.collection('users').doc(uid);
-  const scope = (collection, field = 'beanId') => beanId
-    ? owner.collection(collection).where(field, '==', beanId) : owner.collection(collection);
-  const [beanDocs, records, trials, notes] = await Promise.all([
-    beanId ? owner.collection('beans').doc(beanId).get().then(doc => [doc]) : owner.collection('beans').select('name', 'handBrewTimingMemory').get().then(snap => snap.docs),
-    scope('brewHistory').select('beanId', 'sessionId', 'createdAt', 'mode', 'device', 'v60Variant', 'kalitaSize',
-      'doseGrams', 'completionKind', 'actualGrind', 'attemptId', 'plan').get(),
-    scope('brewAttempts', 'coffeeId').get(),
-    scope('tastings').select('beanId', 'attemptId', 'brewSessionId', 'cupContext', 'rating').get(),
-  ]);
-  const beans = beanDocs.filter(doc => doc.exists).map(doc => ({ ...doc.data(), id: doc.id }));
+  const { beans, reviews, entries } = await readBrewJournal({ db, uid }, beanId);
   if (jar && (beans.length !== 1 || Number(beans[0].jarSlot) !== Number(jar[1]))) {
     return { text: 'I couldn’t match that jar. Which coffee did you mean?' };
   }
-  const rows = [...trials.docs.map(doc => completedTrial(uid, doc.data())).filter(Boolean).map(journalRow), ...records.docs.map(doc => doc.data())];
-  const reviews = notes.docs.map(doc => doc.data());
   const today = localDate(Date.now(), timeZone);
   const day = request.when === 'yesterday' ? new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10) : today;
   const method = /\b(?:same (?:brewer|method)|this brewer)\b/i.test(userText) && context.methodBinding?.slot;
-  const matches = journalEntries(beans, rows).filter(brew =>
+  const matches = entries.filter(brew =>
     (!method || method === journalSlot(brew)) &&
     (!method || !context.selectedBrew || brewerName(brew) === context.selectedBrew.brewer) &&
     (!request.device || brew.device === request.device) &&

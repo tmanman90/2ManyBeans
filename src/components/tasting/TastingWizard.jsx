@@ -10,7 +10,7 @@ import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, MessageCircle } from 'lucide-react';
 import { m } from 'framer-motion';
-import { C, fonts, type, radius, shadows, glass, motion as M } from '../../styles/theme';
+import { C, fonts, type, radius, shadows, glass, brewSize, motion as M } from '../../styles/theme';
 import { haptic } from '../../lib/haptics';
 import { predict, applyPalateTiebreak } from '../../lib/tastingExpectations';
 import { palateLevel } from '../../lib/palate';
@@ -25,7 +25,7 @@ import { SlideSelect } from './SlideSelect';
 import { FlavorWheelPicker } from './FlavorWheelPicker';
 import { RuphusReaction } from './RuphusReaction';
 import { RadarLightSweep } from './RadarLightSweep';
-import { StarRating } from '../StarRating';
+import { RatingPicker, StarRating } from '../StarRating';
 
 const AXIS_BY_KEY = Object.fromEntries(SLIDER_AXES.map(a => [a.key, a]));
 const INTENSITY_AXIS = { label: 'Intensity', notches: ['silent', 'faint', 'clear', 'strong', 'intense'] };
@@ -50,7 +50,7 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 export function TastingWizard({ bean, beans, tastings = [], onSave, onClose, onSwitchToManual, onDraftChange, draft, brewContext = null, preferences = null, reduce = false, isPro = true, onCharge, onboardingPalate = null, onOpenRuphus, attemptId = null }) {
   const [initialState] = useState(() => normalizeDraft(draft, bean?.id, brewContext, preferences, bean));
 
-  const [phase, setPhase] = useState(initialState.phase); // intro | steps | reveal
+  const [phase, setPhase] = useState(initialState.phase); // intro | steps | rating | reveal
   const [idx, setIdx] = useState(initialState.idx);
   const [answers, setAnswers] = useState(initialState.answers);
   // Context is captured once when a tasting starts. It intentionally does not
@@ -149,7 +149,7 @@ export function TastingWizard({ bean, beans, tastings = [], onSave, onClose, onS
       setRevealAdvanceKey(null);
       setAiLine(null); setAiLoading(false); aiSeq.current += 1;
       if (idx < TASTING_WIZARD_STEPS.length - 1) setIdx(i => (i === idx ? i + 1 : i));
-      else { setPhase('reveal'); haptic.success(); }
+      else setPhase('rating');
     }, BONE_REVEAL_ADVANCE_MS);
     return () => clearTimeout(t);
   }, [phase, idx, revealAdvanceKey, step.key]);
@@ -158,6 +158,10 @@ export function TastingWizard({ bean, beans, tastings = [], onSave, onClose, onS
     if (revealAdvancePending.current) return;
     haptic.light();
     if (phase === 'intro') { setPhase('steps'); return; }
+    if (phase === 'rating') {
+      if (answers.rating) { setPhase('reveal'); haptic.success(); }
+      return;
+    }
     if (needsComparisonReveal) {
       setAiLine(null); setAiLoading(false); aiSeq.current++; // the reveal is the answer commit
       setRevealedSteps(s => ({ ...s, [step.key]: true }));
@@ -169,19 +173,20 @@ export function TastingWizard({ bean, beans, tastings = [], onSave, onClose, onS
     setRevealAdvanceKey(null);
     setAiLine(null); setAiLoading(false); aiSeq.current++; // cancel any in-flight reaction
     if (idx < TASTING_WIZARD_STEPS.length - 1) setIdx(i => i + 1);
-    else { setPhase('reveal'); haptic.success(); }
-  }, [phase, idx, needsComparisonReveal, step.key]);
+    else setPhase('rating');
+  }, [phase, idx, needsComparisonReveal, step.key, answers.rating]);
 
   const goBack = useCallback(() => {
     revealAdvancePending.current = false;
     setRevealAdvanceKey(null);
     haptic.light(); setAiLine(null);
     if (phase === 'steps' && idx === 0) setPhase('intro');
-    else if (phase === 'reveal') setPhase('steps');
+    else if (phase === 'reveal') setPhase('rating');
+    else if (phase === 'rating') setPhase('steps');
     else setIdx(i => Math.max(0, i - 1));
   }, [phase, idx]);
 
-  const canAdvance = phase === 'intro' || phase === 'reveal' || stepComplete(step, answers);
+  const canAdvance = phase === 'rating' ? !!answers.rating : phase !== 'steps' || stepComplete(step, answers);
 
   const handleSave = useCallback(() => {
     if (savePending.current) return;
@@ -240,7 +245,7 @@ export function TastingWizard({ bean, beans, tastings = [], onSave, onClose, onS
           NEVER gated on framer's animate — which does not reliably run inside the WKWebView portal,
           leaving opacity:0 content stuck invisible. No AnimatePresence mode="wait" either: it gates
           the next page on an exit animation that may never complete. */}
-      <div inert={saveInFlight ? true : undefined} style={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 20px 20px', paddingBottom: 20 + keyboardHeight, pointerEvents: saveInFlight ? 'none' : undefined }}>
+      <div key={phase} inert={saveInFlight ? true : undefined} style={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 20px 20px', paddingBottom: 20 + keyboardHeight, pointerEvents: saveInFlight ? 'none' : undefined }}>
         {phase === 'intro' && (
           <Stage key="intro" reduce={reduce}>
             <IntroCard bean={bean} expected={expected} palate={palate} brewContext={cupContext} onMethod={(method) => setCupContext(c => method === 'espresso' ? snapshotBrewContext({ method, drinkType: c.drinkType || 'straight' }) : snapshotBrewContext({ method }))} onDrinkType={(drinkType) => setCupContext(c => snapshotBrewContext({ ...c, drinkType }))} reduce={reduce} />
@@ -256,11 +261,27 @@ export function TastingWizard({ bean, beans, tastings = [], onSave, onClose, onS
             />
           </Stage>
         )}
+        {phase === 'rating' && (
+          <Stage key="rating" reduce={reduce}>
+            <div style={{ ...cardStyle, textAlign: 'center', marginTop: 16 }}>
+              <div style={{ ...type.eyebrow, color: C.accentText }}>One last question</div>
+              <h2 style={{ fontFamily: fonts.heading, color: C.text, fontSize: brewSize(27), margin: '12px 0', textWrap: 'balance' }}>How many beans out of five?</h2>
+              <p style={{ ...type.body, color: C.textMuted, fontSize: brewSize(16), margin: '0 0 18px', textWrap: 'balance' }}>Go by how much you enjoyed this cup. You can give half a bean, too.</p>
+              <RatingPicker value={answers.rating} onChange={rating => setAnswers(a => ({ ...a, rating, skippedRating: false }))} />
+              <button type="button" style={{ minHeight: 46, padding: '0 20px', marginTop: 16, color: C.accentText, background: 'transparent',
+                border: 0, fontFamily: fonts.body, fontSize: 16, fontWeight: 700, cursor: 'pointer' }}
+                onClick={() => {
+                  setAnswers(a => ({ ...a, rating: 0, skippedRating: true }));
+                  setPhase('reveal');
+                }}>Skip rating</button>
+            </div>
+          </Stage>
+        )}
         {phase === 'reveal' && (
           <Stage key="reveal" reduce={reduce}>
             <RevealCard
               bean={bean} expected={expected} answers={answers} scores={scores} palate={palate} brewContext={cupContext}
-              reduce={reduce} setAnswers={setAnswers} onOpenRuphus={onOpenRuphus}
+              reduce={reduce} setAnswers={setAnswers} onOpenRuphus={onOpenRuphus} onRate={goBack}
             />
           </Stage>
         )}
@@ -285,7 +306,7 @@ export function TastingWizard({ bean, beans, tastings = [], onSave, onClose, onS
 
 // ---------------------------------------------------------------- header
 function WizardHeader({ bean, phase, idx, total, onClose, saving = false, reduce }) {
-  const pct = phase === 'intro' ? 0 : phase === 'reveal' ? 1 : (idx + 1) / total;
+  const pct = phase === 'intro' ? 0 : phase === 'steps' ? (idx + 1) / (total + 1) : 1;
   return (
     <div style={{ padding: '6px 16px 10px', background: glass.chrome, backdropFilter: glass.blur, WebkitBackdropFilter: glass.blur, borderBottom: `1px solid ${glass.chromeBorder}` }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
@@ -482,7 +503,7 @@ function FreeText({ step, value, onChange }) {
 }
 
 // ---------------------------------------------------------------- reveal
-function RevealCard({ bean, expected, answers, scores, palate, brewContext, reduce, setAnswers, onOpenRuphus }) {
+function RevealCard({ bean, expected, answers, scores, palate, brewContext, reduce, setAnswers, onOpenRuphus, onRate }) {
   const espresso = isEspressoContext(brewContext);
   const milk = isMilkDrink(brewContext);
   const rows = [
@@ -490,6 +511,11 @@ function RevealCard({ bean, expected, answers, scores, palate, brewContext, redu
   ];
   return (
     <div>
+      <button type="button" onClick={onRate} style={{ display: 'flex', gap: 12, margin: '0 auto', alignItems: 'center',
+        minHeight: 46, background: 'transparent', border: 0, color: C.accentText, fontFamily: fonts.body, fontWeight: 700, fontSize: 16, cursor: 'pointer' }}>
+        <StarRating value={answers.rating} size={20} />
+        {answers.rating ? answers.rating + ' / 5 · Edit' : 'Add a rating'}
+      </button>
       <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 4 }}>
         <RadarLightSweep scores={scores} size={236} complete reduce={reduce} />
       </div>
@@ -511,7 +537,7 @@ function RevealCard({ bean, expected, answers, scores, palate, brewContext, redu
         )}
       </div>
 
-      {/* one-word headline + your-own-words reflection + rating */}
+      {/* one-word headline + your-own-words reflection */}
       <div style={{ ...cardStyle, marginTop: 12 }}>
         <div style={{ ...type.eyebrow, color: C.textMuted, marginBottom: 10 }}>Sum it up</div>
         <input
@@ -530,10 +556,6 @@ function RevealCard({ bean, expected, answers, scores, palate, brewContext, redu
           rows={3}
           style={{ width: '100%', boxSizing: 'border-box', resize: 'none', fontFamily: fonts.body, fontSize: 16, fontWeight: 500, lineHeight: 1.45, color: C.text, background: C.bgDeep, border: `1px solid ${C.hairline}`, borderRadius: radius.md, padding: '11px 13px', WebkitAppearance: 'none', outline: 'none', marginBottom: 14 }}
         />
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ ...type.eyebrow, color: C.textMuted }}>Rating</span>
-          <StarRating value={answers.rating} onChange={(r) => setAnswers(a => ({ ...a, rating: r }))} />
-        </div>
       </div>
 
       <div style={{ ...cardStyle, marginTop: 12, display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -571,7 +593,7 @@ function CompareRow({ label, found, expected }) {
         <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${f * 10}%`, borderRadius: 4, background: `linear-gradient(90deg, ${C.accentLight}, ${C.accent})` }} />
         <div aria-hidden style={{ position: 'absolute', left: `calc(${e * 10}% - 1px)`, top: -2, bottom: -2, width: 2, background: C.accentDark, opacity: 0.6 }} />
       </div>
-      <span style={{ width: 64, textAlign: 'right', fontFamily: fonts.body, fontSize: 11.5, fontWeight: 700, color: close ? C.green : C.textMuted, fontVariantNumeric: 'tabular-nums' }}>
+      <span style={{ width: 64, textAlign: 'right', fontFamily: fonts.body, fontSize: 11.5, fontWeight: 700, color: close ? C.greenText : C.textMuted, fontVariantNumeric: 'tabular-nums' }}>
         {close ? 'spot on' : f > e ? 'more' : 'less'}
       </span>
     </div>
@@ -608,7 +630,7 @@ function WizardFooter({ phase, idx, total, canAdvance, onBack, onNext, onSave, o
         {phase === 'reveal' ? (
           <GlassCTA label={disabled ? 'Saving…' : 'Save tasting'} onClick={onSave} enabled={!disabled} reduce={reduce} />
         ) : (
-          <GlassCTA label={phase === 'intro' ? "Let's taste it" : (idx === total - 1 ? 'See your cup' : 'Next')} onClick={onNext} enabled={canAdvance && !disabled} reduce={reduce} />
+          <GlassCTA label={phase === 'intro' ? "Let's taste it" : phase === 'rating' ? 'See your cup' : idx === total - 1 ? 'Rate your cup' : 'Next'} onClick={onNext} enabled={canAdvance && !disabled} reduce={reduce} />
         )}
       </div>
       {phase === 'intro' && onSwitchToManual && (
@@ -627,6 +649,7 @@ function GlassCTA({ label, onClick, enabled, reduce }) {
   return (
     <m.button
       type="button"
+      disabled={!enabled}
       onClick={enabled ? onClick : undefined}
       whileTap={enabled && !reduce ? { scale: 0.975, filter: 'brightness(1.07)' } : {}}
       transition={M.spring.snappy}
@@ -713,7 +736,8 @@ function normalizeDraft(draft, beanId, launchContext = null, preferences = null,
       });
     })();
   if (!draft || draft.beanId !== beanId) return { phase: 'intro', idx: 0, answers: initialAnswers(), revealedSteps: {}, brewContext: tastingSnapshotFromContext(fallback) };
-  const phase = ['intro', 'steps', 'reveal'].includes(draft.phase) ? draft.phase : 'intro';
+  const phase = draft.phase === 'reveal' && !draft.answers?.rating && !draft.answers?.skippedRating
+    ? 'rating' : ['intro', 'steps', 'rating', 'reveal'].includes(draft.phase) ? draft.phase : 'intro';
   const maxIdx = TASTING_WIZARD_STEPS.length - 1;
   const idx = Math.max(0, Math.min(maxIdx, Number.isFinite(draft.idx) ? draft.idx : 0));
   // An older in-session draft without a cup context cannot be safely rebound to

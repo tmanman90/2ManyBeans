@@ -2,7 +2,7 @@
 // requires an instruction. In particular, a question about the next grind
 // must never change yesterday's cup.
 const notAnEdit = /\b(?:don't|dont|do not|didn't|did not|wasn't|was not|isn't|is not|wasnt|haven'?t|have not|hasn'?t|has not|not yet|not sure|unsure|never|without|before you|if|whether|should|might|maybe|suppose|example|hypothetical|tomorrow|next (?:time|cup|brew)|plan to|going to|try|would i|could i|(?:how|what|why|where|when|which|did|do|has|have|will) (?:do |can |would |could |did )?(?:i|we|you|u|it|that|this)|can (?:i|we)|instead of (?:saving|logging))\b/i;
-const measurement = /^\s*(?:g(?:rams?)?\b|(?:a\.?m|p\.?m|hours?|clicks?|c|f|degrees?)\b|°|seconds?\b|s\b|\/\s*\d|out of|stars?\b|ml\b|pours?\b|minutes?\b|%|[.:]\d)/i;
+const measurement = /^\s*(?:g(?:rams?)?\b|(?:a\.?m|p\.?m|hours?|clicks?|c|f|degrees?)\b|°|seconds?\b|s\b|\/\s*\d|out of|stars?\b|beans?\b|ml\b|pours?\b|minutes?\b|%|[.:]\d)/i;
 const control = /\b(?:grind(?:er)?(?: (?:size|setting|used))?|ground(?: it)?|ode(?: gen ?2)?(?: (?:on )?setting)?)(?: (?:was|at|of|is|to|on|as|should be|from \d+(?:\.\d+)? to))?\s*[:=]?\s*$/i;
 const after = /^\s+(?:(?:(?:was|is) (?:the |my )?)?(?:grind|grinder)(?: size| setting)?\b|(?:on|for) (?:the |my )?(?:fellow )?(?:ode|grinder|grind)\b)/i;
 const reported = /\b(?:used|went with|dialed in|brew+ed (?:it )?(?:at|on)|ended up (?:using|at|on))(?: an?)?\s*$/i;
@@ -104,7 +104,7 @@ export function reviewCorrection(raw) {
   const target = '(?:(?:my|the|this|that|its|last|latest|brew|cup|review|tasting|today[’\\x27]s|yesterday[’\\x27]s) +)*';
   const forCup = '(?: for ' + target + '(?:one|cup|brew|review))?';
   const rate = text.match(new RegExp('^(?:update|correct|change|edit|make|fix|set|adjust|bump) +' + target +
-    '(?:rating|score|stars?|review)' + forCup + ' (?:to |as |to a )?([1-5](?:\\.5)?)(?:\\s*(?:\\/\\s*5|out of (?:five|5)|stars?))?'
+    '(?:rating|score|stars?|review)' + forCup + ' (?:to |as |to a )?([1-5](?:\\.5)?)(?:\\s*(?:\\/\\s*5|out of (?:five|5)|stars?|beans?))?'
     + forCup + '(?: please)?[.?! ]*$', 'i'));
   if (rate && Number(rate[1]) <= 5) return { field: 'rating', value: Number(rate[1]) };
   const replace = text.match(new RegExp('^(?:update|correct|change|edit|replace|set) +' + target +

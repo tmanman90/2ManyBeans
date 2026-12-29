@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Btn } from './Btn';
 import { Modal } from './Modal';
-import { StarRating } from './StarRating';
+import { RatingPicker } from './StarRating';
+import { reviewCoffee, flightDetail } from '../lib/ruphus/tastingFlight';
 import { saveErrorMessage } from '../lib/confirmWrite';
 import { formatDate } from '../lib/peakStatus';
 import { C, type, fonts, brewSize, radius } from '../styles/theme';
@@ -24,19 +25,21 @@ export function TastingEditor({ tasting, beans, onUpdate, onClose }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
-  const linked = Boolean(tasting.attemptId || tasting.brewSessionId || tasting.cupContext?.brewSessionId);
+  const linked = Boolean(tasting.flight || tasting.attemptId || tasting.brewSessionId || tasting.cupContext?.brewSessionId);
   const form = { ...tasting, ...changes };
+  const emptyCup = tasting.flight && !form.rating && !Object.keys(fields).some(key => String(form[key] || '').trim());
   const update = (key, value) => {
     setError('');
     setChanges(prev => {
       const next = { ...prev, [key]: value };
-      if (value === (tasting[key] ?? (key === 'rating' ? 0 : ''))) delete next[key];
+      const original = key === 'flight.name' ? tasting.flight?.name : tasting[key];
+      if (value === (original ?? (key === 'rating' ? 0 : ''))) delete next[key];
       return next;
     });
   };
   const close = () => { if (!saving.current) onClose(); };
   const save = async () => {
-    if (saving.current || !Object.keys(changes).length) return;
+    if (saving.current || emptyCup || !Object.keys(changes).length) return;
     saving.current = true;
     setPending(true);
     try {
@@ -49,27 +52,32 @@ export function TastingEditor({ tasting, beans, onUpdate, onClose }) {
       saving.current = false;
     }
   };
-  const bean = beans.find(item => item.id === tasting.beanId);
+  const bean = reviewCoffee(tasting, beans);
   return <Modal solid manageFocus open title="Edit review" onClose={close} footer={<>
     {error && <div role="alert" style={{ ...label, color: C.red }}>{error}</div>}
+    {emptyCup && <div role="status" style={label}>Keep a rating or a tasting note for this cup.</div>}
     <div style={{ display: 'flex', gap: 12 }}>
       <Btn variant="ghost" disabled={pending} onClick={close} style={{ ...action, color: C.accentText }}>Cancel</Btn>
-      <Btn variant="primary" disabled={pending || !Object.keys(changes).length} onClick={save}
+      <Btn variant="primary" disabled={pending || emptyCup || !Object.keys(changes).length} onClick={save}
         style={{ ...action, flex: 1 }}>{pending ? 'Saving…' : 'Save'}</Btn>
     </div>
   </>}>
     <fieldset disabled={pending} style={{ border: 0, margin: 0, minWidth: 0, padding: '0 0 16px', display: 'grid', gap: 14 }}>
       {linked ? <div>
         <div style={{ ...type.body, fontSize: brewSize(18), fontWeight: 700, color: C.text, overflowWrap: 'anywhere' }}>{bean?.name || 'Saved brew'}</div>
-        <div style={{ ...label, fontWeight: 400 }}>{[bean?.roaster, formatDate(tasting.date)].filter(Boolean).join(' · ')}</div>
+        <div style={{ ...label, fontWeight: 400 }}>{[bean?.roaster, flightDetail(tasting), formatDate(tasting.date)].filter(Boolean).join(' · ')}</div>
       </div> : <label><span style={label}>Bean</span>
         <select value={form.beanId} onChange={e => update('beanId', e.target.value)} style={field}>
           {beans.map(b => <option key={b.id} value={b.id}>{b.name} ({b.roaster})</option>)}
         </select>
       </label>}
+      {tasting.flight && !tasting.beanId && <label><span style={label}>Coffee name (optional)</span>
+        <input style={field} maxLength={120} value={changes['flight.name'] ?? tasting.flight.name ?? ''}
+          onChange={e => update('flight.name', e.target.value)} />
+      </label>}
       <div>
         <div style={label}>Rating{form.rating ? ' · ' + form.rating + ' / 5' : ''}</div>
-        <StarRating value={form.rating || 0} onChange={r => update('rating', r)} size={28} />
+        <RatingPicker value={form.rating || 0} onChange={r => update('rating', r)} />
       </div>
       {Object.entries(fields).map(([key, title]) => {
         const props = { value: form[key] || '', onChange: e => update(key, e.target.value) };

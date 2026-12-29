@@ -5,6 +5,7 @@ import { readBrew, correctedGrind, validKey } from './brewJournal.js';
 import { brewMatch, journalTarget } from './ruphusHistory.js';
 import { grindRequest, reviewCorrection, requestsLoggedGrind } from './ruphusJournalIntent.js';
 import { chooseBrew, priorJournalTurn, sameBrewRequest, targetForEdit } from './ruphusJournalTarget.js';
+import { cupRating } from './ruphusRating.js';
 
 const stale = { text: 'This entry changed since we looked at it. Open it again to check the latest version.' };
 const choose = { text: chooseBrew };
@@ -22,7 +23,15 @@ async function editReview({ tx, user, cup, target, correction, prior, before, no
     doc = await tx.get(user.collection('tastings').doc(target.tastingId));
     if (!doc.exists || target.beanId && doc.data().beanId !== target.beanId) return choose;
     const beanId = doc.data().beanId;
-    if (!validKey(beanId) || !(await tx.get(user.collection('beans').doc(beanId))).exists) return choose;
+    if (target.flight) {
+      const saved = doc.data();
+      const shown = target.flight.cups.find(c => c.id === doc.id);
+      if (!shown || saved.reviewType !== 'flight' || saved.flight?.label !== shown.label
+        || saved.flight.count !== target.flight.cups.length || (saved.rating || null) !== shown.rating) return stale;
+    }
+    if (beanId || !target.flight) {
+      if (!validKey(beanId) || !(await tx.get(user.collection('beans').doc(beanId))).exists) return choose;
+    }
   } else if (cup) {
     const reviews = await tx.get(user.collection('tastings').where('beanId', '==', target.beanId));
     const exact = reviews.docs.filter(item => reviewForBrew(cup.event, [item.data()]));
@@ -39,9 +48,13 @@ async function editReview({ tx, user, cup, target, correction, prior, before, no
   if (typeof updated[field] === 'string' && updated[field].length > 2400) return { text: 'That would make the note longer than 2,400 characters. Can you shorten it?' };
   if (updated[field] === data[field]) return { text: 'This review already has that value.', tastingId: doc.id };
   tx.set(doc.ref, updated);
-  const text = prior ? 'Restored your previous review.' : field === 'rating' ? 'Updated your rating to ' + value + '/5.'
+  const flight = target.flight && { ...target.flight, cups: target.flight.cups.map(c => c.id === doc.id
+    ? { ...c, rating: updated.rating || null, skipped: !updated.rating } : c) };
+  const text = prior ? 'Restored your previous review.' : flight ? 'Updated cup ' + data.flight.label + ' to ' + value + '/5.'
+    : field === 'rating' ? 'Updated your rating to ' + value + '/5.'
     : append ? 'Added that to your review.' : 'Updated your ' + field.replace('firstSip', 'first sip') + '.';
-  return respond(prior ? 'undone' : 'review', { text, tastingId: doc.id }, {
+  return respond(prior ? 'undone' : 'review', { text, ...(flight ? { flight } : { tastingId: doc.id }) }, {
+    ...(flight ? { flight } : {}),
     beanId: data.beanId, sessionId: target.sessionId || null, tastingId: doc.id, correction: { field },
     ...(!prior ? { before: { present: field in data, value: data[field] ?? null } } : {}),
   });
@@ -93,7 +106,12 @@ export async function journalEditTurn(input) {
   const accepted = yes.test(text) && /(?:want me to|should i|shall i|like me to) (?:record|save|log) [^?]+\?$/i.test(prior?.answer || '')
     && !/\b(?:review|tasting|recipe|also|and|or)\b/i.test(prior.answer);
   const grindEdit = grindRequest(accepted ? 'log that' : text, context.selectedBrew ? prior?.previous : '');
-  const reviewEdit = reviewCorrection(text);
+  const score = prior?.flight && cupRating(text, true);
+  const reviewEdit = score ? { field: 'rating', value: score.value } : reviewCorrection(text);
+  const selected = score && prior.flight.cups.find(cup => cup.label === score.label);
+  if (prior?.flight && reviewEdit && !selected?.id) {
+    return { text: 'Which cup? You can say “Change cup B to 4 beans” or open a review to edit it.', flight: prior.flight };
+  }
   const request = grindEdit || reviewEdit;
   const value = text.match(settingOnly)?.[1];
   const choice = text.match(chooser)?.[1]?.toLowerCase();
@@ -111,7 +129,7 @@ export async function journalEditTurn(input) {
   const record = user.collection('journalEdits').doc(turnId);
   const current = user.collection('reviewThreads').doc('latestJournalEdit');
   const identity = canonicalHash({ thread, text, coffee: contextRef.coffeeRef || null, launch: contextRef.launchItem?.ref || null });
-  const resolved = request && await targetForEdit(input, prior, reviewEdit);
+  const resolved = selected ? { tastingId: selected.id, flight: prior.flight } : request && await targetForEdit(input, prior, reviewEdit);
   try {
     return await db.runTransaction(async tx => {
       const [saved, previous] = await Promise.all([tx.get(record), tx.get(current)]);

@@ -5,6 +5,7 @@ import { historyTurn, journalTarget, localDate } from './ruphusHistory.js';
 import { applyRuphusTastingState } from '../ruphus-tasting.js';
 import { isGrindOnly, reportedGrind } from './ruphusJournalIntent.js';
 import { sameBrewRequest } from './ruphusJournalTarget.js';
+import { ratingIn } from './ruphusRating.js';
 
 const steps = [
   ['aroma', 'What did you smell before the first sip?'],
@@ -14,7 +15,7 @@ const steps = [
   ['body', 'What was the texture like?'],
   ['finish', 'What lingered after you swallowed?'],
   ['changeTomorrow', 'What would you keep or change next time?'],
-  ['rating', 'How would you rate it out of 5? You can also say “skip”.'],
+  ['rating', 'How would you rate this cup out of 5 beans? Half beans count too. You can also say “skip”.'],
 ];
 const stop = /^(?:please )?(?:cancel|stop|forget it|never ?mind|not now|no thanks|discard|don['’]?t (?:save|log)|do not (?:save|log))(?: (?:it|this|that|the review|this review|the draft|this one))?(?: please)?[. !]*$/i;
 const skip = /^(?:skip|pass|next|not sure|no rating|don['’]?t know)[. !]*$/i;
@@ -63,13 +64,11 @@ const names = { aroma: 'aroma', 'first sip': 'firstSip', acidity: 'acidity', swe
 
 export function sensoryFromText(text, pending = null) {
   const value = text.trim();
-  const rating = value.match(/(?<![\d.])([1-5](?:\.5)?)\s*(?:\/\s*5|out of (?:5|five)|stars?)\b/i)
-    || value.match(/\b(?:rating|rate (?:this|it))\s*[:=-]?\s*([1-5](?:\.5)?)\b(?!\.\d)/i)
-    || (pending === 'rating' && value.match(/^([1-5](?:\.5)?)\s*[.!]?$/));
+  const rating = ratingIn(value, pending === 'rating');
   const grind = reportedGrind(value);
   const parts = [...value.matchAll(/(?:^|[,;.\n]\s*|\s+)(aroma|first sip|acidity|sweetness|body|finish|aftertaste|next time|change tomorrow|notes|rating)\s*[:=]\s*/gi)];
   const fields = {};
-  if (rating && Number(rating[1]) <= 5) fields.rating = Number(rating[1]);
+  if (rating) fields.rating = rating.value;
   if (grind) fields.grind = grind;
   for (const [idx, match] of parts.entries()) {
     const name = names[match[1].toLowerCase()];
@@ -81,7 +80,7 @@ export function sensoryFromText(text, pending = null) {
     }
     if (name !== 'rating' && part) fields[name] = part;
   }
-  const rest = value.slice(0, parts[0]?.index ?? value.length).replace(rating?.[0] || '\0', '').trim()
+  const rest = value.slice(0, parts[0]?.index ?? value.length).replace(rating?.token || '\0', '').trim()
     .replace(/^(?:for )?(?:this|that|my|the) (?:cup|coffee|brew|one|bean)\b[.,: ]*/i, '')
     .replace(/^(?:please|now|thanks|for me)\b/i, '').replace(/^[\s.,!?-]+|[\s,]+$/g, '').replace(/([.,!?])\s*[.,]/g, '$1');
   if (rest && pending !== 'rating') fields[pending || 'notes'] = rest;
@@ -164,7 +163,7 @@ export async function reviewTurn({ db, uid, context, contextRef, userText, turnI
       if (skip.test(text)) next.skipped = [...next.skipped, next.pending];
       else {
         const answers = sensoryFromText(text, next.pending);
-        if (next.pending === 'rating' && !answers.rating) return respond(reply('Give me a rating from 1 to 5 or say “skip”.'), next);
+        if (next.pending === 'rating' && !answers.rating) return respond(reply('Give me a rating from 1 to 5 or say “skip”.', { askRating: true }), next);
         next.fields = { ...next.fields, ...answers };
       }
     }
@@ -196,7 +195,8 @@ export async function reviewTurn({ db, uid, context, contextRef, userText, turnI
     }
     const pending = next.mode === 'full' && !finish.test(text)
       ? steps.find(([field]) => !next.fields[field] && !next.skipped.includes(field)) : null;
-    if (pending) return respond(reply((next.pending ? '' : fullHint + ' ') + pending[1]), { ...next, pending: pending[0] });
+    if (pending) return respond(reply((next.pending ? '' : fullHint + ' ') + pending[1],
+      pending[0] === 'rating' ? { askRating: true } : {}), { ...next, pending: pending[0] });
     if (!nonEmpty(next.fields)) return respond(reply(shortPrompt), { ...next, pending: 'notes' });
 
     const { grind, ...sensory } = next.fields;
@@ -231,11 +231,12 @@ export async function reviewTurn({ db, uid, context, contextRef, userText, turnI
 }
 
 export function emitJournalResult(result, turnId, emit) {
-  const { text, tastingId, brewMatches, appAction, journalUndo } = result;
+  const { text, tastingId, brewMatches, appAction, journalUndo, askRating, flight } = result;
   emit(createLifecycleFrame('turn_accepted', turnId, { protocolVersion: 1 }));
   emit(createLifecycleFrame('context_loading', turnId));
   emit(createLifecycleFrame('text_delta', turnId, { text }));
   emit(createLifecycleFrame('turn_completed', turnId, { state: 'answered', text, ...(tastingId ? { tastingId } : {}),
+    ...(askRating ? { askRating } : {}), ...(flight ? { flight } : {}),
     ...(brewMatches ? { brewMatches } : {}), ...(appAction ? { appAction } : {}), ...(journalUndo ? { journalUndo } : {}) }));
   return { ok: true, turnId, ...result, artifacts: [], toolCalls: 0, toolNames: [], proposalIds: [], state: 'answered', intent: brewMatches ? 'history' : 'review' };
 }

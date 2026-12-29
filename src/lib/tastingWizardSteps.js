@@ -20,15 +20,15 @@ export const TASTING_WIZARD_STEPS = [
   {
     key: 'smell', title: 'Smell', glossary: 'smell', kind: 'aroma',
     field: 'aroma', scoreKey: 'fragranceAroma',
-    prompt: 'Before you sip — break the crust and breathe in.',
-    technique: 'Pour, wait four minutes, then push your nose to the cup and break the floating crust with a spoon. The aroma bursts right as it breaks.',
+    prompt: 'What does the first scent remind you of?',
+    technique: 'Bring the cup close and take two short sniffs. Put it down for a moment, then smell it again. What stands out?',
     intensityLabel: 'How loud is the aroma?',
   },
   {
     key: 'firstsip', title: 'First sip', glossary: 'aroma', kind: 'sip',
     field: 'firstSip', scoreKey: null,
-    prompt: 'Now taste it — slurp, don\'t sip.',
-    technique: 'Slurp loudly to spray it across your whole tongue, and wait until it\'s warm, not hot — heat hides flavor. What\'s your gut first impression?',
+    prompt: 'What do you notice first?',
+    technique: 'When it feels comfortable to drink, take a small sip and let it spread across your tongue. What catches your attention?',
   },
   {
     key: 'acidity', title: 'Acidity', glossary: 'acidity', kind: 'slider', axisKey: 'acidity',

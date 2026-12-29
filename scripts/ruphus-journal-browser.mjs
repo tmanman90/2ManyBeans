@@ -9,7 +9,6 @@ export async function journalBrowser({ test, page, button, input, account, read,
   // A time of day such as 12:10 PM can also contain the duration "2:10".
   const waveBrew = time => page.getByRole('button', { name: /Kalita Wave 155/ })
     .filter({ has: page.getByText(time, { exact: true }) });
-  const base = (await read('jar2')).handBrewRecipes.kalita;
   const history = account.collection('brewHistory');
   const tastings = account.collection('tastings');
   const screenshot = async (name) => {
@@ -53,6 +52,15 @@ export async function journalBrowser({ test, page, button, input, account, read,
     assert.ok(terminal);
     return terminal;
   };
+  if (test.uiFlight) {
+    const { flightBrowser } = await import('./ruphus-flight-browser.mjs');
+    try { return await flightBrowser({ test, page, button, send, screenshot, tastings, relaunch }); }
+    catch (error) {
+      await screenshot('failed').catch(() => {});
+      throw error;
+    }
+  }
+  const base = (await read('jar2')).handBrewRecipes.kalita;
   const recordCount = async () => (await history.get()).size;
   const openGrind = async () => {
     await page.getByRole('button', { name: 'Kalita Wave Recipe', exact: true }).nth(1).click();
@@ -291,12 +299,17 @@ export async function journalBrowser({ test, page, button, input, account, read,
     await button('Chat with Ruphus').click();
     await button('Full review').click();
     await page.getByText(/What did you smell/).last().waitFor();
-    let answer;
-    for (const text of ['Orange blossom', 'Juicy and round', 'Lemon', 'Sugar cane', 'Silky', 'Sweet tea', 'Keep the grind', '4']) {
-      answer = await send(text);
+    for (const text of ['Orange blossom', 'Juicy and round', 'Lemon', 'Sugar cane', 'Silky', 'Sweet tea', 'Keep the grind']) {
+      await send(text);
     }
-    assert.ok(answer.tastingId);
+    await button('3 out of 5').click();
+    await button('Add half a bean').click();
+    await screenshot('rating');
+    await button('Save review').click();
     await button('View review').click();
+    const saved = await tastings.get();
+    assert.equal(saved.size, 1);
+    assert.equal(saved.docs[0].data().rating, 3.5);
     await page.getByRole('dialog').getByText('Orange blossom').waitFor();
     await screenshot('full');
     await page.getByRole('dialog').getByText('Keep the grind').scrollIntoViewIfNeeded();
@@ -307,7 +320,7 @@ export async function journalBrowser({ test, page, button, input, account, read,
     await button('Save').click();
     await input.waitFor({ state: 'hidden' });
     await page.getByText(/Beautiful as it cooled/).first().waitFor();
-    assert.equal((await tastings.doc(answer.tastingId).get()).data().notes, 'Beautiful as it cooled');
+    assert.equal((await saved.docs[0].ref.get()).data().notes, 'Beautiful as it cooled');
     assert.equal((await tastings.get()).size, 1);
     return { full: true, edited: true };
   }

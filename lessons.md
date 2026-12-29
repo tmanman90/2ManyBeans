@@ -2,6 +2,12 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2026-12-29 Three brewers can use one bean
+
+Use the timer session to identify a brewed cup. A coffee ID alone collapses three pours of one bean into one target. Test the same bean on a V60, a Switch and a Wave, then repeat with an empty inventory at a café. Read back every review after saving. Change the middle rating and check the other two again. A stale timer match must stop the whole save.
+
+Replay spoken scores as well as taps. In “B is a 4”, the article belongs to B. If someone says “bright but I can’t tell if it’s sour”, only bright is an observation. Keep the scale visible before a guided review ends. Require a score or a deliberate skip.
+
 ## 2026-12-28 An Ode correction belongs to the selected cup
 
 Ruphus could describe a 7.2 grind on the Wave 155 but had no way to correct that brew from chat. Replay the user's wording against two cups of the same bean. Check the older cup, its planned grind, the newer cup and the saved recipe after reopening. A brew lookup must carry its timer session into a follow-up review. A log correction and a future recipe change need separate intent. Recheck the cup before saving or undoing. A new manual edit must win over an old chat button.
