@@ -9,6 +9,7 @@ import { C, fonts, type, glass, shadows, radius, brewSize } from '../styles/them
 import { m } from '../lib/motion';
 import { useReducedMotion, useDragControls } from 'framer-motion';
 import { StarRating } from './StarRating';
+import { flightDetail } from '../lib/ruphus/tastingFlight';
 import { SwipeDownHandle } from './SwipeDownHandle';
 import { splitTastingNotes } from '../lib/tastingHero';
 import { radarScores } from './TasteFingerprint';
@@ -82,7 +83,8 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
   const rows = DETAIL_AXES.filter(([k]) => tasting[k] && String(tasting[k]).trim());
   // The named flavors + the user's own-words reflection are stored together in `notes`; split them
   // so flavors show as their own element and "Your notes" is the reflection, not the auto line.
-  const { flavors: flavorStr, reflection } = splitTastingNotes(tasting.notes);
+  const { flavors: flavorStr, reflection } = tasting.flight
+    ? { reflection: tasting.notes?.trim() } : splitTastingNotes(tasting.notes);
   const flavorList = flavorStr ? flavorStr.split(',').map(s => s.trim()).filter(Boolean) : [];
   const openRuphusFromTasting = () => {
     if (!onOpenRuphus || !bean?.id) return;
@@ -142,7 +144,8 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
             <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted }}>{bean?.roaster || 'Tasting'}</div>
             <div style={{ ...type.h1, fontSize: brewSize(type.h1.fontSize), overflowWrap: "anywhere", color: C.text, marginTop: 3 }}>{bean?.name || 'Tasting'}</div>
             <div style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{formatDate(tasting.date)}</div>
-            {tasting.cupContext && <div style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted, marginTop: 5 }}>{describeCupContext(tasting.cupContext).join(' · ')}</div>}
+            {tasting.flight ? <div style={{ ...type.body, color: C.accentText, marginTop: 5 }}>{flightDetail(tasting)}</div> :
+              tasting.cupContext && <div style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted, marginTop: 5 }}>{describeCupContext(tasting.cupContext).join(' · ')}</div>}
           </div>
           {radarScores(tasting) && <div style={{ padding: '10px 16px 4px' }}>
             <FlavorRadar tasting={tasting} size={252} />
@@ -188,7 +191,7 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
           {reflection && (
             <div style={{ padding: '12px 20px 4px' }}>
               <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted, marginBottom: 8 }}>Your notes</div>
-              <div style={{ fontFamily: fonts.heading, fontStyle: 'italic', fontSize: brewSize(16), color: C.text, lineHeight: 1.5, background: C.cream, border: `1px solid ${C.borderLight}`, borderRadius: radius.md, padding: '14px 16px' }}>
+              <div style={{ fontFamily: fonts.heading, fontStyle: 'italic', fontSize: brewSize(16), color: C.text, lineHeight: 1.5, whiteSpace: 'pre-line', overflowWrap: 'anywhere', background: C.cream, border: `1px solid ${C.borderLight}`, borderRadius: radius.md, padding: '14px 16px' }}>
                 “{reflection}”
               </div>
             </div>
@@ -204,7 +207,7 @@ export function TastingDetailCard({ tasting, bean, onClose, onShare, onEdit, onD
 
           {/* actions */}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '16px 20px 8px' }}>
-            {onOpenRuphus && <ActionBtn icon={<Sparkles size={17} />} label="Ask Ruphus" onClick={openRuphusFromTasting} />}
+            {onOpenRuphus && bean?.id && <ActionBtn icon={<Sparkles size={17} />} label="Ask Ruphus" onClick={openRuphusFromTasting} />}
             {onShare && <ActionBtn icon={<Share2 size={17} />} label="Share" onClick={() => onShare(tasting)} />}
             {onEdit && <ActionBtn icon={<Pencil size={17} />} label="Edit" onClick={() => { onClose?.(); onEdit(tasting); }} />}
             {onDelete && <ActionBtn icon={<Trash2 size={17} />} label="Delete" danger onClick={() => onDelete(tasting)} />}

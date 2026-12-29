@@ -17,6 +17,24 @@ const filterTechnique = HANDBREW_POUROVER_KNOWLEDGE.split('\n').filter(line =>
 const aidenControls = FELLOW_AIDEN_KNOWLEDGE.split('Adjustable parameters: ')[1]?.split(' Do not ask')[0];
 const sd1 = HANDBREW_BREWER_KNOWLEDGE.match(/The Suprima SD1[\s\S]+?Hot only\./)?.[0];
 const descriptors = section(TASTING_KNOWLEDGE, 'FLAVOR DESCRIPTOR CATEGORIES');
+// No origin or recipe expectations in a flight, especially a blind one.
+const comparative = [
+  'Serve the cups at similar warmth. Alternate the order to check what the first sip may have hidden. A rinse of water can help between cups.',
+  'A quiet cup can be delicate. Wait five seconds after swallowing and look for a distinct, pleasant trace of flavor. Flat can feel hollow or indistinct even as the cup cools. Use this as a clue, never as a verdict.',
+  'An enjoyable bright cup may make your mouth water and finish sweet. Ask if a sharp sip softens or stays sour. A dry, gripping feeling on the cheeks is a separate texture.',
+  'Weight is how the liquid feels on your tongue. It can be light and still leave a long aftertaste. Ask about one contrast at a time.',
+  'Compare whole cups when multiple things changed. Same bean, water, dose, grind, ratio, temperature and timing matter when attributing a difference to a brewer.',
+].join('\n');
+const homeComparison = [
+  HANDBREW_BREWER_KNOWLEDGE.match(/V60 has two variants[\s\S]+?valve to drain\./)?.[0],
+  'The V60 has a conical bed. A Kalita Wave has a flat bed and three outlets. That changes how the water moves through the coffee.',
+  'Judge a Switch steep separately from its drain. Total time on a Switch and total time on an open cone are not interchangeable.',
+  'Use the actual brew when available. Planned water, temperatures and grind are intentions. They do not establish what the person did.',
+].filter(Boolean).join('\n');
+export function flightHandbook(draft) {
+  return ['<CURATED_COFFEE>', '[tasting]', tasting, sensory, descriptors, '[comparison]', comparative,
+    draft.kind === 'home' && !draft.blind && homeComparison, '</CURATED_COFFEE>'].filter(Boolean).join('\n');
+}
 const water = section(BREWING_KNOWLEDGE, 'WATER QUALITY');
 const storage = section(BREWING_KNOWLEDGE, 'STORAGE');
 const roast = section(RUPHUS_KNOWLEDGE, 'ROASTING')?.split('\n').filter(line =>

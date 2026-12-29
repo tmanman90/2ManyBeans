@@ -154,6 +154,7 @@ test('Unclear or negated grind instructions cannot turn into tasting entries', (
 test('Review amendments are narrow, validated field changes', () => {
   assert.deepEqual(reviewCorrection('Can u change my rating to 4.5/5?'), { field: 'rating', value: 4.5 });
   assert.deepEqual(reviewCorrection('Update my review to 4.5 stars'), { field: 'rating', value: 4.5 });
+  assert.deepEqual(reviewCorrection('Set my rating to 3.5 beans'), { field: 'rating', value: 3.5 });
   assert.deepEqual(reviewCorrection('Set my rating to 4.5 for that cup'), { field: 'rating', value: 4.5 });
   assert.deepEqual(reviewCorrection('Add “Lingers longer” to my review'), { field: 'notes', value: 'Lingers longer', append: true });
   assert.deepEqual(reviewCorrection('Update my aftertaste to Lemon tea'), { field: 'finish', value: 'Lemon tea', append: false });
@@ -311,6 +312,12 @@ test('The user controls review details and grind. No inferred taste, rating, tar
   assert.deepEqual(sensoryFromText('Aroma: Jasmine. I used 7.2 on my Ode.'), { aroma: 'Jasmine.', grind: '7.2' });
   assert.equal(sensoryFromText('Notes: I used 7.2 and it was sweeter.').notes, 'I used 7.2 and it was sweeter.');
   assert.equal(sensoryFromText('4.5', 'rating').rating, 4.5);
+  for (const phrase of ['3.5 beans', '3½ beans', '3.5/5', 'three and a half beans', '3,5 out of five']) {
+    assert.deepEqual(sensoryFromText(phrase, 'rating'), { rating: 3.5 }, phrase);
+  }
+  for (const phrase of ['5.5 beans', '15 beans', '3.25 beans', '3/50', '3.5 g', 'Ode 3.5', 'rating 4/10']) {
+    assert.equal(sensoryFromText(phrase, 'rating').rating, undefined, phrase);
+  }
   assert.equal(sensoryFromText('Sweet. I used 7.6 instead of 8.').grind, '7.6');
   assert.equal(sensoryFromText('Ode at 7.6.').grind, '7.6');
   for (const raw of ['Next time grind 7.6', 'Try grind 7.6', 'I used 7.6 g', 'I used 4/5', 'I used 2:10',

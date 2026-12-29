@@ -320,7 +320,22 @@ try {
   if (!(await stepVisible('balance'))) fail('R1: explicit Balance step missing');
   else ok('R1 explicit Balance step present');
   await clickSlider();
-  await clickFooter('See your cup', REVEAL_ADVANCE_PAUSE);
+  await clickFooter('Rate your cup', REVEAL_ADVANCE_PAUSE);
+  const beanButton = page.getByRole('button', { name: '3 out of 5', exact: true }).last();
+  const box = await beanButton.boundingBox();
+  if (!box || box.width < 44 || box.height < 44 || box.y + box.height > page.viewportSize().height
+    || await page.getByRole('button', { name: 'Save tasting', exact: true }).count()) fail('Rating must be visible before Save');
+  await page.getByRole('button', { name: 'Skip rating', exact: true }).click();
+  await page.getByRole('button', { name: /Add a rating/ }).click();
+  await beanButton.click();
+  await page.getByRole('button', { name: 'Add half a bean', exact: true }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Leave', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Resume your Geometry Blend tasting', exact: true }).first().click();
+  await page.getByText('3.5 / 5', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Skip rating', exact: true }).waitFor();
+  ok('R4 leaving at the rating step restores the half-bean selection');
+  await clickFooter('See your cup');
 
   // ---- REVEAL: found-vs-expected + palate (R5, R7) ----
   const revealOk = await page.getByText('found vs', { exact: false }).first().isVisible().catch(() => false);
@@ -350,6 +365,7 @@ try {
     if (!allReal) fail('R4: saved tastingScores is not a full real 6-axis fingerprint: ' + JSON.stringify(ts));
     else ok('R4 saved record carries a real 6-axis fingerprint ' + JSON.stringify(ts));
     if (saved.oneWord !== 'Vibrant') fail('R8: one-word not captured into record');
+    if (saved.rating !== 3.5) fail('Half-bean rating missing from saved review');
   }
 
   // ---- R8: manual entry still reachable ----

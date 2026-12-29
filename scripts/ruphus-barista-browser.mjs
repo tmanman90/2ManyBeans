@@ -81,7 +81,7 @@ export async function runBrowser({ test, email, password, uid, read, account, en
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
     browser = await (test.webkit ? webkit : chromium).launch({ headless: true });
     const startPage = async () => {
-      const page = await browser.newPage({ viewport: test.id === 'uihistorysmall' ? { width: 320, height: 568 } : { width: 390, height: 844 },
+      const page = await browser.newPage({ viewport: ['uihistorysmall', 'uiflightsmall'].includes(test.id) ? { width: 320, height: 568 } : { width: 390, height: 844 },
         ...(test.cupUi ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2, reducedMotion: ['uiscale', 'uibean'].includes(test.id) ? 'no-preference' : 'reduce' } : {}), serviceWorkers: 'block' });
       page.setDefaultTimeout(15000);
       const index = pageLoads.push(0) - 1;
@@ -306,6 +306,7 @@ export async function runBrowser({ test, email, password, uid, read, account, en
         // that immediately replaces the reviewed recipe on the next visit.
         {
           if (interrupted) {
+            await page.unrouteAll({ behavior: 'wait' });
             await page.context().close();
             // Lose just the client transcript write. Both server records
             // and the actual recipe must survive independently of chat.
@@ -373,6 +374,11 @@ export async function runBrowser({ test, email, password, uid, read, account, en
       throw e;
     }
   } finally {
+    // A tab can still be refreshing Brews after its final assertion. Wait
+    // for the intercepted request before disposing of its request context.
+    for (const context of browser?.contexts() || []) {
+      await Promise.all(context.pages().map(page => page.unrouteAll({ behavior: 'wait' })));
+    }
     await browser?.close();
     await server?.close();
     rmSync(cacheDir, { force: true, recursive: true });

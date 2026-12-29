@@ -4,6 +4,7 @@ import { RATE_LIMIT } from './_lib/claudeShared.js';
 import { buildRuphusContext } from './_lib/ruphusContext.js';
 import { createRuphusTools } from './_lib/ruphusTools.js';
 import { historyTurn } from './_lib/ruphusHistory.js';
+import { flightTurn } from './_lib/ruphusFlight.js';
 import { journalEditTurn } from './_lib/ruphusJournalEdit.js';
 import { reviewTurn, emitJournalResult } from './_lib/ruphusReview.js';
 import { includeTimerBrews } from './_lib/ruphusBrewEvidence.js';
@@ -68,6 +69,8 @@ export function persistedMessagesForTurn({ priorMessages = [], suppliedMessages 
   const assistant = text ? {
     id: `${turnId}-assistant`, role: 'assistant', text, createdAt: Date.now(), turnId,
     ...(turnResult?.tastingId ? { tastingId: turnResult.tastingId } : {}),
+    ...(turnResult?.askRating ? { askRating: true } : {}),
+    ...(turnResult?.flight ? { flight: turnResult.flight } : {}),
     ...(turnResult?.brewMatches ? { brewMatches: turnResult.brewMatches } : {}),
     ...(turnResult?.appAction ? { appAction: turnResult.appAction } : {}),
     ...(turnResult?.journalUndo ? { journalUndo: turnResult.journalUndo } : {}),
@@ -528,7 +531,8 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     const journalInput = { db, uid, turnId, context, contextRef: effectiveContextRef, userText, conversation: suppliedConversation,
       priorSession: replay.stale ? null : activeSession, previousTurn: previous,
       replyTo: req.body.replyTo, timeZone: req.body.timeZone, canWrite: enabledProposalActions(uid).includes('apply_proposal') };
-    const journal = !req.body.hasPhoto && (await journalEditTurn(journalInput)
+    const journal = !req.body.hasPhoto && (await flightTurn({ ...journalInput, flightReply: req.body.flightReply, signal: req.signal })
+      || await journalEditTurn(journalInput)
       || await historyTurn(journalInput) || await reviewTurn(journalInput));
     const directReply = journal && !journal.grindPreview;
     const turnResult = directReply ? emitJournalResult(journal, turnId, frame => writeFrame(res, frame))

@@ -542,6 +542,12 @@ function checkAdvice(id, turn, answer, state) {
 }
 async function run(test) {
   const fixture = test.fixture || (await setup(test));
+  if (test.flight) {
+    const { runFlight } = await import('./ruphus-flight-live.mjs');
+    return runFlight({ ...fixture, test, version, output,
+      reset() { calls = []; },
+      verify() { checkRequests(); return calls.length; } });
+  }
   if (test.journal) {
     const { runJournal } = await import('./ruphus-journal-live.mjs');
     return runJournal({ ...fixture, test, version, output,
@@ -550,6 +556,10 @@ async function run(test) {
   }
   if (test.browser) {
     const { runBrowser } = await import('./ruphus-barista-browser.mjs');
+    if (test.uiFlight && test.home) await (await import('./ruphus-flight-live.mjs')).threeBrews({ ...fixture, version });
+    if (test.id === 'uiflightcafe') {
+      for (const bean of (await fixture.account.collection('beans').get()).docs) await bean.ref.delete();
+    }
     calls = [];
     const checks = await runBrowser({ ...fixture, test, endpoint, projectId, version, output });
     checkRequests();
@@ -726,6 +736,14 @@ async function run(test) {
   }
 }
 const tests = [
+  ...['uiflighthome', 'uiflightcafe', 'uiflightsmall', 'uiwizardrating', 'uiwizardskip'].map(id => ({
+    id, browser: true, cupUi: true, bean: 'laLoma', size: '155', dose: 15, uiFlight: true,
+    home: id === 'uiflighthome', webkit: ['uiflighthome', 'uiwizardrating'].includes(id),
+  })),
+  ...['flighthome', 'flightcafe', 'flightsingle', 'flightstale', 'flightinline', 'flightblind', 'flightcancel',
+    'flighttrial', 'flightretry', 'flightmanual', 'flightplan', 'flightdeleted', 'flightrecall', 'flightpause', 'flightnatural',
+    'flightmenu', 'flightfix', 'flightcontrast'].map(id =>
+    ({ id, flight: true, bean: 'laLoma', size: '155', dose: 15 })),
   ...['uihistory','uigrind','uitimerreview','uiwebkit','uijournalchat','uihistorysmall','uiscale','uifailbrew','uisaveboth','uifullreview','uibean','uimanual','uiguided','uirevisit','uiattached'].map(id =>
     ({ id, browser: true, cupUi: true, size: '155', dose: 15, webkit: ['uiwebkit','uihistorysmall'].includes(id) })),
   { id: 'journal', journal: true, size: '155', dose: 15 },

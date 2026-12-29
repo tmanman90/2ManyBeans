@@ -46,6 +46,8 @@ import { prepareRecipePreview } from '../lib/recipeCommands';
 import { createRecipePreview } from '../lib/ruphus/recipePreview';
 import { clearRecipePreviewDraft, readRecipePreviewDraft, restoreRecipePreviewAction, writeRecipePreviewDraft } from '../lib/ruphus/recipePreviewDraft';
 import { RuphusMessage } from '../components/chat/RuphusMessage';
+import { ChatTasting, ChatRating } from '../components/chat/ChatTasting';
+import { flightCard } from '../lib/ruphus/tastingFlight';
 import { RuphusLifecycleCaption } from '../components/chat/RuphusLifecycleCaption';
 import { CupOpening } from '../components/chat/CupOpening';
 import { RuphusOpening } from '../components/chat/RuphusOpening';
@@ -998,9 +1000,19 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
     }
   }, [handleRuphusAction, recipePreviewPending, uid]);
 
+  // A list of cups can exceed the height of the thread. Start at the
+  // barista's question so the first cup and its label stay in view.
+  const showLatest = useCallback(() => {
+    const log = scrollRef.current;
+    if (!log) return;
+    const tasting = log.querySelector('[data-latest-tasting]');
+    log.scrollTop = isIntroState ? 0 : tasting
+      ? log.scrollTop + tasting.getBoundingClientRect().top - log.getBoundingClientRect().top
+      : log.scrollHeight;
+  }, [isIntroState]);
   useEffect(() => {
-    if (!streamingSlot && scrollRef.current) scrollRef.current.scrollTop = isIntroState ? 0 : scrollRef.current.scrollHeight;
-  }, [messages, streamingSlot, isIntroState]);
+    if (!streamingSlot) showLatest();
+  }, [messages, streamingSlot, showLatest]);
 
   const scrollToBottom = () => {
     const el = scrollRef.current;
@@ -1052,14 +1064,10 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
   // ensures layout has settled after the display toggle.
   useEffect(() => {
     if (isActive && scrollRef.current) {
-      const raf = requestAnimationFrame(() => {
-        if (scrollRef.current) {
-          scrollRef.current.scrollTop = isIntroState ? 0 : scrollRef.current.scrollHeight;
-        }
-      });
+      const raf = requestAnimationFrame(showLatest);
       return () => cancelAnimationFrame(raf);
     }
-  }, [isActive, isIntroState]);
+  }, [isActive, showLatest]);
 
   // Cleanup all tracked blob URLs on unmount
   useEffect(() => {
@@ -1214,7 +1222,7 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
       handlePickPhoto();
       return;
     }
-    if (hint === 'Coach my tasting') {
+    if (hint === 'Coach my tasting' && !(agentEnabled && mutationEnabled && !legacyChatOverride)) {
       handleCoachStarter();
       return;
     }
@@ -1318,11 +1326,18 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
       let brewMatches = null;
       let appAction = null;
       let journalUndo = null;
+      let flight = null;
+      let askRating = false;
+      const priorAnswer = [...messages].reverse().find(m => m.role === 'assistant' && !m.errored);
+      const flightReply = !agentContextOverride && !isIntroState && priorAnswer?.flight && priorAnswer.flight.phase !== 'saved'
+        ? priorAnswer.turnId : null;
       const onFrame = (frame) => {
         if (!isCurrentTurn()) return;
         if (frame.type === 'turn_completed' && frame.turnId === turnId) {
           recipeLink = frame.recipeLink || null;
           tastingId = frame.tastingId || null;
+          flight = flightCard(frame.flight);
+          askRating = frame.askRating === true;
           brewMatches = Array.isArray(frame.brewMatches) ? frame.brewMatches : null;
           appAction = appControl(frame.appAction);
           if (['grind', 'review'].includes(frame.journalUndo?.kind) && Number.isFinite(frame.journalUndo.until)) journalUndo = frame.journalUndo;
@@ -1342,7 +1357,7 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
       const result = await streamAgentWithAuth({
         url: ruphusApiUrl('/api/ruphus-agent'),
         body: { turnId, contextRef, userText: userEvidence,
-          replyTo: [...messages].reverse().find(m => m.role === 'assistant' && !m.errored)?.turnId || null,
+          replyTo: priorAnswer?.turnId || null, ...(flightReply ? { flightReply } : {}),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, hasPhoto: Boolean(turnPhotos.length),
           conversation: conversation.filter(message => message?.role && typeof message.content === 'string').slice(-16), clientVersion: ruphusClientVersion(), commandCapabilities: RUPHUS_CLIENT_COMMAND_CAPABILITIES },
         onFrame,
@@ -1350,12 +1365,13 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
       });
       if (!isCurrentTurn()) return;
       if (!result.ok) throw result.error || new Error('Agent turn failed');
-      if (tastingId || brewMatches?.length || appAction) {
+      if (tastingId || brewMatches?.length || appAction || flight || askRating) {
         // Make room for the journal receipt without discarding a new draft.
         if (!inputRef.current?.value) inputRef.current?.blur();
-        if (tastingId) void refetchBeans?.();
+        if (tastingId || flight?.phase === 'saved') void refetchBeans?.();
       }
       const assistant = newMessage({ role: 'assistant', ...(tastingId ? { tastingId } : {}), ...(brewMatches ? { brewMatches } : {}),
+        ...(flight ? { flight } : {}), ...(askRating ? { askRating } : {}),
         ...(journalUndo ? { journalUndo } : {}),
         ...(appAction ? { appAction } : {}), content: agentTextRef.current || result.text || '', turnId, artifacts: agentArtifactsRef.current });
       // Keep this shortcut out of stored chat and future model input.
@@ -1858,13 +1874,19 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
   const starterPrompts = getStarterPrompts(beans, isDemo);
   const cupLaunch = agentEnabled && agentContext?.surface === 'brew_summary' ? agentContext : null;
   const cupBean = cupLaunch && beans.find(b => b.id === cupLaunch.coffeeRef);
+  const latestTasting = Boolean(messages.at(-1)?.flight || messages.at(-1)?.askRating);
 
   return (
     <div data-ruphus-agent-enabled={agentEnabled ? 'true' : 'false'} data-chat-hydration={hydrationState} aria-busy={loading || restoringThread} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
       {/* Masthead — calm editorial: Fraunces title + subtitle (no eyebrow, no gradient rule). */}
       <div data-masthead style={{ marginBottom: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <div style={{ ...typeScale.display, color: C.text }}>Chat</div>
+          <div style={{ ...typeScale.display, color: C.text, flex: 1 }}>Chat</div>
+          {agentEnabled && mutationEnabled && !legacyChatOverride && !loading && !photos.length && !isIntroState && !messages.at(-1)?.askRating &&
+            (!messages.at(-1)?.flight || messages.at(-1)?.flight?.phase === 'saved') &&
+            <button type="button" style={{ ...typeScale.body, fontSize: brewSize(15), fontWeight: 700, minHeight: 44, padding: '0 8px',
+              border: 0, background: 'transparent', color: C.accentText, cursor: 'pointer' }}
+              onClick={() => handleSend('Coach my tasting')}>Taste</button>}
           {!isDemo && (messages.length > 1 || cupLaunch) && (
             <button
               type="button"
@@ -1885,9 +1907,9 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
             </button>
           )}
         </div>
-        <div style={{ ...typeScale.body, fontSize: brewSize(typeScale.body.fontSize), color: C.textMuted, marginTop: 6, overflowWrap: 'anywhere' }}>
+        {!latestTasting && <div style={{ ...typeScale.body, fontSize: brewSize(typeScale.body.fontSize), color: C.textMuted, marginTop: 6, overflowWrap: 'anywhere' }}>
           {cupBean ? cupBean.name : 'Your rotation, your taste, your questions.'}
-        </div>
+        </div>}
       </div>
 
       {agentEnabled && !cupLaunch && hydrationState === 'hydrated' && hydratedMessages.length > 0 && isIntroState && sessionPresentation(hydratedSession || hydratedContext).showContinue && <RuphusContinuePrevious session={hydratedSession || hydratedContext} onContinue={() => { const resumed = continuePrevious(hydratedSession || hydratedContext); const resumedContext = resumed?.contextRef || null; setAgentContext(resumedContext); agentContextRef.current = resumedContext; agentSessionIdRef.current = resumedContext?.sessionId || null; persist(hydratedMessages, resumed, { resetContext: true }); hydrateThread(hydratedMessages); }} firstLine={hydratedMessages[0]?.content} />}
@@ -1907,7 +1929,7 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
           display: 'flex',
           flexDirection: 'column',
           gap: 10,
-          paddingBottom: keyboardHeight > 0 ? keyboardHeight + 96 : 140,
+          paddingBottom: keyboardHeight > 0 ? keyboardHeight + 96 : latestTasting ? 52 : 140,
         }}
       >
         {agentEnabled && agentFrame && loading && <RuphusLifecycleCaption frame={agentFrame} />}
@@ -1933,8 +1955,13 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
             if (isIntroState && i === 0) return null;
             if (i === 0 && msg.role === 'assistant' && !msg.content?.trim() && !msg.artifacts?.length && !msg.photos?.length) return null;
             return (
-              <m.div key={msg.id} {...(reduceMotion ? {} : fadeUp)} transition={{ duration: motionTokens.dur.base, ease: motionTokens.ease.out, delay: 0 }}>
-                {agentEnabled && msg.role === 'assistant' && msg.turnId ? <RuphusMessage text={msg.content}>
+              <m.div key={msg.id} data-latest-tasting={latestTasting && i === messages.length - 1 ? '' : undefined}
+                {...(reduceMotion || msg.flight || msg.askRating ? {} : fadeUp)} transition={{ duration: motionTokens.dur.base, ease: motionTokens.ease.out, delay: 0 }}>
+                {agentEnabled && msg.role === 'assistant' && msg.turnId ? <RuphusMessage text={msg.content} wide={!!(msg.flight || msg.askRating)}>
+                  {msg.flight && (msg.flight.phase === 'saved' || (i === messages.length - 1 && mutationEnabled && !loading && !photos.length)) &&
+                    <ChatTasting flight={msg.flight} tastings={tastings} onSend={handleSend} onReview={id => onOpenSection?.('reviews', id)} />}
+                  {msg.askRating && i === messages.length - 1 && mutationEnabled && !loading && !photos.length &&
+                    <ChatRating onSend={handleSend} />}
                   {msg.brewMatches?.map(cup => <button key={cup.sessionId} type="button"
                     onClick={() => onOpenSection?.('brews', { beanId: cup.beanId, sessionId: cup.sessionId })}
                     style={{ marginTop: 10, padding: '14px 16px', background: C.card, color: C.text, textAlign: 'left', width: '100%',

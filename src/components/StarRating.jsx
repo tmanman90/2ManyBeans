@@ -3,13 +3,12 @@ import { useState } from 'react';
 import { m, spring } from '../lib/motion';
 import { useReducedMotion } from 'framer-motion';
 import { haptic } from '../lib/haptics';
-import { C } from '../styles/theme';
+import { C, fonts } from '../styles/theme';
 
 // Refined coffee bean SVG — crisp filled/unfilled states using design tokens
-const CoffeeBean = ({ filled, size, hovered }) => {
+const CoffeeBean = ({ filled, size, interactive }) => {
   const fillColor = filled ? C.accent : 'none';
-  const strokeColor = filled ? C.accentDark : C.border;
-  const creaseColor = filled ? C.accentDark : C.border;
+  const strokeColor = filled ? C.accentDark : interactive ? C.textMuted : C.textLight;
 
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ display: 'block' }}>
@@ -25,7 +24,7 @@ const CoffeeBean = ({ filled, size, hovered }) => {
       {/* Wavy center crease */}
       <path
         d="M12 3.5C10.5 7 10.2 10 11 12.5C11.8 15 11 18 12 21"
-        stroke={creaseColor}
+        stroke={strokeColor}
         strokeWidth={filled ? 1.1 : 1.0}
         strokeLinecap="round"
         fill="none"
@@ -50,8 +49,8 @@ export const StarRating = ({ value, onChange, size = 22 }) => {
             key={n}
             {...(isInteractive ? { type: 'button', 'aria-label': n + ' out of 5', 'aria-pressed': n === value } : {})}
             onClick={() => { if (onChange) { haptic.selection(); onChange(value === n ? 0 : n); } }}
-            onMouseEnter={() => isInteractive && setHover(n)}
-            onMouseLeave={() => setHover(0)}
+            onPointerEnter={e => isInteractive && e.pointerType === 'mouse' && setHover(n)}
+            onPointerLeave={() => setHover(0)}
             // Spring pop on selection; subtle press scale for interactivity
             whileTap={isInteractive && !reduced ? { scale: 0.82 } : undefined}
             animate={isFilled && isInteractive && !reduced ? { scale: [1, 1.18, 1] } : { scale: 1 }}
@@ -71,7 +70,7 @@ export const StarRating = ({ value, onChange, size = 22 }) => {
             }}
           >
             <span style={{ position: 'relative' }}>
-              <CoffeeBean filled={isFilled} size={size} hovered={n <= hover} />
+              <CoffeeBean filled={isFilled} size={size} interactive={isInteractive} />
               {!hover && value === n - 0.5 && <span style={{ position: 'absolute', inset: 0, clipPath: 'inset(0 50% 0 0)' }}>
                 <CoffeeBean filled size={size} />
               </span>}
@@ -82,3 +81,23 @@ export const StarRating = ({ value, onChange, size = 22 }) => {
     </div>
   );
 };
+
+// Keep the whole bean an easy tap. Half steps have their own targets so
+// they work with VoiceOver and don't depend on the exact touch location.
+export function RatingPicker({ value = 0, onChange }) {
+  const adjustment = {
+    minWidth: 46, minHeight: 44, padding: '0 8px', border: 0, borderRadius: 14,
+    background: C.bgDeep, color: C.accentDark, fontFamily: fonts.body,
+    fontWeight: 700, fontSize: 17, cursor: 'pointer', touchAction: 'manipulation',
+  };
+  return <div style={{ display: 'grid', justifyItems: 'center', gap: 8, fontFamily: fonts.body }}>
+    <StarRating value={value} onChange={onChange} size={32} />
+    {value > 0 ? <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <button type="button" aria-label="Subtract half a bean" disabled={value <= 1}
+        style={{ ...adjustment, opacity: value <= 1 ? 0.4 : 1 }} onClick={() => onChange(value - 0.5)}>−½</button>
+      <strong aria-live="polite" style={{ color: C.text, fontSize: 17, minWidth: 74, textAlign: 'center' }}>{value} / 5</strong>
+      <button type="button" aria-label="Add half a bean" disabled={value >= 5}
+        style={{ ...adjustment, opacity: value >= 5 ? 0.4 : 1 }} onClick={() => onChange(value + 0.5)}>+½</button>
+    </div> : <span style={{ color: C.textMuted, lineHeight: '44px', fontSize: 14 }}>Tap a bean to rate</span>}
+  </div>;
+}

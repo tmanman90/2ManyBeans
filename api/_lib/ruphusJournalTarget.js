@@ -1,5 +1,6 @@
 import { historyTurn, journalTarget, localDate } from './ruphusHistory.js';
 import { validKey } from './brewJournal.js';
+import { flightCard } from '../../src/lib/ruphus/tastingFlight.js';
 
 export const chooseBrew = 'Which brew did you mean? Open it in Tasting under Brews and tap Chat with Ruphus.';
 
@@ -17,6 +18,7 @@ export function priorJournalTurn({ priorSession, contextRef, replyTo, turnId, no
     || question.turnId !== replyTo || !Number.isFinite(answer.createdAt) || answer.createdAt > now
     || now - answer.createdAt >= 45 * 60000) return null;
   return { previous: question.text, answer: answer.text, matches: answer.brewMatches, tastingId: answer.tastingId,
+    ...(answer.flight?.phase === 'saved' ? { flight: flightCard(answer.flight) } : {}),
     correctedGrind: answer.journalUndo?.kind === 'grind' && answer.journalUndo.until > now };
 }
 

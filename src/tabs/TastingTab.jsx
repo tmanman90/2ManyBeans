@@ -2,6 +2,7 @@
 // 2 modes: list, form. Guided tasting lives in TastingWizard (full-screen overlay);
 // the old chat-takeover coach was removed once the wizard replaced its entry points.
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { reviewCoffee, flightDetail } from '../lib/ruphus/tastingFlight';
 import { assetUrl } from "../lib/assetUrl";
 import { MessageCircle, Plus, Share2, ChevronRight } from 'lucide-react';
 import { C, fonts, type, shadows, radius, glass, brewSize } from '../styles/theme';
@@ -150,7 +151,8 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
   const sorted = [...tastings].sort((a, b) => {
     if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
     const timestamp = t => t.createdAt?.toMillis?.() ?? (Date.parse(t.createdAt) || 0);
-    return String(b.date ?? '').localeCompare(String(a.date ?? '')) || timestamp(b) - timestamp(a);
+    return String(b.date ?? '').localeCompare(String(a.date ?? '')) || timestamp(b) - timestamp(a)
+      || String(a.flight?.label || '').localeCompare(String(b.flight?.label || ''));
   });
 
   const updateRating = async (id, rating) => {
@@ -240,7 +242,7 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
 
   const handleShareTasting = async (tasting) => {
     if (sharingId) return;
-    const bean = beans.find(b => b.id === tasting.beanId);
+    const bean = reviewCoffee(tasting, beans);
     shareDataRef.current = { tasting, bean };
     setSharingId(tasting.id);
     // Wait for React to commit the off-screen card AND for the browser to
@@ -473,8 +475,8 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
       {showReviews && (
       <div>
       {sorted.map((t, idx) => {
-        const b = beans.find(x => x.id === t.beanId);
-        const notePreview = (t.notes || t.aroma || '').trim();
+        const b = reviewCoffee(t, beans);
+        const notePreview = (t.notes || t.aroma || '').trim().replace(/\s*\n\s*/g, ' · ');
         // Compact, tappable summary — the full organized review opens in the detail card.
         return (
           <m.div
@@ -509,6 +511,7 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b?.roaster || 'Unknown roaster'}</div>
                 <div style={{ fontFamily: fonts.heading, fontSize: brewSize(17.5), color: C.text, fontWeight: 600, lineHeight: 1.18, letterSpacing: '-0.01em', overflowWrap: 'anywhere', marginBottom: notePreview ? 3 : 0 }}>{b?.name || 'Unknown bean'}</div>
+                {flightDetail(t) && <div style={{ ...type.caption, fontSize: brewSize(14), fontWeight: 700, color: C.accentText }}>{flightDetail(t)}</div>}
                 {notePreview && <div style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.4 }}>{notePreview}</div>}
               </div>
               {/* the cup's flavor fingerprint — the visual signature */}
@@ -544,7 +547,7 @@ export const TastingTab = ({ uid, beans, tastings, updateBean, saveHandBrewTimin
         onUpdate={onUpdateTasting} onClose={() => setEditForm(null)} />}
       <TastingDetailCard
         tasting={detailTasting}
-        bean={detailTasting ? beans.find(x => x.id === detailTasting.beanId) : null}
+        bean={detailTasting ? reviewCoffee(detailTasting, beans) : null}
         onClose={() => setDetailTasting(null)}
         onOpenRuphus={agentV3Enabled ? onOpenRuphus : undefined}
         onOpenBrew={(beanId, sessionId) => {

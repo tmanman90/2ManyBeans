@@ -1,6 +1,7 @@
 import { SLOT_KEYS, slotDisplay } from '../brewSlots.js';
 import { cleanBeanCardLaunch } from './launch.js';
 import { appControl } from './appActions.js';
+import { flightCard } from './tastingFlight.js';
 import { createKeyedLatestWriteQueue } from '../latestWriteQueue.js';
 
 const AGENT_PROTOCOL_VERSION = 1;
@@ -15,6 +16,7 @@ function journalLinks(message) {
   if (message.role !== 'assistant') return {};
   const appAction = appControl(message.appAction);
   const undo = message.journalUndo;
+  const flight = flightCard(message.flight);
   const valid = key => typeof key === 'string' && /^[\w-]{1,160}$/.test(key);
   const matches = Array.isArray(message.brewMatches) ? message.brewMatches.filter(item =>
     valid(item?.beanId) && valid(item.sessionId) && typeof item.name === 'string' &&
@@ -28,6 +30,8 @@ function journalLinks(message) {
   })) : [];
   return {
     ...(matches.length ? { brewMatches: matches } : {}),
+    ...(message.askRating === true ? { askRating: true } : {}),
+    ...(flight ? { flight } : {}),
     ...(appAction ? { appAction } : {}),
     ...(['grind', 'review'].includes(undo?.kind) && Number.isFinite(undo.until)
       ? { journalUndo: { kind: undo.kind, until: undo.until } } : {}),

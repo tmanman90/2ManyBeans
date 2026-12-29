@@ -209,7 +209,10 @@ try {
   await flavorBerry.click();
   await slider(); await footer('Next', REVEAL_ADVANCE_PAUSE); // finish
   await slider(); await footer('Next', REVEAL_ADVANCE_PAUSE); // balance
-  await slider(); await footer('See your cup', REVEAL_ADVANCE_PAUSE); // reveal
+  await slider(); await footer('Rate your cup', REVEAL_ADVANCE_PAUSE);
+  await shot('09-rating');
+  await page.getByRole('button', { name: '4 out of 5', exact: true }).last().click();
+  await footer('See your cup');
   await page.waitForTimeout(400);
   await shot('10-reveal');
 
