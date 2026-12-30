@@ -154,7 +154,7 @@ export function BrewHistory({ beans, uid, tastings, isDemo, filterBeanId, onFilt
           : <>Finish a brew with the timer to see it here. A review is optional.</>)}
       </div>
       {selectedBean && <BrewDetail key={brewKey(selection)} entry={selection} bean={selectedBean} uid={uid} isDemo={isDemo}
-        review={reviewForBrew(selection, tastings)} onClose={() => setSelection(null)}
+        tastings={tastings} review={reviewForBrew(selection, tastings)} onClose={() => setSelection(null)}
         onChange={record => setHistory(rows => [...rows.filter(item => brewKey(item) !== brewKey(record)), record])}
         onNewBrew={() => { setRequest({ cursor: null }); }} {...actions} />}
     </section>

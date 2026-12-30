@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { buildTimingEvent, mergeTimingEvent, normalizeTimingHistory, timingContextFromRecipe } from '../../src/lib/brewTimingMemory.js';
-import { grindLabel, isBrewed, recipePlan, sameBrewer, validGrind } from '../../src/lib/brewJournal.js';
+import { grindLabel, isBrewed, matchingLiftEvent, recipePlan, sameBrewer, validGrind } from '../../src/lib/brewJournal.js';
 import { HAND_BREW_SLOT_KEYS, SLOTLESS_DEVICES, slotForRecipe, slotMode } from '../../src/lib/brewSlots.js';
 
 export const validKey = key => typeof key === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(key);
@@ -159,6 +159,31 @@ export async function purgeDeletedBeanBrews(db, user, beanId) {
     removed += count;
   } while (count === 100);
   return { removed };
+}
+
+// Only needed when the bean's local timing window is full and has no match.
+// Keep graphs, recipe snapshots and unrelated doses out of this lookup.
+export async function priorLift(user, context) {
+  const { beanId, doseGrams, targetMs } = context || {};
+  if (!validKey(beanId) || !Number.isFinite(doseGrams) || doseGrams <= 0 || doseGrams > 500
+    || !Number.isSafeInteger(targetMs) || targetMs <= 0 || !context.lineage?.profile
+    || typeof context.liftSchedule !== 'string' || !context.liftSchedule || context.liftSchedule.length > 512) {
+    throw journalError('Choose a timed recipe.');
+  }
+  const bean = await user.collection('beans').doc(beanId).get();
+  if (!bean.exists) throw missing();
+  const { docs } = await user.collection('brewHistory')
+    .where('beanId', '==', beanId).where('doseGrams', '==', doseGrams).where('targetMs', '==', targetMs)
+    .select('beanId', 'sessionId', 'attemptId', 'createdAt', 'device', 'mode', 'kalitaSize', 'v60Variant',
+      'configurationKey', 'lineage', 'doseGrams', 'targetMs', 'actualElapsedMs', 'completionKind', 'liftConfirmed',
+      'liftSchedule', 'timingRecordVersion', 'sourceId', 'sourceRevision', 'sourceConfiguration', 'clockOrigin',
+      'sourceEvents', 'sourceFinishRangeSeconds', 'adaptationId')
+    .get();
+  const event = matchingLiftEvent(docs.map(doc => doc.data()), context);
+  if (!event) return null;
+  return { beanId, sessionId: event.sessionId, attemptId: event.attemptId, doseGrams,
+    device: event.device, mode: event.mode, v60Variant: event.v60Variant, kalitaSize: event.kalitaSize,
+    actualElapsedMs: event.actualElapsedMs, liftConfirmed: event.liftConfirmed === true };
 }
 
 export async function listBrews(user, cursor) {

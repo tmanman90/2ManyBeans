@@ -289,6 +289,11 @@ export function buildTimingEvent(snapshot) {
     targetMs: sourceTiming ? sourceTiming.targetMs : untilDrained ? null : Math.round(targetMs),
     ...(!sourceTiming && untilDrained ? { untilDrained: true } : {}),
     completionKind,
+    // Only an explicit tap on the lift button confirms a physical lift.
+    // Older userFinished records also include ordinary Finish Brew taps.
+    ...(snapshot.liftConfirmed === true && completionKind === 'userFinished' ? { liftConfirmed: true } : {}),
+    ...(typeof snapshot.liftSchedule === 'string' && snapshot.liftSchedule.length <= 512
+      ? { liftSchedule: snapshot.liftSchedule } : {}),
     createdAt: Math.round(createdAt),
     lineage,
     ...(sourceTiming || {}),
@@ -470,6 +475,10 @@ export function matchingTimingEvents(history, context) {
   return normalizeTimingHistory(history).filter((event) =>
     sameBaseConfiguration(event, context) && LEARNING_COMPLETION_KINDS.has(event.completionKind)
     && event.doseGrams === context.doseGrams
+    // Keep both the recipe preview and the running timer on the same cup.
+    // Earlier versions recorded the target and lineage but no step list.
+    && (!context.liftSchedule || (event.sessionId !== context.sessionId && event.actualElapsedMs > 0
+      && event.targetMs === context.targetMs && (!event.liftSchedule || event.liftSchedule === context.liftSchedule)))
   );
 }
 

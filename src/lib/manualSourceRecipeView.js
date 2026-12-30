@@ -7,6 +7,7 @@ import { adaptedDoseBounds } from './ruphus/techniqueOptions.js';
 import { glitchBedCue, glitchLiftWindow, manualSourceDisplay } from './manualSourceProjection.js';
 import { GLITCH_BED_CUE } from './pourOverCoaching.js';
 import { brewRoastBand } from './recipeEvidence.js';
+import { pullWindowSeconds } from './brewTimerSteps.js';
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -162,7 +163,9 @@ export function manualSourceRecipeView(recipe, { dose = null, roastLevel = null 
   const sourceWaterLabel = quantityLabel(water);
   const sourceIceValue = execution.water?.iceGrams ?? source.water?.iceGrams;
   const sourceIceLabel = finite(sourceIceValue) ? `${sourceIceValue}g` : null;
-  const range = finishRange(projection);
+  // A general finish estimate can start before the actual lift instruction.
+  // Use the same clock as the timer without changing the source record.
+  const range = pullWindowSeconds(recipe) || finishRange(projection);
   const prepSteps = (projection.preparation || execution.preparation || []).map((step) => ({ action: typeof step === 'string' ? step : step.action }));
   const postBrewSteps = (projection.aftercare || execution.aftercare || []).map((step) => ({ action: typeof step === 'string' ? step : step.action }));
   const guidance = sourceTemperatureGuidance(projection, roastLevel);

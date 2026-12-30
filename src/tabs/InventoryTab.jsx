@@ -576,6 +576,7 @@ export const InventoryTab = ({ beanLaunch, onOpenBrews, uid, beans, tastings, on
         onV60VariantChange={handBrew.handleV60VariantChange}
         onKalitaIcedChillingMethodChange={handBrew.handleKalitaIcedChillingMethodChange}
         bean={currentBrewBean}
+        tastings={tastings}
         onStartTasting={onStartTastingSession}
         userCoffeeGrams={handBrew.userCoffeeGrams}
         onCoffeeGramsChange={handBrew.handleCoffeeGramsChange}

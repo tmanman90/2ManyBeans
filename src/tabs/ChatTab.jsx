@@ -2143,7 +2143,8 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
           open
           savedDose={visibleSheet.link.dose}
           autoStartAttempt={visibleSheet.openTimer}
-          bean={visibleSheet.bean}
+          bean={beans?.find(item => item.id === visibleSheet.bean?.id) || visibleSheet.bean}
+          tastings={tastings}
           recipe={visibleSheet.trial || visibleSheet.recipe}
           userCoffeeGrams={visibleSheet.trial?.coffeeGrams ?? visibleSheet.link.dose}
           onCoffeeGramsChange={resizeLinkedRecipe}
@@ -2169,7 +2170,8 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
         previewStale={recipePreviewStale}
         onClose={closeRecipePreview}
         recipe={recipePreview?.recipe || null}
-        bean={recipePreview?.bean || null}
+        bean={beans?.find(item => item.id === recipePreview?.bean?.id) || recipePreview?.bean || null}
+        tastings={tastings}
         deviceKey={recipePreview?.recipe?.device || null}
         userCoffeeGrams={recipePreview?.dose}
         onCoffeeGramsChange={handleRecipePreviewDoseChange}
@@ -2197,7 +2199,8 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
         onKalitaSizeChange={handBrew.handleKalitaSizeChange}
         onV60VariantChange={handBrew.handleV60VariantChange}
         onKalitaIcedChillingMethodChange={handBrew.handleKalitaIcedChillingMethodChange}
-        bean={handBrew.handBrewBean}
+        bean={beans?.find(item => item.id === handBrew.handBrewBean?.id) || handBrew.handBrewBean}
+        tastings={tastings}
         onOpenRuphus={agentEnabled ? onOpenRuphus : undefined}
         onSaveGrind={handBrew.saveGrind}
         onStartTasting={onStartTastingSession}

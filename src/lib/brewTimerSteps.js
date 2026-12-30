@@ -91,6 +91,34 @@ export function pullWindowSeconds(recipe) {
   return [last.startSeconds, last.startSeconds + duration];
 }
 
+// Use the same whole seconds as the brew clock and the displayed lift time.
+// A window starts with the lift step. Its last second is still on time.
+export function liftCue({ elapsedMs, deadlineMs, windowSeconds = 0, bedLift = false, filter = false }) {
+  const now = Math.floor(elapsedMs / 1000);
+  const end = Math.round(deadlineMs / 1000);
+  const start = end - windowSeconds;
+  const at = formatTime(start);
+  const range = windowSeconds ? `${at}–${formatTime(end)}` : at;
+  const action = filter ? 'Lift filter' : 'Lift';
+  const remaining = start - now;
+  const duration = seconds => seconds < 60 ? `${seconds}s` : formatTime(seconds);
+  if (bedLift) return {
+    ready: remaining <= 0,
+    title: remaining > 0 ? `Check in ${duration(remaining)}` : 'Lift at a thin layer',
+    detail: `~${range}`,
+  };
+  if (remaining > 0) return {
+    ready: false,
+    title: `${action} in ${duration(remaining)}`,
+    detail: windowSeconds ? range : `At ${at}`,
+  };
+  return {
+    ready: true,
+    title: `${action} now`,
+    detail: now > end ? `${duration(now - end)} past ${formatTime(end)}` : windowSeconds ? range : `At ${at}`,
+  };
+}
+
 // A pour can end well before the next scheduled step. Keep the stage clock
 // intact so pausing and resuming never shifts the valve or lift cue.
 export function activePourCue(recipe, timerStep, elapsedMs, scaleReached = null) {

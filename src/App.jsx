@@ -634,7 +634,8 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
         <BrewTimer
           open
           recipe={recoveringTimer.recipe}
-          bean={recoveringTimer.bean}
+          bean={beans.find(item => item.id === recoveringTimer.bean?.id) || recoveringTimer.bean}
+          tastings={tastings}
           attemptId={recoveringTimer.timingContext?.attemptId || null}
           revisionId={recoveringTimer.timingContext?.revisionId || null}
           restoredSession={recoveringTimer}
