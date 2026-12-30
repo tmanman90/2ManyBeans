@@ -1,4 +1,5 @@
-import { LEARNING_COMPLETION_KINDS, normalizeTimingHistory } from './brewTimingMemory.js';
+import { LEARNING_COMPLETION_KINDS, matchingTimingEvents, normalizeTimingHistory, timingContextFromRecipe } from './brewTimingMemory.js';
+import { buildTimerSteps, recipeEndsWithPull } from './brewTimerSteps.js';
 import { SLOTLESS_DEVICES, slotDevice, slotForRecipe } from './brewSlots.js';
 import { createRecipePreview } from './ruphus/recipePreview.js';
 import { descriptorForMicrons, formatGrinderSetting, grinderSettingToMicrons, isOdeStep } from './brewMethods.js';
@@ -109,6 +110,39 @@ export function reviewForBrew(event, tastings) {
   return tastings.find(t => t.beanId === event.beanId && ((t.brewSessionId || t.cupContext?.brewSessionId)
     ? (t.brewSessionId || t.cupContext?.brewSessionId) === event.sessionId
     : event.attemptId && t.attemptId === event.attemptId)) || null;
+}
+
+// A pour edit can leave the technique, dose and final time unchanged. Keep
+// the planned weights and timing independent of actual pour speed and holds.
+export function liftSchedule(steps) {
+  return JSON.stringify(steps.map(({ startSeconds, durationSeconds, step }) =>
+    [startSeconds, durationSeconds, step.waterTotal, step.pourSeconds ?? step.durationSeconds, step.liftAfterPourSeconds]));
+}
+
+// The preview, running timer and saved event all use the original plan,
+// independent of any delays in the current session.
+export function timerHistoryContext(beanId, recipe, sessionId = null) {
+  const mode = recipe?.isIced || recipe?.mode === 'iced' ? 'iced' : 'hot';
+  const context = timingContextFromRecipe({ beanId, recipe, mode });
+  const steps = recipeEndsWithPull(recipe) && buildTimerSteps(recipe);
+  return steps ? { ...context, sessionId, liftSchedule: liftSchedule(steps) } : context;
+}
+
+// This is a reference, including for the SD1. It never trains the timer.
+export function matchingLiftEvent(history, context) {
+  if (!(context?.targetMs > 0) || !context.liftSchedule) return null;
+  return matchingTimingEvents(history, context)[0] || null;
+}
+
+export function liftReference(event, tastings = []) {
+  if (!event) return null;
+  const rating = reviewForBrew(event, tastings)?.rating;
+  return {
+    dose: event.doseGrams,
+    elapsedMs: event.actualElapsedMs,
+    confirmed: event.liftConfirmed === true,
+    rating: Number.isFinite(rating) && rating > 0 && rating <= 5 ? rating : null,
+  };
 }
 
 // The timer retains a short window for coaching. Older apps only wrote that

@@ -6,7 +6,8 @@ import { fadeUp, spring } from '../lib/motion';
 import { Modal } from './Modal';
 import { Btn } from './Btn';
 import { GrindEditor } from './GrindEditor';
-import { recipeWithGrind } from '../lib/brewJournal';
+import { brewerName, liftReference, recipeWithGrind, timerHistoryContext } from '../lib/brewJournal';
+import { useBrewMemory } from '../hooks/useBrewMemory';
 import { BrewTimer } from './BrewTimer';
 import { shopForWaveSource, waveSourceForShop } from '../data/waveSchedules.js';
 import { isLightRoast } from '../lib/recipeEvidence.js';
@@ -65,24 +66,20 @@ const SmallDoseTip = ({ recipe }) => {
   return tip && <div role="note" style={{ ...type.body, color: C.text, marginTop: 8, lineHeight: 1.45 }}>{tip}</div>;
 };
 
-const TimingMemoryHint = ({ memory, context }) => {
+const TimingMemoryHint = ({ memory, tastings }) => {
   if (!memory?.event) return null;
   const event = memory.event;
-  const configuration = [
-    event.device === 'kalita' ? `Wave ${event.kalitaSize}` : event.device.toUpperCase(),
-    `${event.doseGrams}g`,
-    event.mode === 'iced' ? 'iced' : 'hot',
-  ].filter(Boolean).join(' · ');
+  const previous = liftReference(event, tastings);
   return (
-    <div role="note" style={{ background: C.amberBg, borderRadius: radius.lg, padding: '12px 16px', marginBottom: 14, border: `1px solid ${C.accentLight}` }}>
-      <SectionLabel style={{ color: C.accent, marginBottom: 5 }}>Prior brew</SectionLabel>
+    <div role="note" aria-label="Prior brew" style={{ background: C.amberBg, borderRadius: radius.lg, padding: '12px 16px', marginBottom: 14, border: `1px solid ${C.accentLight}` }}>
+      <SectionLabel style={{ color: C.accent, marginBottom: 5 }}>Prior brew · {brewerName(event)} · {previous.dose} g</SectionLabel>
       <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>
-        Last brew: <strong>{formatTimingMs(event.actualElapsedMs)}</strong> at {configuration}
-        {!memory.isExactDose && ' — different dose, so use this only as context'}
+        {previous.confirmed ? 'Lifted' : 'Finished'} at <strong>{formatTimingMs(previous.elapsedMs)}</strong>
+        {previous.rating != null && <strong> · {previous.rating}/5</strong>}
       </div>
       {memory.range && (
         <div style={{ ...type.caption, color: C.textMuted, marginTop: 5 }}>
-          Your last {memory.range.sampleCount} comparable brews: {formatTimingMs(memory.range.minMs)}–{formatTimingMs(memory.range.maxMs)} (middle {formatTimingMs(memory.range.medianMs)})
+          Your last {memory.range.sampleCount} comparable brews took {formatTimingMs(memory.range.minMs)}–{formatTimingMs(memory.range.maxMs)} (median {formatTimingMs(memory.range.medianMs)}).
         </div>
       )}
     </div>
@@ -690,7 +687,7 @@ const StepTimeline = ({ steps, timelineColor, accentColor, iceAccent, text }) =>
 
 export const HandBrewModal = ({
   open, onClose, recipe, icedRecipe: icedRecipeProp, icedLoading = false, icedError = null, icedUnsupported = false, onRetryIced, onOpenSavedIced, loading, error, errorCount = 0, phase, onRetry, onRetrySave = null, onRegenerate,
-  extraFooter, bean, attemptId = null, revisionId = null, provenanceSource = null, recipeProvenance = null, onStartTasting, onOpenRuphus = null, onDismissAttempt = null,
+  extraFooter, bean, tastings, attemptId = null, revisionId = null, provenanceSource = null, recipeProvenance = null, onStartTasting, onOpenRuphus = null, onDismissAttempt = null,
   userCoffeeGrams, onCoffeeGramsChange, onPersistDose, onSaveGrind,
   deviceKey, onKalitaSizeChange, onV60VariantChange, onKalitaIcedChillingMethodChange, onSaveTimingEvent, onSourceCoffeeGramsChange,
   previewMode: proposalView = false, savedDose = null, previewPending = false, previewError = null, previewDoseError = null, previewStale = false, onPreviewStart, onPreviewSave, onTimerStart, autoStartAttempt = false,
@@ -937,14 +934,9 @@ export const HandBrewModal = ({
     ? () => setEditingGrind(true) : null;
   const icedTimerSteps = useMemo(() => buildTimerSteps(icedRecipe), [icedRecipe]);
   const icedTimerReady = Boolean(icedTimerSteps) && !doseUpdating && icedRecipe.coffeeGrams === effectiveDose;
-  const timingContext = useMemo(
-    () => timingContextFromRecipe({ beanId: bean?.id, recipe: displayRecipe, mode: 'hot' }),
-    [bean?.id, displayRecipe]
-  );
-  const timingMemory = useMemo(
-    () => selectTimingMemory(bean?.handBrewTimingMemory, timingContext),
-    [bean?.handBrewTimingMemory, timingContext]
-  );
+  const timingContext = useMemo(() => timerHistoryContext(bean?.id, displayRecipe, attemptId),
+    [bean?.id, displayRecipe, attemptId]);
+  const timingMemory = useBrewMemory(bean?.handBrewTimingMemory, open && !icedMode && !doseUpdating ? timingContext : null);
   const icedTimingContext = useMemo(
     () => timingContextFromRecipe({ beanId: bean?.id, recipe: icedRecipe, mode: 'iced' }),
     [bean?.id, icedRecipe]
@@ -1270,7 +1262,7 @@ export const HandBrewModal = ({
             </div>
           )}
 
-          <TimingMemoryHint memory={timingMemory} context={timingContext} />
+          <TimingMemoryHint memory={timingMemory} tastings={tastings} />
 
           {/* Tasting tip */}
           {displayRecipe.tips && (
@@ -1608,7 +1600,7 @@ export const HandBrewModal = ({
             </div>
           )}
 
-          <TimingMemoryHint memory={icedTimingMemory} context={icedTimingContext} />
+          <TimingMemoryHint memory={icedTimingMemory} tastings={tastings} />
 
           {/* Start Iced Brew button — gated on timer data like the hot flow,
               so a non-timer-ready recipe never opens the missing-data screen */}
@@ -1692,6 +1684,8 @@ export const HandBrewModal = ({
       }}
     />}
     <BrewTimer
+      tastings={tastings}
+      priorBrew={icedMode ? undefined : timingMemory?.event ?? null}
       reportedGrind={oneCup}
       key={attemptId || (sourceProjection ? `${sourceProjection.sourceId}:${sourceProjection.sourceRevision}` : 'standard-brew')}
       open={timerOpen}

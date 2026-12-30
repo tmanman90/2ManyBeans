@@ -13,10 +13,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { assetUrl } from "../lib/assetUrl";
 import { createPortal } from 'react-dom';
-import { X, Pause, Play, SkipForward, SkipBack, Check, Thermometer } from 'lucide-react';
+import { X, Pause, Play, SkipForward, SkipBack, Check, Thermometer, History } from 'lucide-react';
 import { BrewActions } from './BrewActions';
 import { useReducedMotion } from 'framer-motion';
-import { brewLaunch, journalSlot, recipePlan } from '../lib/brewJournal';
+import { brewLaunch, journalSlot, liftReference, recipePlan, timerHistoryContext } from '../lib/brewJournal';
+import { useBrewMemory } from '../hooks/useBrewMemory';
 import { C, fonts, shadows, radius, glass, type as typeScale } from '../styles/theme';
 import { m, spring } from '../lib/motion';
 import { haptic } from './../lib/haptics';
@@ -31,7 +32,6 @@ import {
   useManualSourceBrewTimer,
 } from '../hooks/useManualSourceBrewTimer';
 import { acquireWakeLock, releaseWakeLock } from '../lib/wakeLock';
-import { timingContextFromRecipe } from '../lib/brewTimingMemory';
 import { glitchLiftWindow } from '../lib/manualSourceProjection';
 import { kalitaDrainedBy } from '../lib/kalitaAdapter';
 import { useScaleBrew } from '../hooks/useScaleBrew';
@@ -44,6 +44,7 @@ import { BigGrams, FlowCard, PourChips, RingLabel, RingSub, ScaleRing, ScaleStat
 import {
   activePourCue,
   drainsUntilDone,
+  liftCue,
   liftGapSeconds,
   liftsOnBed,
   shiftClockTimes,
@@ -247,7 +248,7 @@ function StepPill({ label, status, timeLabel }) {
     }}>
       {status === 'done' && <Check size={11} strokeWidth={3} />}
       <span>{label}</span>
-      <span style={{ opacity: 0.75, fontWeight: 500, fontSize: 11 }}>{timeLabel}</span>
+      {timeLabel && <span style={{ opacity: 0.75, fontWeight: 500, fontSize: 11 }}>{timeLabel}</span>}
     </div>
   );
 }
@@ -480,9 +481,31 @@ function useConfirmedSourceTimer(recipe, {
 }
 
 const scaleBannerStyle = { width: '100%', boxSizing: 'border-box', borderRadius: 16, padding: '12px 14px', display: 'flex', gap: 10, alignItems: 'center', fontWeight: 800, fontSize: 16, color: '#fff' };
+const brewActionStyle = { minHeight: 44, padding: '10px 18px', borderRadius: radius.pill, fontFamily: fonts.body, fontSize: 14, fontWeight: 700, cursor: 'pointer' };
+const primaryBrewAction = { ...brewActionStyle, border: `1px solid ${C.accent}`, background: C.accent, color: '#fff' };
+const secondaryBrewAction = { ...brewActionStyle, border: `1px solid ${C.accentLight}`, background: C.amberBg, color: C.accentText };
+
+function LiftBanner({ cue, previous }) {
+  return (
+    <div data-lift-banner style={{ width: '100%', fontVariantNumeric: 'tabular-nums' }}>
+      <div style={{ ...scaleBannerStyle, background: cue.ready ? C.accentText : C.greenText, justifyContent: 'space-between' }}>
+        <span role={cue.ready ? 'status' : 'timer'}>{cue.title}</span>
+        <span style={{ fontSize: 14, fontWeight: 600 }}>{cue.detail}</span>
+      </div>
+      {previous && (
+        <div data-prior-lift style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 9, color: C.textMuted, fontSize: 14, fontWeight: 600 }}>
+          <History size={16} aria-hidden="true" />
+          <span>Last {previous.dose} g brew · {previous.confirmed ? 'lifted' : 'finished'} at {formatMMSS(previous.elapsedMs)}
+            {previous.rating != null && <strong style={{ color: C.text }}> · {previous.rating}/5</strong>}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const BrewTimerShell = ({
-  open, recipe, bean, reportedGrind = null, attemptId = null, revisionId = null, onClose, onStartTasting, onOpenRuphus, onSaveTimingEvent,
+  open, recipe, bean, tastings, priorBrew, reportedGrind = null, attemptId = null, revisionId = null, onClose, onStartTasting, onOpenRuphus, onSaveTimingEvent,
   sourceTimerState = null, sourceTimerBinding = null, timerOverride = null, restoredSession = null,
 }) => {
   const { user } = useAuthContext();
@@ -514,7 +537,8 @@ const BrewTimerShell = ({
   const scaleLive = scaleBrew.stage === 'live' && (phase === 'running' || phase === 'paused');
   // Without a scale, "Pour done" says when the last pour ended, in ms into its
   // step. The lift then keeps the recipe's own wait after that.
-  const [pourDoneMs, setPourDoneMs] = useState(null);
+  const [pourDoneMs, setPourDoneMs] = useState(() =>
+    Number.isFinite(restoredSession?.pourDoneMs) ? restoredSession.pourDoneMs : null);
   const liftGap = isConfirmedSource ? null : liftGapSeconds(recipe, timerSteps);
   const drainCue = timerSteps?.at(-1)?.step?.drawdownCue;
   const lastPourIndex = liftGap ? timerSteps.length - 2 : drainCue ? timerSteps.length - 1 : null;
@@ -573,11 +597,9 @@ const BrewTimerShell = ({
   // A timed lift starts at the last step. A scale hold shifts both ends
   // of the window equally, and a single lift cue has no window duration.
   const timedLift = finishIsPull && !isConfirmedSource && totalMs > 0 && timerSteps?.length > 0;
-  const liftNow = finishIsPull && isFinalStep;
-  // The lift step's text names the planned time, so it moves with the clock.
-  const liftTextShiftMs = timedLift ? (timer.heldMs || 0) + (Number.isFinite(liftEndMs) ? liftEndMs - currentStepDurationMs : 0) : 0;
   // Once the last pour's end is known, the lift moves with it.
   const liftShiftMs = Number.isFinite(liftEndMs) ? liftEndMs - currentStepDurationMs : 0;
+  const liftTextShiftMs = timedLift ? (timer.heldMs || 0) + liftShiftMs : 0;
   const stepLengthMs = pourDoneMs != null && liftEndMs != null ? liftEndMs : currentStepDurationMs;
   const liftDeadlineMs = Math.round((totalMs + liftShiftMs) / 1000) * 1000;
   // The bed decides this lift, so times read as a guide and never as "now".
@@ -586,7 +608,6 @@ const BrewTimerShell = ({
   const liftAtText = instantLift ? formatMMSS(liftDeadlineMs) : timedLift
     ? `${formatMMSS(liftDeadlineMs - timerSteps.at(-1).durationSeconds * 1000)}–${formatMMSS(liftDeadlineMs)}` : guideWindowText;
   const liftHint = bedLift ? `Lift at a thin layer of water · ~${liftAtText}` : timedLift ? `Lift at ${liftAtText}` : null;
-  const liftNowText = bedLift ? 'Lift at a thin layer' : `Lift the ${pullNoun} now`;
   // Wave recipes without a clock cut finish when the bed drains. Keep
   // the projected time visible without calling for an early lift. Under 12g
   // that time is a limit.
@@ -602,6 +623,17 @@ const BrewTimerShell = ({
     : liftHint || waveDrainHint || (guideWindowText && !isConfirmedSource ? `Expected drawdown ${guideWindowText}` : null)
     || (untilDrained ? 'Finish when it has drained' : null);
 
+  const beanId = bean?.id;
+  const existingSession = restoredSession?.timingContext?.sessionId || attemptId;
+  const timingContext = useMemo(() => {
+    if (!open || !recipe || !beanId) return null;
+    return timerHistoryContext(beanId, recipe, existingSession);
+  }, [open, recipe, beanId, existingSession]);
+  const memory = useBrewMemory(bean?.handBrewTimingMemory,
+    priorBrew === undefined && timingContext?.liftSchedule ? timingContext : null);
+  const previous = useMemo(() => liftReference(priorBrew ?? memory?.event, tastings),
+    [priorBrew, memory?.event, tastings]);
+
   // Freeze the effective render-time recipe as the session opens. This is
   // after HandBrewModal's dose scaling/iced transform and cannot be polluted
   // by later regeneration or a changed dose control.
@@ -614,10 +646,9 @@ const BrewTimerShell = ({
       setChilled(false);
       return;
     }
-    if (!sessionRef.current && recipe && bean?.id) {
-      const context = timingContextFromRecipe({ beanId: bean.id, recipe, mode: recipe.isIced ? 'iced' : 'hot' });
+    if (!sessionRef.current && timingContext) {
       sessionRef.current = {
-        ...context,
+        ...timingContext,
         sessionId: attemptId || globalThis.crypto?.randomUUID?.() || `brew-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         attemptId,
         revisionId,
@@ -625,7 +656,7 @@ const BrewTimerShell = ({
         createdAt: Date.now(),
       };
     }
-  }, [open, recipe, bean?.id, reportedGrind, attemptId, revisionId]);
+  }, [open, timingContext, reportedGrind, attemptId, revisionId]);
 
   const savedCup = ['saved', 'unlearned'].includes(saveState) && completionKind !== 'skipped'
     ? finishedCup : null;
@@ -650,10 +681,14 @@ const BrewTimerShell = ({
 
   // Store structural clock changes so a reclaimed WebView can reopen the
   // same bean brew. Confirmed source timers use their own attempt state.
+  // Recovery runs without the scale. Treat its last pour end like a manual tap.
+  const savedPourDoneMs = scaleLive && liftGap && Number.isFinite(liftEndMs)
+    ? liftEndMs - liftGap * 1000 : pourDoneMs;
   useEffect(() => {
     if (!open || timerOverride || !['running', 'paused', 'done'].includes(phase)) return;
     const save = () => writeBrewTimerSession(timerOwner, {
       ...getClockSnapshot(),
+      pourDoneMs: savedPourDoneMs,
       recipe,
       bean: bean ? {
         id: bean.id,
@@ -668,7 +703,7 @@ const BrewTimerShell = ({
     save();
     document.addEventListener('visibilitychange', save);
     return () => document.removeEventListener('visibilitychange', save);
-  }, [open, timerOverride, phase, stepIndex, recipe, bean, saveState, getClockSnapshot, timerOwner]);
+  }, [open, timerOverride, phase, stepIndex, recipe, bean, saveState, getClockSnapshot, savedPourDoneMs, timerOwner]);
 
   const persistCompletion = useCallback(async () => {
     const scaleSummary = scaleBrew.finishSummary(Math.round(completionAtMs ?? Date.now()));
@@ -815,10 +850,9 @@ const BrewTimerShell = ({
 
   const scaleSummary = scaleBrew.summary;
   const lastCurve = useMemo(() => {
-    if (!scaleSummary || !recipe || !bean?.id) return null;
-    const context = timingContextFromRecipe({ beanId: bean.id, recipe, mode: recipe.isIced ? 'iced' : 'hot' });
-    return lastScaleCurve(bean.handBrewTimingMemory, { device: context?.device, mode: context?.mode, beforeMs: scaleSummary.firstWaterAtMs });
-  }, [scaleSummary, recipe, bean]);
+    if (!scaleSummary || !timingContext) return null;
+    return lastScaleCurve(bean.handBrewTimingMemory, { device: timingContext.device, mode: timingContext.mode, beforeMs: scaleSummary.firstWaterAtMs });
+  }, [scaleSummary, timingContext, bean]);
 
   const overlayRef = useRef(null);
   useEffect(() => {
@@ -899,6 +933,7 @@ const BrewTimerShell = ({
 
   const handleFinishBrew = () => {
     haptic.success().catch(() => {});
+    if (showLift && sessionRef.current) sessionRef.current = { ...sessionRef.current, liftConfirmed: true };
     finish('userFinished');
   };
 
@@ -970,15 +1005,35 @@ const BrewTimerShell = ({
   // The scale already shows the cumulative goal. A nominal addition (e.g.
   // another 80g after an overshoot) would send the brewer past that goal.
   const pourStep = currentStep?.step;
+  const scalePourAction = scaleLive && pourStep?.pourPath && !timedCue?.name
+    ? `${formatMMSS(currentStep.startSeconds * 1000)}–${formatMMSS((currentStep.startSeconds + pourStep.durationSeconds) * 1000)} · ${pourStep.pourPath}`
+    : null;
+  // The Switch must open before its lift countdown. The SD1 has no
+  // published pour duration, so there is no automatic Drawdown step.
+  const beforeLift = stepIndex === timerSteps?.length - 2;
+  const showLift = timedLift && brewing && (isFinalStep || (beforeLift && (
+    timedCue?.name === 'Drawdown' || (isLastPour && scaleLive && scalePourDone)
+    || (pourStep?.kind === 'valve' && pourStep.valve === 'open')
+    || (!scaleLive && pourStep?.kind === 'pour' && !pourStep.durationSeconds)
+  )));
+  const cue = showLift ? liftCue({
+    elapsedMs: globalElapsedMs, deadlineMs: liftDeadlineMs,
+    windowSeconds: timerSteps.at(-1).durationSeconds || 0, bedLift, filter: pullNoun === 'paper filter',
+  }) : null;
+  const liftNow = isFinalStep && cue?.ready;
   const leavesAction = leaves && liftNow ? 'Lift the dripper now, even if water remains.'
     : leaves && scaleLive && scaleTarget && !scalePourDone && timedCue?.remainingMs <= 0
       ? `Continue ${isLastPour ? 'in the center' : stepIndex === 1 && sourceProjection ? 'in small circles' : 'the spiral'} to ${scaleTarget.targetG} g.`
       : null;
-  const scalePourAction = scaleLive && pourStep?.pourPath && !timedCue?.name
-    ? `${formatMMSS(currentStep.startSeconds * 1000)}–${formatMMSS((currentStep.startSeconds + pourStep.durationSeconds) * 1000)} · ${pourStep.pourPath}`
-    : null;
-  const sinceTarget = (timedCue?.name === 'Drawdown' || (timedLift && liftNow)) && scaleLive && scaleBrew.lastTargetMs != null
-    ? `${formatMMSS(globalElapsedMs - scaleBrew.lastTargetMs)} since target` : null;
+  // Once the banner owns the clock, keep the guidance about the bed.
+  const liftAction = !showLift ? null
+    : !isFinalStep ? (recipe.device === 'sd1' && scaleLive ? 'Let the coffee drain through the filter.' : null)
+    : !liftNow ? 'Let the coffee drain until the lift cue.'
+    : recipe.technique === 'mameya-three-pour' ? 'Lift the dripper even if water remains above the grounds.'
+    : recipe.technique === 'glitch-v60-guide' && !bedLift ? timerSteps.at(-2)?.step?.drawdownAction
+    : recipe.device === 'sd1' ? 'Lift the paper filter out of the SD1.'
+    : shiftClockTimes(pourStep?.action, liftTextShiftMs);
+  const sourceActionDisabled = isConfirmedSource && currentStep && (timer.sourceActionDisabled || phase === 'paused');
   const currentStepRemainingMs = resolveStepTiming({
     isFinalStep,
     nominalDurationMs: stepLengthMs,
@@ -1168,11 +1223,11 @@ const BrewTimerShell = ({
             ) : (
               <div style={{ minHeight: 36, display: 'flex', alignItems: 'baseline', gap: 10 }}>
                 <span style={{ ...typeScale.label, color: C.textMuted, letterSpacing: '0.08em' }}>{phase === 'paused' ? 'Paused' : 'Brewing'}</span>
-                <span style={{ fontFamily: fonts.heading, fontSize: 28, fontWeight: 600, letterSpacing: '-0.02em', color: C.text, fontVariantNumeric: 'tabular-nums' }}>{formatMMSS(globalElapsedMs)}</span>
+                <span data-brew-elapsed style={{ fontFamily: fonts.heading, fontSize: 28, fontWeight: 600, letterSpacing: '-0.02em', color: C.text, fontVariantNumeric: 'tabular-nums' }}>{formatMMSS(globalElapsedMs)}</span>
               </div>
             )}
             <ScaleRing progress={pourProgress(scaleGrams, scaleBrew.targets, scaleTarget)} color={scaleRingColor}>
-              <RingLabel color={scaleState === 'reached' ? C.greenText : C.accentText}>{timedCue?.name || (cooling && pourStep.name) || (liftNow ? 'Finish' : stepAfterPours) || (!scaleTarget ? 'Water' : scaleTarget.label === 'Bloom' ? 'Bloom pour' : scaleTarget.label)}</RingLabel>
+              <RingLabel color={scaleState === 'reached' ? C.greenText : C.accentText}>{showLift ? (liftNow ? 'Finish' : 'Drawdown') : timedCue?.name || (cooling && pourStep.name) || stepAfterPours || (!scaleTarget ? 'Water' : scaleTarget.label === 'Bloom' ? 'Bloom pour' : scaleTarget.label)}</RingLabel>
               <BigGrams grams={scale.grams} />
               <RingSub>
                 {scale.status === 'connecting' ? 'Scale reconnecting'
@@ -1183,7 +1238,7 @@ const BrewTimerShell = ({
                       : `of ${scaleTarget.targetG} g · ${(scaleTarget.targetG - scaleGrams).toFixed(1)} g to go`}
               </RingSub>
             </ScaleRing>
-            {scaleFinishHint && <div style={{ fontSize: 14, fontWeight: 700, color: C.textMuted, fontVariantNumeric: 'tabular-nums' }}>{scaleFinishHint}</div>}
+            {!showLift && scaleFinishHint && <div style={{ fontSize: 14, fontWeight: 700, color: C.textMuted, fontVariantNumeric: 'tabular-nums' }}>{scaleFinishHint}</div>}
           </div>
         ) : (
         <div data-brew-ring style={{
@@ -1257,7 +1312,7 @@ const BrewTimerShell = ({
               {phase === 'paused' ? 'PAUSED' : phase === 'running' ? 'BREWING' : phase === 'idle' ? 'READY' : ''}
             </div>
             {/* Main countdown number */}
-            <div style={{
+            <div data-brew-elapsed style={{
               fontFamily: fonts.heading,
               fontSize: 64,
               fontWeight: 600,
@@ -1278,7 +1333,7 @@ const BrewTimerShell = ({
               textAlign: 'center',
               textWrap: 'balance',
             }}>
-              {(timedLift ? (liftNow ? liftNowText : bedLift ? `Lift ~${liftAtText}` : liftHint) : waveDrainHint) || (!hasGuideWindow
+              {showLift ? (isFinalStep && cue.ready ? 'Finish' : 'Drawdown') : (timedLift ? (bedLift ? `Lift ~${liftAtText}` : liftHint) : waveDrainHint) || (!hasGuideWindow
                 ? isConfirmedSource && timer.sourceReadiness?.status === 'awaiting-observation'
                   ? 'waiting for your confirmation'
                   : untilDrained ? 'finish when it has drained' : 'finish on the source condition'
@@ -1292,32 +1347,36 @@ const BrewTimerShell = ({
         </div>
         )}
 
-        {(phase === 'running' || phase === 'paused') && (
+        {showLift && <LiftBanner cue={cue} previous={previous} />}
+
+        {brewing && (
           <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
           {canMarkPourDone && (
             <button
               onClick={handlePourDone}
-              style={{ minHeight: 44, padding: '10px 22px', borderRadius: radius.pill, border: `1px solid ${C.accent}`, background: C.accent, color: '#fff', fontFamily: fonts.body, fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
+              style={cue?.ready ? secondaryBrewAction : primaryBrewAction}
             >
               Pour done
             </button>
           )}
           <button
             onClick={isConfirmedSource && currentStep ? handleSourceAction : handleFinishBrew}
-            disabled={isConfirmedSource && currentStep ? timer.sourceActionDisabled || phase === 'paused' : false}
-            aria-label={isConfirmedSource && currentStep ? timer.sourceActionLabel : liftNow || (bedLift && timedCue?.name === 'Drawdown') ? undefined : 'Finish brew'}
-            style={{ minHeight: 44, padding: '10px 18px', borderRadius: radius.pill, border: `1px solid ${C.accentLight}`, background: C.amberBg, color: C.accentText, fontFamily: fonts.body, fontSize: 14, fontWeight: 700, cursor: isConfirmedSource && currentStep && (timer.sourceActionDisabled || phase === 'paused') ? 'default' : 'pointer', opacity: isConfirmedSource && currentStep && (timer.sourceActionDisabled || phase === 'paused') ? 0.5 : 1 }}
+            disabled={sourceActionDisabled}
+            aria-label={isConfirmedSource && currentStep ? timer.sourceActionLabel : showLift ? undefined : 'Finish brew'}
+            style={sourceActionDisabled ? { ...secondaryBrewAction, opacity: 0.5, cursor: 'default' }
+              : cue?.ready ? primaryBrewAction : secondaryBrewAction}
           >
             {isConfirmedSource && currentStep
               ? timer.sourceActionLabel
-              : finishIsPull ? (liftNow || (bedLift && timedCue?.name === 'Drawdown') ? (pullNoun === 'dripper' ? 'Dripper Lifted' : 'Filter Lifted') : 'Finish Brew') : guideWindowStarted || (untilDrained && isFinalStep) ? 'Finish When Drawdown Ends' : 'Finish Brew'}
+              : showLift ? (pullNoun === 'dripper' ? 'Dripper Lifted' : 'Filter Lifted')
+              : !finishIsPull && (guideWindowStarted || (untilDrained && isFinalStep)) ? 'Finish When Drawdown Ends' : 'Finish Brew'}
           </button>
           </div>
         )}
 
         {/* Current step name + instruction */}
         <div style={{ textAlign: 'center', padding: scaleLive ? '4px 4px 0' : '12px 8px 6px', width: '100%' }}>
-          {!scaleLive && <div style={{
+          {!scaleLive && !showLift && <div style={{
             fontFamily: fonts.heading,
             fontSize: 26,
             fontWeight: 600,
@@ -1335,7 +1394,7 @@ const BrewTimerShell = ({
             margin: '0 auto',
             fontWeight: 500,
           }}>
-            {temperature.text(leavesAction || timedCue?.action || scalePourAction || (liftNow ? shiftClockTimes(pourStep?.action, liftTextShiftMs) : pourStep?.action) || '')}
+            {temperature.text(leavesAction || liftAction || timedCue?.action || scalePourAction || pourStep?.action || '')}
           </div>
           {cooling && (
             <div style={{ ...scaleBannerStyle, background: C.frostSoft, color: '#25546B', marginTop: 8, gap: 6 }}>
@@ -1346,7 +1405,7 @@ const BrewTimerShell = ({
               </span>
             </div>
           )}
-          {!scaleLive && !cooling && currentStep?.step?.waterTotal != null && (
+          {!scaleLive && !showLift && !cooling && currentStep?.step?.waterTotal != null && (
             <div style={{
               marginTop: 12,
               display: 'inline-flex',
@@ -1378,19 +1437,17 @@ const BrewTimerShell = ({
 
         {scaleLive && (
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {cooling ? null : stepAfterPours ? (
+            {cooling || showLift ? null : stepAfterPours ? (
               <div style={{ ...scaleBannerStyle, background: C.accent }}>
-                <span role="status">{liftNow ? liftNowText : stepAfterPours}</span>
-                {sinceTarget && <span style={{ marginLeft: 'auto', fontSize: 13 }}>{sinceTarget}</span>}
-                {!liftNow && currentStepRemainingMs > 0 && <span style={{ marginLeft: 'auto', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                <span role="status">{stepAfterPours}</span>
+                {currentStepRemainingMs > 0 && <span style={{ marginLeft: 'auto', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                   {formatMMSS(Math.ceil(currentStepRemainingMs / 1000) * 1000)} {stepAfterPours === 'Steep' ? 'until open' : 'left'}
                 </span>}
               </div>
             ) : scalePourDone ? (
               <div role="status" style={{ ...scaleBannerStyle, background: scaleState === 'over' ? C.accentText : C.greenText }}>
-                <span>{scaleState === 'over' ? `Over by ${Math.round(scaleGrams - scaleTarget.targetG)} g` : isLastPour ? timedCue?.name === 'Steep' ? 'Steep' : sinceTarget || 'Last pour done' : 'Stop pouring'}</span>
+                <span>{scaleState === 'over' ? `Over by ${Math.round(scaleGrams - scaleTarget.targetG)} g` : isLastPour ? timedCue?.name === 'Steep' ? 'Steep' : 'Last pour done' : 'Stop pouring'}</span>
                 {isLastPour && timedCue?.name === 'Steep' && <span style={{ marginLeft: 'auto', fontSize: 14 }}>{formatMMSS(currentStepRemainingMs)} until open</span>}
-                {isLastPour && timedLift && <span style={{ marginLeft: 'auto', fontWeight: 600, fontSize: 13 }}>Lift {bedLift ? `~${liftAtText}` : `${instantLift ? 'at' : 'by'} ${formatMMSS(liftDeadlineMs)}`}</span>}
                 {nextPour && <span style={{ marginLeft: 'auto', fontWeight: 600, fontSize: 13, opacity: 0.9 }}>Next pour at {formatMMSS(nextPour.startSeconds * 1000)}</span>}
               </div>
             ) : (
@@ -1423,11 +1480,10 @@ const BrewTimerShell = ({
                   : timer.sourceReadiness?.status === 'countdown'
                     ? `${formatMMSS(timer.sourceReadiness.remainingMs)} left`
                     : sourceTriggerLabel(ts.step)
+                : timedLift && i === timerSteps.length - 1
+                  ? `${bedLift ? '~' : '@'}${liftAtText}`
                 : status === 'current'
-              ? (timedCue?.name === 'Drawdown' && timedLift
-                  ? bedLift ? `lift ~${liftAtText}` : `lift ${instantLift ? 'at' : 'by'} ${formatMMSS(liftDeadlineMs)}`
-                  : bedLift && liftNow ? 'lift at a thin layer'
-                  : instantLift && liftNow ? 'lift now'
+              ? (showLift ? null
                   : drainCue && timedCue?.name === 'Drawdown' ? 'watch the flow'
                   : untilDrained && isFinalStep ? 'until it drains'
                   : isFinalStep && guideRangeSeconds
@@ -1439,9 +1495,7 @@ const BrewTimerShell = ({
                   : isFinalStep && guideState.reached
                     ? `+${formatMMSS(guideState.overtimeMs)} over`
                     : `${formatMMSS(timedCue?.remainingMs ?? currentStepRemainingMs)} left`)
-              : status === 'done'
-                ? `@${formatMMSS(ts.startSeconds * 1000)}`
-                : `@${formatMMSS(ts.startSeconds * 1000)}`;
+              : `@${formatMMSS(ts.startSeconds * 1000)}`;
             return (
               <div key={i} data-step-index={i}>
                 <StepPill

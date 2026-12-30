@@ -1,5 +1,5 @@
 import { withCorsAuth, getDb } from './_lib/cors-auth.js';
-import { purgeDeletedBeanBrews, listBrews, readBrew, recordBrew, setBrewGrind } from './_lib/brewJournal.js';
+import { purgeDeletedBeanBrews, listBrews, priorLift, readBrew, recordBrew, setBrewGrind } from './_lib/brewJournal.js';
 
 export default withCorsAuth(async (req, res, token) => {
   if (!token?.uid) return res.status(401).json({ error: 'auth_required' });
@@ -12,6 +12,7 @@ export default withCorsAuth(async (req, res, token) => {
       case 'record': return res.json(await recordBrew(db, user, body));
       case 'purge': return res.json(await purgeDeletedBeanBrews(db, user, body.beanId));
       case 'list': return res.json(await listBrews(user, body.cursor));
+      case 'prior-lift': return res.json({ brew: await priorLift(user, body.context) });
       case 'get': {
         const { event } = await readBrew(user, body.beanId, body.sessionId);
         const { snapshot, ...brew } = event;

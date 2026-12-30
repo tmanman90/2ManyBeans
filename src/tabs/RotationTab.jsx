@@ -681,6 +681,7 @@ export const RotationTab = ({ beanLaunch, onOpenBrews, uid, beans, tastings, onF
         onV60VariantChange={handBrew.handleV60VariantChange}
         onKalitaIcedChillingMethodChange={handBrew.handleKalitaIcedChillingMethodChange}
         bean={currentBrewBean}
+        tastings={tastings}
         attemptId={handBrew.attemptContext?.id || null}
         revisionId={handBrew.attemptContext?.revisionId || null}
         provenanceSource={handBrew.attemptContext?.source || null}

@@ -32,7 +32,7 @@ function Metric({ value, title }) {
   </div>;
 }
 
-export function BrewDetail({ entry, bean, uid, isDemo, review, onClose, onChange, onReview, onOpenRuphus,
+export function BrewDetail({ entry, bean, uid, isDemo, tastings, review, onClose, onChange, onReview, onOpenRuphus,
   onStartTasting, saveHandBrewTiming, onNewBrew, updateBean, preferences }) {
   const [brew, setBrew] = useState(entry);
   const [recipe, setRecipe] = useState(null);
@@ -89,7 +89,7 @@ export function BrewDetail({ entry, bean, uid, isDemo, review, onClose, onChange
   }
 
   // A repeat is a fresh timer. Reusing an attempt ID would overwrite this cup.
-  if (repeat) return <BrewTimer open bean={bean} recipe={repeat} reportedGrind={actualGrind}
+  if (repeat) return <BrewTimer open bean={bean} tastings={tastings} recipe={repeat} reportedGrind={actualGrind}
     onSaveTimingEvent={item => saveHandBrewTiming(beanId, item)}
     onClose={() => { setRepeat(null); onNewBrew(); onClose(); }}
     onOpenRuphus={onOpenRuphus ? context => { onClose(); onOpenRuphus(context); } : undefined}

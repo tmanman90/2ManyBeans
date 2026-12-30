@@ -63,7 +63,7 @@ async function walkBrew(query, withScale) {
   }
   await phone.getByRole('button', { name: 'Pause', exact: true }).waitFor();
   const worst = { spare: Infinity, ringSpare: Infinity, lineSpare: Infinity, ringSize: Infinity, gap: Infinity };
-  for (let second = 0; second < 200; second += 3) {
+  for (let second = 0; second < (query === 'sd1' ? 260 : 200); second += 3) {
     const now = await phone.evaluate(() => {
       const pause = document.querySelector('[aria-label="Pause"]')?.getBoundingClientRect();
       if (!pause) return null;
@@ -287,6 +287,66 @@ try {
   await mameya.getByRole('button', { name: 'Dripper Lifted' }).waitFor();
   await mameya.close();
 
+  // The scale reaches 225 g before the lift. Anchor the banner to the
+  // visible clock, never the instant the final weight was reached.
+  const pearl = await startScaleRecipe('mameyaV60=15&prior=rated');
+  await pearl.clock.pauseAt(new Date(await pearl.evaluate(() => Date.now() + 1000)));
+  const toSecond = async second => {
+    const currentMs = await pearl.evaluate(() => Date.now() - JSON.parse(localStorage.getItem('active-brew-timer-v1:demo')).startedAt);
+    await pearl.clock.fastForward(second * 1000 - currentMs);
+    await pearl.clock.runFor(300);
+  };
+  for (const second of [12, 36, 48, 71, 82]) await toSecond(second);
+  const banner = pearl.locator('[data-lift-banner]');
+  for (const [second, title, detail] of [[87, 'Lift in 7s', 'At 1:34'], [94, 'Lift now', 'At 1:34'], [98, 'Lift now', '4s past 1:34']]) {
+    await toSecond(second);
+    assert.equal(await pearl.locator('[data-brew-elapsed]').innerText(), '1:' + (second - 60));
+    await banner.getByText(title, { exact: true }).waitFor();
+    await banner.getByText(detail, { exact: true }).waitFor();
+    assert.equal((await banner.locator('[data-prior-lift]').innerText()).trim(), 'Last 15 g brew · lifted at 1:50 · 4.5/5');
+    assert.equal(await pearl.getByText(/since target/).count(), 0);
+    if (shots) await pearl.screenshot({ path: shots + '/pearl-' + second + '.png', animations: 'disabled' });
+  }
+  await pearl.getByRole('button', { name: 'Dripper Lifted' }).click();
+  await pearl.getByText('Brew saved').waitFor();
+  const [cup] = await pearl.evaluate(() => window.__saved);
+  assert.equal(cup.liftConfirmed, true);
+  assert.equal(Math.floor(cup.actualElapsedMs / 1000), 98);
+  assert.equal(cup.targetMs, 94000);
+  await pearl.close();
+
+  const preview = await browser.newPage({ viewport: { width: 393, height: 852 } });
+  preview.setDefaultTimeout(8000);
+  await preview.clock.install();
+  for (const [query, historyLine] of [
+    ['mameyaV60=15&prior=rated', 'Lifted at 1:50 · 4.5/5'],
+    ['glitch15&prior=unrated', 'Lifted at 2:25'],
+    ['sd1&prior=rated', 'Lifted at 4:10 · 4.5/5'],
+    ['openBloom=15&prior=rated', 'Lifted at 2:25 · 4.5/5'],
+    ['leaves20&prior=legacy', 'Finished at 1:50'],
+    ['mameyaV60=15', null],
+  ]) {
+    await preview.goto(url + '?preview&' + query);
+    await preview.getByText('Hand Brew Recipe', { exact: true }).waitFor();
+    const prior = preview.getByRole('note', { name: 'Prior brew' });
+    if (historyLine) {
+      await prior.scrollIntoViewIfNeeded();
+      assert.equal((await prior.innerText()).trim().split('\n').at(-1), historyLine);
+    } else assert.equal(await prior.count(), 0);
+    if (query.startsWith('sd1')) await preview.getByText(/Lift the paper filter out at 4:05–4:15/).waitFor();
+    if (shots && historyLine) await preview.screenshot({ path: shots + '/preview-' + query.split('&')[0] + '.png', animations: 'disabled' });
+    if (query === 'mameyaV60=15&prior=rated') {
+      await preview.getByRole('button', { name: 'Start brew timer' }).click();
+      await preview.getByText('BREWING', { exact: true }).waitFor();
+      for (const seconds of [36, 35, 13]) {
+        await preview.clock.fastForward(seconds * 1000);
+        await preview.clock.runFor(200);
+      }
+      assert.equal((await preview.locator('[data-prior-lift]').innerText()).trim(), 'Last 15 g brew · lifted at 1:50 · 4.5/5');
+    }
+  }
+  await preview.close();
+
   const leaves = await startScaleRecipe('leaves20');
   const jump = async (seconds) => {
     await leaves.clock.fastForward(seconds * 1000 - 200);
@@ -312,14 +372,14 @@ try {
   await leaves.getByText('Drawdown', { exact: true }).waitFor();
   await jump(40);
   await leaves.getByText(/shallow pool/).waitFor();
-  assert.equal(await leaves.getByText('Lift at 2:05', { exact: true }).count(), 2);
+  assert.equal(await leaves.getByText('At 2:05', { exact: true }).count(), 1);
   assert.equal(await leaves.getByText(/Pour to 308g/).count(), 0);
   if (shots) await leaves.screenshot({ path: shots + '/leaves-drawdown.png', animations: 'disabled' });
   await jump(7);
   await leaves.getByText('Drawdown', { exact: true }).waitFor();
-  assert.equal(await leaves.getByText('Lift the dripper now', { exact: true }).count(), 0);
+  assert.equal(await leaves.getByText('Lift now', { exact: true }).count(), 0);
   await jump(5);
-  await leaves.getByText('Lift the dripper now', { exact: true }).waitFor();
+  await leaves.getByText('Lift now', { exact: true }).waitFor();
   if (shots) await leaves.screenshot({ path: shots + '/leaves-lift.png', animations: 'disabled' });
   await leaves.close();
 
@@ -334,12 +394,12 @@ try {
   await wave.clock.fastForward(14000);
   await wave.clock.runFor(300);
   await wave.getByText('Drawdown', { exact: true }).waitFor();
-  await wave.getByRole('status').filter({ hasText: 'Lift at 1:45' }).waitFor();
-  await wave.getByText(/since target/).waitFor();
+  await wave.getByText('At 1:45', { exact: true }).waitFor();
+  assert.equal(await wave.getByText(/since target/).count(), 0);
   if (shots) await wave.screenshot({ path: shots + '/wave-drawdown.png', animations: 'disabled' });
   await wave.clock.fastForward(38000);
   await wave.clock.runFor(300);
-  await wave.getByText('Lift the dripper now', { exact: true }).waitFor();
+  await wave.getByText('Lift now', { exact: true }).waitFor();
   if (shots) await wave.screenshot({ path: shots + '/wave-lift.png', animations: 'disabled' });
   await wave.close();
 
@@ -391,8 +451,8 @@ try {
   await advance(15);
   await glitch.getByText('Drawdown', { exact: true }).waitFor();
   // Counted from the weighed end of the pour, so a second or two off the plan.
-  await glitch.getByText(/^Lift at a thin layer of water · ~1:(49|5\d)–1:5\d$/).waitFor();
-  await glitch.getByText(/^Lift ~1:(49|5\d)–1:5\d$/).waitFor();
+  await glitch.getByText(/^Check in \d+s$/).waitFor();
+  await glitch.getByText(/^~1:(49|5\d)–1:5\d$/).waitFor();
   await glitch.getByText(/just before the grounds show\. Usually 15 to 20 seconds after you stop pouring/).waitFor();
   for (const grams of [32, 112, 192]) await glitch.getByText(grams + ' g', { exact: true }).waitFor();
   if (shots) await glitch.screenshot({ path: shots + '/glitch-drawdown.png', animations: 'disabled' });
@@ -401,8 +461,8 @@ try {
   assert.equal(await glitch.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).count(), 0, 'not 9 s after the pour');
   await advance(6);
   await glitch.getByRole('status').filter({ hasText: 'Lift at a thin layer' }).waitFor();
-  await glitch.getByText(/0:1\d since target/).waitFor();
-  assert.equal(await glitch.getByText(/Lift the dripper now/).count(), 0, 'the bed decides, not the clock');
+  assert.equal(await glitch.getByText(/since target/).count(), 0);
+  assert.equal(await glitch.getByText(/Lift (?:the dripper )?now/).count(), 0, 'the bed decides, not the clock');
   if (shots) await glitch.screenshot({ path: shots + '/glitch-lift.png', animations: 'disabled' });
   await glitch.setViewportSize({ width: 375, height: 667 });
   if (shots) await glitch.screenshot({ path: shots + '/glitch-compact.png', animations: 'disabled' });
@@ -422,7 +482,7 @@ try {
   await slow.getByText('Lift at a thin layer of water · ~1:27–1:57').waitFor();
   for (let second = 0; second < 15; second += 1) await slowBy(1);
   await slow.getByText('Drawdown', { exact: true }).waitFor();
-  const moved = await slow.getByText(/thin layer of water · ~/).innerText();
+  const moved = await slow.locator('[data-lift-banner]').innerText();
   const [, minute, second] = moved.match(/~(\d):(\d\d)/);
   const liftFrom = Number(minute) * 60 + Number(second);
   assert.ok(liftFrom >= 95 && liftFrom <= 101, `lift moved to ${moved}`);
@@ -446,7 +506,7 @@ try {
     await plain.clock.fastForward(seconds * 1000 - 200);
     await plain.clock.runFor(200);
   }
-  await plain.getByText(/Drawdown · 0:0\d/).waitFor();
+  await plain.getByText(/^Check in 1\ds$/).waitFor();
   if (shots) await plain.screenshot({ path: shots + '/glitch-plain-drawdown.png', animations: 'disabled' });
   await plain.clock.fastForward(15000);
   await plain.clock.runFor(200);
@@ -475,8 +535,8 @@ try {
   if (shots) await plain.screenshot({ path: shots + '/card-pouring.png', animations: 'disabled' });
   await run(20);
   await pourDone.click();
-  await plain.getByText(/^Lift ~1:5[0-3]–2:2[0-3]$/).waitFor();
-  await plain.getByText(/Drawdown · 0:00/).waitFor();
+  await plain.locator('[data-lift-banner]').getByText(/^~1:5[0-3]–2:2[0-3]$/).waitFor();
+  await plain.getByText(/^Check in (9|10|11)s$/).waitFor();
   assert.equal(await pourDone.count(), 0, 'one tap is enough');
   if (shots) await plain.screenshot({ path: shots + '/card-pour-done.png', animations: 'disabled' });
   await run(8);
@@ -504,36 +564,69 @@ try {
   // leaves 20 s after a 20g pour that should end at 1:20.
   await open('mameyaV60', [36, 35]);
   await run(32);
-  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
+  await plain.getByText('Lift now', { exact: true }).first().waitFor();
   if (shots) await plain.screenshot({ path: shots + '/mameya-overrun.png', animations: 'disabled' });
   await pourDone.click();
-  const tappedLift = clockOf(await plain.getByText(/^Lift at 2:0[1-5]$/).innerText());
-  assert.equal(await plain.getByText('Lift the dripper now', { exact: true }).count(), 0);
+  const tappedLift = clockOf(await plain.getByText(/^At 2:0[1-5]$/).innerText());
+  assert.equal(await plain.getByText('Lift now', { exact: true }).count(), 0);
   if (shots) await plain.screenshot({ path: shots + '/mameya-pour-done.png', animations: 'disabled' });
   await run(18);
-  assert.equal(await plain.getByText('Lift the dripper now', { exact: true }).count(), 0);
+  assert.equal(await plain.getByText('Lift now', { exact: true }).count(), 0);
   await run(3);
-  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
-  // The lift step's text names the same time as the clock did.
-  assert.equal(clockOf(await plain.getByText(/^Finish around \d:\d\d\./).innerText()), tappedLift);
+  await plain.getByText('Lift now', { exact: true }).first().waitFor();
+  // The adjusted lift appears once in the banner. The instructions describe the bed.
+  assert.equal(clockOf(await plain.locator('[data-lift-banner]').innerText()), tappedLift);
+  await plain.getByText('Lift the dripper even if water remains above the grounds.', { exact: true }).waitFor();
   if (shots) await plain.screenshot({ path: shots + '/mameya-lift-after-tap.png', animations: 'disabled' });
   // An early tap, and a pause between the tap and the lift.
   await open('leavesWave', [31, 20]);
   await run(6);
   await pourDone.click();
-  await plain.getByText(/^Lift at 1:3\d$/).waitFor();
+  await plain.getByText(/^At 1:3\d$/).waitFor();
   await plain.getByRole('button', { name: 'Pause', exact: true }).click();
+  const pausedBanner = await plain.locator('[data-lift-banner]').innerText();
   await run(60);
+  await plain.goto(url + '?leavesWave&restore');
+  assert.equal(await plain.locator('[data-lift-banner]').innerText(), pausedBanner);
   await plain.getByRole('button', { name: 'Resume' }).click();
   await run(30);
-  assert.equal(await plain.getByText('Lift the dripper now', { exact: true }).count(), 0, 'a pause does not count');
+  assert.equal(await plain.getByText('Lift now', { exact: true }).count(), 0, 'a pause does not count');
   await run(10);
-  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
-  // No lift, no button.
-  for (const [query, timing] of [['kasuya', [2, 41, 50, 45, 30]], ['', [41, 50, 60]], ['sd1', [56, 36, 46, 60]], ['openBloom=15', [42, 40, 41]]]) {
+  await plain.getByText('Lift now', { exact: true }).first().waitFor();
+  // No timed final pour, no "Pour done". Drain-only recipes never call for a lift.
+  for (const [query, timing] of [['kasuya', [2, 41, 50, 45, 30]], ['', [41, 50, 60]]]) {
     await open(query, timing);
     assert.equal(await pourDone.count(), 0, `${query || 'kalita'} has no Pour done`);
+    assert.equal(await plain.locator('[data-lift-banner]').count(), 0);
   }
+  await open('sd1&prior=rated', [56, 36, 46, 60]);
+  assert.equal(await pourDone.count(), 0);
+  await plain.getByText(/^Lift filter in \d+s$/).waitFor();
+  await plain.getByText('4:05–4:15', { exact: true }).waitFor();
+  assert.equal((await plain.locator('[data-prior-lift]').innerText()).trim(), 'Last 10 g brew · lifted at 4:10 · 4.5/5');
+  await run(50);
+  await plain.getByText('Lift filter now', { exact: true }).waitFor();
+  await plain.getByRole('button', { name: 'Filter Lifted' }).waitFor();
+  if (shots) await plain.screenshot({ path: shots + '/sd1-lift.png', animations: 'disabled' });
+  await run(9);
+  await plain.getByText(/^\d+s past 4:15$/).waitFor();
+  await open('glitch15&prior=unrated', [36, 45]);
+  await run(17);
+  assert.equal((await plain.locator('[data-prior-lift]').innerText()).trim(), 'Last 15 g brew · lifted at 2:25');
+  await run(44);
+  await plain.getByText('Lift now', { exact: true }).waitFor();
+  await plain.getByText('2:20–2:30', { exact: true }).waitFor();
+  if (shots) await plain.screenshot({ path: shots + '/glitch-window.png', animations: 'disabled' });
+  await run(10);
+  await plain.getByText(/^\d+s past 2:30$/).waitFor();
+  await open('mameyaV60=15&prior=legacy', [36, 35]);
+  await run(13);
+  assert.equal((await plain.locator('[data-prior-lift]').innerText()).trim(), 'Last 15 g brew · finished at 1:50');
+  await plain.getByRole('button', { name: 'Dripper Lifted' }).click();
+  await plain.getByText('Saved to Tasting · Brews').waitFor();
+  const [early] = await plain.evaluate(() => window.__saved);
+  assert.equal(early.liftConfirmed, true);
+  assert.ok(early.actualElapsedMs < early.targetMs);
   // Without a scale, every timed pour names its speed, the last one included.
   for (const [query, pours] of [
     ['kasuya', [[2, '40g total · pour at 5 g/s'], [41, '120g total · pour at 9 g/s'], [50, '200g total · pour at 10 g/s'], [45, '300g total · pour at 11 g/s']]],
@@ -588,7 +681,7 @@ try {
   await run(32);
   await plain.getByText(/past expected window/).waitFor();
   // Kasuya's open bloom: his clock at 15g, confirmed steps at any other dose.
-  await plain.goto(url + '?openBloom=15');
+  await plain.goto(url + '?openBloom=15&prior=rated');
   await plain.getByText('BREWING', { exact: true }).waitFor();
   await plain.getByText('Lift at 2:30', { exact: true }).waitFor();
   await plain.getByText('40g total · pour at 5.7 g/s', { exact: true }).waitFor();
@@ -596,11 +689,19 @@ try {
     await plain.clock.fastForward(seconds * 1000);
     await plain.clock.runFor(200);
     await plain.getByText(copy).waitFor();
+    if (seconds === 39) assert.equal(await plain.locator('[data-lift-banner]').count(), 0, 'the Switch is closed');
+    if (seconds === 40) {
+      assert.equal(await pourDone.count(), 0);
+      await plain.getByText('At 2:30', { exact: true }).waitFor();
+      assert.equal((await plain.locator('[data-prior-lift]').innerText()).trim(), 'Last 15 g brew · lifted at 2:25 · 4.5/5');
+    }
+    if (seconds === 30) await plain.getByText('Lift now', { exact: true }).waitFor();
   }
   if (shots) await plain.screenshot({ path: shots + '/open-bloom-15.png', animations: 'disabled' });
   await plain.goto(url + '?openBloom=20');
   await plain.getByText('BREWING', { exact: true }).waitFor();
   await plain.getByText('finish when it has drained', { exact: true }).waitFor();
+  assert.equal(await plain.locator('[data-lift-banner]').count(), 0);
   assert.equal(await plain.getByText(/@[1-9]:|@0:[1-9]|Lift at|expected/).count(), 0, 'no clock time at 20g');
   await plain.goto(url + '?leaves20');
   await plain.getByText('BREWING', { exact: true }).waitFor();
@@ -609,8 +710,8 @@ try {
     await plain.clock.fastForward(seconds * 1000 - 200);
     await plain.clock.runFor(200);
   }
-  await plain.getByText(/Drawdown · 0:4\d/).waitFor();
-  await plain.getByText('Lift at 2:05', { exact: true }).waitFor();
+  await plain.getByText(/^Lift in [1-3]s$/).waitFor();
+  await plain.getByText('At 2:05', { exact: true }).waitFor();
   await plain.clock.fastForward(2000);
   await plain.clock.runFor(200);
   await plain.getByRole('button', { name: 'Dripper Lifted' }).waitFor();
@@ -627,7 +728,7 @@ try {
       await plain.clock.runFor(200);
     }
     await plain.getByText(cue).first().waitFor();
-    await plain.getByText('Lift at ' + lift, { exact: true }).waitFor();
+    await plain.getByText('At ' + lift, { exact: true }).waitFor();
     await plain.clock.fastForward(2100);
     await plain.clock.runFor(200);
     await plain.getByRole('button', { name: 'Dripper Lifted' }).waitFor();
@@ -637,18 +738,18 @@ try {
   for (const seconds of [31, 20, 16, 36]) {
     await plain.clock.fastForward(seconds * 1000 - 200);
     await plain.clock.runFor(200);
-    await plain.getByText('Lift at 1:45', { exact: true }).waitFor();
+    await plain.getByText(/^(Lift at|At) 1:45$/).waitFor();
   }
-  await plain.getByText(/Drawdown · 0:3\d/).waitFor();
+  await plain.getByText(/^Lift in [1-3]s$/).waitFor();
   if (shots) await plain.screenshot({ path: shots + '/wave-manual.png', animations: 'disabled' });
   await plain.clock.fastForward(2000);
   await plain.clock.runFor(200);
-  await plain.getByText('Lift the dripper now', { exact: true }).first().waitFor();
+  await plain.getByText('Lift now', { exact: true }).first().waitFor();
   await plain.goto(url);
   await plain.getByText(/Lift when the flow slows to drips/).waitFor();
   // Pause stays whole on an iPhone SE for every step of every kind of recipe.
   const cramped = [];
-  const recipes = ['', 'dose=10', 'glitch12', 'glitchV60=12', 'glitchV60=20', 'mameyaV60', 'leaves20', 'leavesWave', 'kasuya', 'openBloom=15', 'openBloom=20', 'glitchCard=12', 'sd1'];
+  const recipes = ['', 'dose=10', 'mameyaV60=15&prior=rated', 'glitch15&prior=rated', 'glitch12', 'glitchV60=12', 'glitchV60=20', 'mameyaV60', 'leaves20', 'leavesWave', 'kasuya', 'openBloom=15', 'openBloom=20', 'glitchCard=12', 'sd1'];
   for (const withScale of [true, false]) {
     const walks = await Promise.all(recipes.map((query) => walkBrew(query, withScale)));
     for (const [index, worst] of walks.entries()) {

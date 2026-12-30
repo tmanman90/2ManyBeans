@@ -130,7 +130,7 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
   const stepEndMsRef = options.stepEndMsRef || null;
   const holdingRef = useRef(false);
   const [holding, setHolding] = useState(false);
-  const [heldMs, setHeldMs] = useState(0);
+  const [heldMs, setHeldMs] = useState(() => Number.isFinite(restoredSession?.heldMs) ? restoredSession.heldMs : 0);
 
   const getClockSnapshot = useCallback(() => ({
     phase: state.phase,
@@ -140,8 +140,9 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
     pauseStartedAt: pauseStartedAtRef.current,
     pausedAccumMs: pausedAccumMsRef.current,
     stepPausedAccumMs: stepPausedAccumMsRef.current,
+    heldMs,
     completion: completionRef.current,
-  }), [state.phase, state.stepIndex]);
+  }), [state.phase, state.stepIndex, heldMs]);
 
   const sourceTotalSeconds = sourceTimerTotalSeconds(recipe);
   const totalMs = sourceTotalSeconds != null
@@ -212,16 +213,10 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
     try {
       localStorage.setItem(checkpointKey(checkpointRef.current.id), JSON.stringify({
         signature: checkpointRef.current.signature,
-        phase: state.phase,
-        stepIndex: state.stepIndex,
-        startedAt: startedAtRef.current,
-        stepStartedAt: stepStartedAtRef.current,
-        pauseStartedAt: pauseStartedAtRef.current,
-        pausedAccumMs: pausedAccumMsRef.current,
-        stepPausedAccumMs: stepPausedAccumMsRef.current,
+        ...getClockSnapshot(),
       }));
     } catch { /* Timer still works without storage. */ }
-  }, [state.phase, state.stepIndex]);
+  }, [state.phase, getClockSnapshot]);
 
   // Low-frequency ticker — drives the numeric MM:SS readout AND owns step
   // advancement. Reads live from refs to avoid any stale-state off-by-one.
@@ -335,6 +330,7 @@ export function useBrewTimer(recipe, sessionId = null, options = {}) {
       pauseStartedAtRef.current = saved.pauseStartedAt;
       pausedAccumMsRef.current = saved.pausedAccumMs;
       stepPausedAccumMsRef.current = saved.stepPausedAccumMs;
+      setHeldMs(Number.isFinite(saved.heldMs) ? saved.heldMs : 0);
       const anchor = saved.pauseStartedAt ?? Date.now();
       setGlobalElapsedMs(anchor - saved.startedAt - saved.pausedAccumMs);
       setStepElapsedMs(anchor - saved.stepStartedAt - saved.stepPausedAccumMs);
