@@ -145,6 +145,7 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const endpoint = 'http://127.0.0.1:' + server.address().port;
 const grinder = 'fellow-ode-gen2';
 const coffees = {
+  sunrise: ['Morning Sun', 'Sample Roasters', '', ''],
   alo: ['Alo Zero Wash', 'Sample Roasters', 'Ethiopia', 'Washed'],
   pearl: ['774 Ethiopia Sky Project Pearl', 'Example Coffee', 'Ethiopia', 'Natural'],
   laLoma: ['Huila La Loma', 'GLITCH COFFEE & ROASTERS', 'Colombia', 'Washed'],
@@ -306,9 +307,9 @@ const cards = {
   resize: [[hybrid, 23.3, 350]],
   starter: [[hybrid, 20, 300]],
   intensity: [null, null, [wave, 20]],
-  tradeoff: [null, null, [wave, 20, 315, '6.6']],
+  tradeoff: [null, null, [wave, 20, 315, '7.2']],
   reason: [null, null, [mameya, 20, 300, '6.6']],
-  chalk: [null, null, [wave, 20, 320, '7']],
+  chalk: [null, null, [wave, 20, 320, '7.6']],
   recant: [null, null, null, [mameya, 20, 300, '6.6']],
   flat: [null, null, [wave, 20]],
   cup: [[mameya, 15, 225]],
@@ -318,7 +319,7 @@ const cards = {
   kaguide: [null, [hybrid, 20, 300]],
   kasuya: [[hybrid, 20, 300]],
   adapt: [[hybrid, 23.3, 350]],
-  grind: [null, [wave, 20, 320, '7']],
+  grind: [null, [wave, 20, 320, '7.6']],
   trial: [null, ['glitch-origami-wave-155-2026', 15, 240, '7']],
   switch: [[tokyo, 23.3, 372.8]],
   empty: [[wave, 20, 320]],
@@ -747,10 +748,16 @@ const tests = [
   ...['uihistory','uigrind','uitimerreview','uiwebkit','uijournalchat','uihistorysmall','uiscale','uifailbrew','uisaveboth','uifullreview','uibean','uimanual','uiguided','uirevisit','uiattached'].map(id =>
     ({ id, browser: true, cupUi: true, size: '155', dose: 15, webkit: ['uiwebkit','uihistorysmall'].includes(id) })),
   { id: 'journal', journal: true, size: '155', dose: 15 },
+  { id: 'wavecompare', bean: 'sunrise', journal: true, size: '185', dose: 20 },
+  { id: 'wavesame', bean: 'sunrise', journal: true, size: '185', dose: 15 },
+  { id: 'waveplan', bean: 'sunrise', journal: true, size: '185', dose: 20 },
+  { id: 'wavesour', bean: 'sunrise', journal: true, size: '185', dose: 20 },
+  { id: 'grindmatrix', journal: true, size: '185', dose: 20 },
   ...['cupcontrols', 'beancontrols', 'generalcontrols', 'recipecontrols', 'journalaccept'].map(id => ({ id, logEdit: true, journal: true, size: '155', dose: 15 })),
   ...['correctgrind', 'journalundo', 'editreview', 'selectgrind', 'editreplay', 'lookupreview', 'stalegrindreview', 'reusegrind'].map(id => ({ id, logEdit: true, journal: true, size: '155', dose: 15 })),
   ...['reuseclassic', 'reuseswitch', 'reusewave185'].map(id => ({ id, logEdit: true, journal: true, size: '185', dose: 20, switch: id === 'reuseswitch' })),
   { id: 'uicorrectgrind', logEdit: true, browser: true, cupUi: true, size: '155', dose: 15, webkit: true },
+  { id: 'uicupreport', logEdit: true, browser: true, cupUi: true, size: '155', dose: 15, webkit: true },
   ...['uicontrolgrind', 'uicontrolreview', 'uicontrolbag', 'uicontrolgear', 'uicontroltimer', 'uicontrolrecipe',
     'uicontrolbean', 'uicontrolmachine', 'uicontroljar', 'uicontrolquick', 'uicontrolboth', 'uicontrolstale',
     'uicontrolguided', 'uicontrolmanualcup', 'uicontrolundo']

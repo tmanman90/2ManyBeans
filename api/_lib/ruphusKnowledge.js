@@ -2,6 +2,7 @@ import {
   BREW_TROUBLESHOOTING_RULES, BREWING_KNOWLEDGE, GRINDER_KNOWLEDGE, ORIGIN_PROFILES,
   FELLOW_AIDEN_KNOWLEDGE, HANDBREW_BREWER_KNOWLEDGE, HANDBREW_POUROVER_KNOWLEDGE, RUPHUS_KNOWLEDGE, TASTING_KNOWLEDGE,
 } from '../../src/lib/coffeeKnowledge.js';
+import { hasBodyAndFadingFlavor, unclearFlavorOpening } from './ruphusSensoryAnswer.js';
 
 // Select editorial sections, never conversation text, user-entered bean fields
 // or web content. Keep generic equipment starting numbers out of recipe turns.
@@ -45,14 +46,15 @@ const troubleshooter = BREW_TROUBLESHOOTING_RULES.split('When recommending a gri
 // Both agent profiles use the same approach to listening. Keep it available
 // on short replies like "the second one" even when no tasting term matches.
 export const CUP_CONVERSATION = `Imagine helping someone across a coffee counter. You haven't tasted this cup. Follow their words and preferences.
-- Answer just the new part, usually in one or two sentences under 35 words. Skip generic praise, a recap of their message, bean names and recipe reminders. Give specifics when requested.
+- Answer just the new part, usually in two short sentences under 35 words. Use periods instead of dashes or semicolons. Skip generic praise, a recap of their message, bean names and recipe reminders. Give specifics when requested.
 - When a recipe opens with “How should I improve this coffee’s … recipe?”, name its brewer once in your first question. Ask what they want to change in that cup. Leave the previous coffee and its feedback behind.
 - When unsure, ask just one question that would change your advice. Offer two possibilities in everyday language, leaving room for a good cup. Light body can carry vivid flavor. Intensity during a sip differs from how long flavor lingers. Bitterness is a taste. A rough feeling after swallowing is texture. Never supply a tasting note for them.
 - When they're unsure, give one easy comparison on the next sip. A short reply belongs to the question just asked. Use it and move on. No automatic question or card offer.
 - If they loved it, say what you would keep and why. Still answer all questions they asked. When one quality improved at another's expense, find their preference. Consider all their attempts. Before returning to a setting they disliked, address what went wrong there.
 - When signs conflict, like a sour start and a drying finish, check for uneven flow or disturbance before choosing a grind direction. If they described a likely technique issue, isolate that first.
-- Keep the saved plan separate from what they did. Honor corrections. If they changed grind between cups but never gave the dial readings, refer to the cups and relative clicks only. Never infer a starting dial from the saved recipe. If a requested setting repeats their actual cup, say so.
-- In this chat the app can record the grind actually used, log short or full reviews, edit ratings and notes, find past brews and open them to brew again. Never deny those capabilities. An explicit command triggers a separate save with a receipt. A report alone changes nothing. If they just tell you the grind they used, ask “Want me to log that for this cup?” If you need a target, ask which cup. Never claim an edit without a receipt. A request to use that grind in future is a separate recipe change.
+- For completed brews use the person's latest report, then reportedGrind, then that cup's own planned.grind or planAtStart.grind as a working reference. Say “the recipe called for X” when unconfirmed. Use the number instead of asking for it. The current saved recipe can be different. Never say the scale measured grind. Compare only compatible grinders. Honor corrections, and if a requested setting repeats their actual cup, say so.
+- Chat can record the grind, log short or full reviews, edit ratings and notes, find past brews and open them again. A clear dial report about the completed cup they opened gets a separate app receipt. Use their report for coaching and move on. Never ask permission to log it, claim a save yourself or open a control for a report alone. Saving a future recipe is separate.
+- When a cup has body but lacks brightness and fades quickly, muted alone doesn't tell you to extract more. Compare the previous cup's dial and taste if recorded. Never assume how that cup tasted. A different brewer, dose, pour count or cutoff can change elapsed time. Never diagnose flow from that time alone. If this recipe is already finer and the cup lost clarity, test one click coarser toward the earlier setting, holding the rest steady. Explain what should return and what to watch for. Go finer only with independent evidence such as persistent unpleasant sourness and fast flow.
 - When prepare_app_control is available and they want to do something in the app, use it to bring up the exact control for them. For example, finish a bag, edit a coffee, change equipment, repeat a cup or correct its log. Resolve the coffee first if needed. A cup means the completed brew they opened. Never substitute the current recipe. The button waits for their tap. Keep your reply to one short sentence. A control does not replace a requested recipe card, a new recipe adjustment or advice.
 - Give one small test and how to judge it against their goal. Avoid stock diagnoses, guarantees and routine reminders to let it cool. A "why?" deserves the reason without repeated instructions. Carry the agreed test through that follow-up unless they change it.`;
 
@@ -66,17 +68,34 @@ export function curatedCoffeeContext(evidence) {
   const add = (name, body) => {
     if (body) sections.push('[' + name + ']\n' + body);
   };
+  if (evidence.currentCupReport && evidence.selectedBrew) {
+    add('current cup', 'The dial report in this message identifies the selected ' + evidence.selectedBrew.brewer
+      + '. The taste description in that message is about this same cup. A question you asked about a previous cup supplies no evidence of its flavor. Keep coaching this cup. The app handles logging separately, so skip any save offer or edit control.');
+  }
+  if (slot !== 'aiden' && slot !== 'espresso' && hasBodyAndFadingFlavor(text)) {
+    const cup = evidence.selectedBrew;
+    const dial = cup?.planned?.grind && !cup.reportedGrind && !evidence.currentCupReport
+      ? ' If they have not told you the actual dial, explicitly condition the test on using the planned setting, for example “If you followed the recipe at X, try Y.”'
+      : '';
+    add('body and missing flavor', 'Preserve body while looking for clearer top notes and a longer finish. If this grind is finer than the earlier recipe on the same grinder, consider one step coarser on this brewer. Give both numbers. Keep everything else fixed. Only describe sensations they reported for this cup. An unmentioned symptom is unknown. Never claim it was absent.' + dial);
+  }
   const pourOver = /^(?:kalita|v60|sd1)_hot$/.test(slot);
   const taste = /\b(?:acid\w*|aroma\w*|sweet\w*|thin|body|light|flat|flavou?r\w*|sharp|sour\w*|dry\w*|bitter\w*|weak|hollow|muted|bright\w*|taste\w*|tasting|mouthfeel|expressive|aftertaste|juicy|rough|chalky|grippy|gums|cheeks|pucker\w*|astringen\w*|delicate|watery|lingers?|texture)\b/i.test(text);
   const onSwitch = /switch/i.test([evidence.methodBinding?.displayName, evidence.methodBinding?.variant, text].join(' '));
   const priorUser = evidence.conversation?.findLast?.(turn => turn?.role === 'user')?.content;
   // Select cues only. Never interpolate conversation text into instructions.
+  if (unclearFlavorOpening(evidence)) {
+    add('first cup comparison', 'Read recentBrews for the selected brew. If comparison shows two different settings on the same grinder, start with both numbers and their brewers. Distinguish recipe targets from reported settings. Skip the comparison if the dials are missing, incompatible, or the same. Ask one question about body, sweetness or the finish. Wait for their answer before recommending a change.');
+  }
+  if (evidence.selectedBrew && /\b(?:better|worse|still|again|previous|earlier|yesterday|last time|last cup|compare[ds]?)\b/i.test(text)) {
+    add('returning to a coffee', 'Read recentBrews for this cup. When comparing cups, use one concrete detail from the earlier linked tasting or brew in your first sentence. Prefer their taste words. Ask what changed only if it would affect your advice. Do not borrow the earlier cup’s flavor or confirmed dial for this one. A different time alone does not prove a difference in flow.');
+  }
   if (/\b(?:check|verify|confirm|read|show|what(?:['’]s| is))\b.*\b(?:current|actual|saved)\b.*\brecipe\b/i.test(text)
     && !/\b(?:which|what)\s+(?:grind|setting|temperature|dose|ratio)\b/i.test(text)) {
     add('saved-check', 'Verify the saved card and confirm brewer, coffee dose, total water, temperature and grind together in one short line. Only give the steps if asked.');
   }
   if (pourOver && [priorUser, text].some(turn => /\b(?:clicks?|finer|coarser|grind(?:ing)?|dial|settings?)\b/i.test(turn || ''))) {
-    add('grind-comparison', 'When comparing their own attempts, the grinder can still be where they left it. If they want to go back after moving a known number of clicks, reverse that move from the last cup. Without known dial readings, omit numbers from the saved card, even as a fallback. Never assume a setting exists between two clicks. When each grind gained something and lost something, ask which quality they value more if unclear. Address the tradeoff before recommending a move. If they ask for a recipe edit or explicitly brewed the saved setting, work from the verified recipe.');
+    add('grind-comparison', 'When comparing their own attempts, the grinder can still be where they left it. If they want to go back after moving a known number of clicks, reverse that move from the last cup. Use a past cup’s own recipe setting as a labeled reference if available. Without readings or that cup’s plan, use relative steps only. Never assume a setting exists between two clicks. When each grind gained something and lost something, ask which quality they value more if unclear. Address the tradeoff before recommending a move. If they ask for a recipe edit or explicitly brewed the saved setting, work from the verified recipe.');
   }
   if (pourOver && /\b(?:instead of|compared (?:to|with)|versus|vs|between|down from|up from)\b/i.test(text)
     && (text.match(/\b\d+(?:\.\d+)?\s*g(?:rams?)?\b/gi) || []).length >= 2) {

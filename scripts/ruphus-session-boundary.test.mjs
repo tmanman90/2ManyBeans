@@ -166,3 +166,11 @@ test('session replay preserves sanitized method focus without slot or reference 
   assert.equal(session.ledger.entries[0].methodFocus.slot, undefined);
   assert.equal(session.ledger.entries[0].methodFocus.coffeeRef, undefined);
 });
+test('a Switch cup survives a chat round trip without inventing its size or becoming a classic V60', () => {
+  for (const name of ['hot Switch', 'hot Switch 03', 'iced Switch 02', 'iced Kalita 185', 'hot Switch 04', 'espresso']) {
+    const entry = { kind: 'method_focus', status: 'available', namedCoffees: ['El Vergel'], methodFocus: { displayName: name } };
+    const { ledger } = normalizeAgentSession({ ledger: { entries: [entry] } });
+    const expected = name === 'espresso' || name.endsWith('04') ? undefined : name;
+    assert.equal(ledger.entries[0].methodFocus?.displayName, expected);
+  }
+});

@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { reviewRequest, sensoryFromText } from '../api/_lib/ruphusReview.js';
 import { historyRequest, localDate } from '../api/_lib/ruphusHistory.js';
 import { completedTrial, correctedGrind, journalRow, validKey } from '../api/_lib/brewJournal.js';
-import { grindRequest, reportedGrind, reviewCorrection, requestsLoggedGrind } from '../api/_lib/ruphusJournalIntent.js';
+import { cupGrindReport, grindRequest, reportedGrind, reviewCorrection, requestsLoggedGrind } from '../api/_lib/ruphusJournalIntent.js';
 import { priorJournalTurn, sameBrewRequest } from '../api/_lib/ruphusJournalTarget.js';
-import { journalEditTurn } from '../api/_lib/ruphusJournalEdit.js';
+import { journalEditTurn, prepareCupReport } from '../api/_lib/ruphusJournalEdit.js';
+import { createRuphusTools, diagnosticRecommendationReady } from '../api/_lib/ruphusTools.js';
 import { APP_ACTION_CAPABILITY } from '../src/lib/ruphus/appActions.js';
 import { normalizeAgentSession, inflateAgentSession } from '../src/lib/ruphus/session.js';
-import { cupEvidence, includeTimerBrews, projectBrewEvidence } from '../api/_lib/ruphusBrewEvidence.js';
-import { brewLaunch, brewerName, cupFacts, dialValue, grindLabel, grindUpdate, isBrewed, journalEntries,
+import { cupEvidence, includeTimerBrews, priorCupComparison, projectBrewEvidence } from '../api/_lib/ruphusBrewEvidence.js';
+import { brewGrind, brewLaunch, brewerName, cupFacts, dialValue, grindLabel, grindUpdate, isBrewed, journalEntries,
   matchingRecipe, recipePlan, recipeWithGrind, reviewForBrew, validGrind } from '../src/lib/brewJournal.js';
 import { moveOdeClicks } from '../src/lib/brewMethods.js';
 import { buildTimingEvent, timingContextFromRecipe } from '../src/lib/brewTimingMemory.js';
@@ -71,6 +72,63 @@ test('Use the linked grind editor for click and rotation dials, never treat the 
     assert.equal(result.appAction?.alsoRecipe, true);
     assert.equal(result.grindPreview, undefined);
     assert.equal((await journalEditTurn({ ...input, userText: 'Update my V60 recipe too.' })).appAction, undefined);
+  }
+});
+
+test('only first-hand dial reports in a verified cup can be attached during coaching', () => {
+  const contextRef = { ...brewLaunch(event), sessionId: 'thread' };
+  const context = { selectedBrew: { ...cupFacts(timer), planned: event.plan }, launchCoffeeId: 'c1', __ruphusRefs: { c1: beanId } };
+  const input = { contextRef, context, canWrite: true, turnId: 'turn', userText: 'I used grind 7.2' };
+  const prepare = fields => prepareCupReport({ ...input, ...fields });
+  const report = prepare({});
+  assert.equal(report.grind, '7.2');
+  assert.ok(report.standalone);
+  const feedback = 'Muted, with body but no top notes and a short finish. Grind was 6.2 per the recipe rec';
+  assert.equal(prepare({ userText: feedback }).grind, '6.2');
+  assert.equal(prepare({ userText: feedback }).standalone, false);
+  assert.equal(prepare({ userText: 'The 155 drained completely in 1:45. I used 7 on my Ode.' })?.grind, '7');
+  assert.equal(prepare({ userText: 'I brewed 15g today. I used 7 on my Ode.' })?.grind, '7');
+  assert.equal(prepare({ userText: 'The 185 drained completely in 1:45. I used 7 on my Ode.' }), null);
+  assert.equal(prepare({ userText: 'I brewed 20g today. I used 7 on my Ode.' }), null);
+  assert.equal(prepare({ userText: 'The 155 drained in 1:45. I used 7 on my Ode. Or 6.6.' }), null);
+  const following = text => prepare({ replyTo: 'previous', priorSession: { contextRef, messages: [
+    { role: 'user', turnId: 'previous', text: 'How do these two compare?' },
+    { role: 'assistant', turnId: 'previous', text, createdAt: Date.now() },
+  ] } });
+  assert.equal(following('Was the earlier cup also 7.2?'), null);
+  assert.equal(following('The earlier recipe called for 7.2. How did this cup taste?')?.grind, '7.2');
+  for (const [line, expected] of [
+    ['I actually used 7.2 on the Ode for this one.', '7.2'], ['I ground it at 6,6.', '6.6'],
+    ['Grind was 7 on my Ode gen 2.', '7'], ['I used 24 clicks on my Comandante.', '24'],
+    ['Used 24 clicks on my Comandante C40.', '24'], ['Ground it at 6.6.', '6.6'],
+    ['My grind was 1.2.3 on my JX-Pro.', '1.2.3'],
+  ]) assert.equal(cupGrindReport(line)?.grind, expected, line);
+  for (const line of [
+    'The recipe said 6.2.', 'The recipe grind was 6.2.', 'Your grind was 6.2.', 'The plan was 6.2.',
+    'He used 6.2.', 'My friend said I used 6.2.', 'I think I used 6.2.', 'I used 6.2 or 7.',
+    'The recipe. Grind was 6.2.', 'I used 6.2. Wait, that’s wrong.', 'I usually grind at 6.2.',
+    'I used 6.2?','If I used 6.2', 'Maybe I used 6.2', 'I didn’t use 6.2.', 'I used 6.2, don’t log it',
+    'I used 6.2 on my Ode yesterday.', 'On my other brewer, I used 6.2', 'The first one was better. I used 6.2',
+    'I used 6.2 grams', 'I used 6.2g', 'I used 6.2 oz', 'I used 6.2/10', 'I used 6.2 and 7',
+    'I used 6.2 on my Ode for jar 1.', 'Try 6.2 tomorrow on the Kalita', 'I used 6.2. Delete that log.',
+    'I used 6.2 on the V60', 'I used grind 6.2 and would like to update the recipe too.',
+    '“I used 6.2”', 'I used 7.4', 'I used 24 clicks on my Comandante', 'I used 7 clicks on my Ode',
+  ]) assert.equal(prepare({ userText: line }), null, line);
+  for (const fields of [
+    { canWrite: false }, { replyTo: 'expired' }, { contextRef: { ...contextRef, coffeeRef: 'other' } },
+    { contextRef: { ...contextRef, surface: 'recipe_kalita_v60' } }, { contextRef: { surface: 'direct' } },
+    { context: { ...context, turnBinding: { status: 'ambiguous' } } }, { context: { ...context, selectedBrew: null } },
+    { context: { ...context, selectedBrew: cupFacts(event) } }, { context: { ...context, selectedBrew: cupFacts(timer) } },
+  ]) assert.equal(prepare(fields), null);
+});
+
+test('a plain muted report needs a follow-up while body with a fading finish supports a test', () => {
+  const conversation = [{ role: 'assistant', content: 'Was it bright and thin or muted?' }];
+  for (const line of ['It was muted', 'A little muted ya', 'Is it muted?', 'What if I had body but no finish?']) {
+    assert.equal(diagnosticRecommendationReady(line, conversation), false, line);
+  }
+  for (const line of ['some body with not much after taste', 'full-bodied with a short finish', 'sour and thin']) {
+    assert.equal(diagnosticRecommendationReady(line), true, line);
   }
 });
 
@@ -182,6 +240,29 @@ test('Only validated journal links survive a relaunch and only the exact precedi
   assert.equal(priorJournalTurn({ ...input, now: Date.now() + 60 * 60000 }), null);
 });
 
+test('every manual brewer keeps its own recipe dial until confirmed, including repeat and comparison views', () => {
+  assert.equal(brewGrind(timer), null);
+  for (const [device, mode, kalitaSize, v60Variant] of [
+    ['kalita', 'hot', '155'], ['kalita', 'hot', '185'], ['kalita', 'iced', '155'], ['kalita', 'iced', '185'],
+    ['v60', 'hot', null, 'classic'], ['v60', 'hot', null, 'switch'], ['v60', 'iced', null, 'classic'],
+    ['sd1', 'hot'], ['chemex', 'hot'], ['aeropress', 'hot'], ['french-press', 'hot'],
+  ]) {
+    const current = { ...timer, device, mode, kalitaSize, v60Variant, plan: recipePlan(recipe) };
+    assert.deepEqual(brewGrind(current), { setting: '8', basis: 'recipe' });
+    assert.deepEqual(brewGrind({ ...current, actualGrind: '7.2' }), { setting: '7.2', basis: 'reported' });
+    const row = { cup: cupFacts(current), coffeeId: beanId, sessionId, completed: true, slotKey: brewLaunch(current).launchItem.method };
+    const old = { ...row, sessionId: 'prior', feedback: ['Juicy'], cup: cupFacts({ ...current, createdAt: createdAt - 1000, actualGrind: '7' }) };
+    const invalid = [{ ...old, coffeeId: 'another' }, row, { ...old, completed: false }, { ...old, cup: cupFacts({ ...current, createdAt: createdAt + 1000 }) }];
+    assert.equal(priorCupComparison(row, invalid), null);
+    const comparison = priorCupComparison(row, [...invalid, old]);
+    assert.equal(comparison.earlierTasting, 'Juicy');
+    assert.equal(comparison.current.brewer, brewerName(current));
+    assert.deepEqual(comparison.current.dial, { setting: '8', basis: 'recipe' });
+    assert.deepEqual(comparison.earlier.dial, { setting: '7', basis: 'reported' });
+    assert.equal(cupEvidence(row.cup, old.cup).observed.reportedGrind, null);
+  }
+});
+
 test('Ruphus compares only observations present on both sides of a brew comparison', () => {
   const now = { brewer: 'Wave 155', brewedAt: '2026-12-27T16:59Z', elapsedSeconds: 121, planned: { grind: '7.6', waterG: 240 } };
   const previous = { brewer: 'Wave 155', brewedAt: '2026-12-26T16:59Z', elapsedSeconds: 130, pouredGrams: 241, reportedGrind: '7.6' };
@@ -250,6 +331,32 @@ test('The selected cup carries both coffee and session. Measured water is kept s
   assert.equal(cupFacts(timer).reportedGrind, undefined);
   assert.equal(localDate(createdAt, 'America/Los_Angeles'), '2026-12-26');
   assert.equal(localDate(createdAt, 'Invalid'), '2026-12-27');
+});
+
+test('an opened press or Chemex brew keeps its dial even when the bean has a saved Kalita', async () => {
+  for (const device of ['chemex', 'aeropress', 'french-press']) {
+    const card = { device, grinder, mode: 'hot', coffeeGrams: 15, waterGrams: 240,
+      totalBrewTimeSeconds: 140, grindSize: { setting: '6.6' } };
+    const cup = { ...buildTimingEvent({ ...timingContextFromRecipe({ beanId, recipe: card }),
+      sessionId: 'press', createdAt: Date.now(), completionKind: 'userFinished', actualElapsedMs: 130000 }),
+      plan: recipePlan(card), snapshot: JSON.stringify(card) };
+    const context = { userText: 'What grind did this use?', launchCoffeeId: 'c1', __ruphusRefs: { c1: beanId },
+      __ruphusLaunchContext: brewLaunch(cup), selectedBrew: { ...cupFacts(cup), coffeeRef: 'c1' },
+      rotationSnapshot: { setup: { grinder }, coffees: [{ refKey: 'c1', name: bean.name }] } };
+    const tools = createRuphusTools({ uid: 'owner', context, readers: {
+      readCoffee: async () => bean, readRecipe: async () => [{ slotKey: 'kalita_hot', recipe }],
+      readBrews: async () => includeTimerBrews(beanId, [], [cup, event], []),
+    } });
+    const result = await tools.call('read_coffee_evidence', { coffeeRef: 'c1' });
+    assert.equal(result.method.displayName, brewerName(cup));
+    assert.equal(result.selectedRecipe, null);
+    assert.equal(result.recipe, undefined);
+    assert.equal(result.recentBrews.length, 1);
+    const [opened] = result.recentBrews;
+    assert.equal(opened.selected, true);
+    assert.equal(opened.planAtStart.grind, '6.6');
+    assert.equal(opened.observed.reportedGrind, null);
+  }
 });
 
 test('The chat evidence deduplicates the cache, preserves plan and actuals, and only joins this exact review', () => {

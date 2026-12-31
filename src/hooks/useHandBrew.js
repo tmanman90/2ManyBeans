@@ -378,9 +378,16 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       && candidateMatchesConfiguration(cachedCandidate, device, candidateDose, activePreferences, bean)
       ? cachedCandidate : null;
     // Never gate opening a usable card on an automatic recipe upgrade.
-    if (hasPro && cached && device === 'kalita' && !forceRegenerate) {
+    // Source cards have their own version contract. They do not pass the
+    // engine cache check above. Only check a matching, app-generated card.
+    const refreshable = cached || (cachedCandidate?.sourceProjection && recipeMatchesSource(bean, cachedCandidate)
+      && cachedCandidate.kalitaSize === (activePreferences?.kalitaSize || '185') && cachedCandidate.grinder === grinderKey
+      && cachedCandidate.coffeeGrams === candidateDose ? cachedCandidate : null);
+    let refreshDefault = false;
+    if (hasPro && refreshable && device === 'kalita' && !forceRegenerate) {
       const evidence = normalizeRecipeEvidence(bean, requestResearch);
-      if (shouldRefreshKalitaDefault(bean, cached, buildExtractionIntent(evidence), evidence)) cached = null;
+      refreshDefault = shouldRefreshKalitaDefault(bean, refreshable, buildExtractionIntent(evidence), evidence);
+      if (refreshDefault) cached = null;
     }
 
     const candidateIced = bean.handBrewIcedRecipes?.[device];
@@ -395,7 +402,7 @@ export function useHandBrew(updateBean, saveHandBrewTiming) {
       : ['brew-over-ice', 'chill-after'].includes(candidateIced?.chillingMethod)
         ? candidateIced.chillingMethod
         : undefined;
-    if (!forceRegenerate && cachedCandidate?.sourceProjection) {
+    if (!forceRegenerate && !refreshDefault && cachedCandidate?.sourceProjection) {
       const sourceIsSwitch = cachedCandidate.device === 'v60' && cachedCandidate.variant === 'switch';
       const separateWaveCard = shopForWaveSource(cachedCandidate.sourceId) && candidateIced?.sourceProjection;
       showSavedSourceRecipe(bean, cachedCandidate, {

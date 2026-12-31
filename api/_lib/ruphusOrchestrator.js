@@ -1,4 +1,5 @@
 import { hasUnsupportedSensoryInference, SENSORY_UNCERTAINTY_CORRECTION } from './ruphusSensoryConsistency.js';
+import { cupFeedbackCorrection } from './ruphusSensoryAnswer.js';
 import { canonicalHash, createLifecycleFrame, RUPHUS_CONTRACT_VERSION, SLOT_KEYS } from '../../src/lib/ruphus/contracts.js';
 import { gradeReply, isTechniqueExplorationRequest, runtimeTriggers, shopForTurn } from '../../src/lib/ruphus/conversationContract.js';
 import { isBriefRecipeAcceptance, recipeControl, isContextualTechniqueFollowupRequest, isExplicitEspressoUndoRequest, isExplicitTechniqueReuseRequest, isHistoricalTechniqueInspectionRequest, RUPHUS_ESPRESSO_TOOL_NAMES, RUPHUS_FORBIDDEN_TOOL_NAMES } from './ruphusTools.js';
@@ -552,7 +553,7 @@ function sensoryRepairIdentity(args = {}) {
   return canonicalHash(identity);
 }
 
-export async function runRuphusTurn({ turnId, context, userText, provider, tools, emit, signal, grindPreview, maxToolCalls = Number.POSITIVE_INFINITY, maxToolRounds = MAX_TOOL_ROUNDS } = {}) {
+export async function runRuphusTurn({ turnId, context, userText, provider, tools, emit, signal, grindPreview, saveCupReport, maxToolCalls = Number.POSITIVE_INFINITY, maxToolRounds = MAX_TOOL_ROUNDS } = {}) {
   if (!turnId || !provider?.runTurn || !tools?.call) throw new Error('turn requires identity, provider, and tools');
   const turnStartedAt = performance.now(); let firstFrameAt = null; let readRoundMs = 0;
   const send = (type, fields = {}) => {
@@ -1332,6 +1333,8 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
       checked = proposalHandoff(preparedRecipe, { userText, fromBrew: Boolean(context?.selectedBrew) });
     }
     const triggers = checkedTriggers({ reply: checked, userTurn: userText, trace, evidence: checkedEvidence, methodBinding: context?.methodBinding, context });
+    const cupCorrection = artifacts.length || tools.offeredControl ? '' : cupFeedbackCorrection(context, checked, toolEvidence);
+    if (cupCorrection) triggers.push({ code: 'CUP_CLARIFICATION' });
     if (!checked) triggers.push({ code: 'RESPONSE_EMPTY' });
     if (checkAttempt > 0) {
       trace.regenerations.at(-1).secondFailure = triggers.map(trigger => trigger.code);
@@ -1348,21 +1351,27 @@ export async function runRuphusTurn({ turnId, context, userText, provider, tools
         ? ' The user has a Fellow Ode Gen 2: use only its physical labels (whole number, .2, or .6). Replace any unsupported decimal with the nearest real click and explain the exact click change.'
         : '';
       const correctiveInstruction = `The previous draft failed the response check. Keep the reply short and in plain coffee language; do not include markup, JSON, internal names, drafting notes, credential-shaped values, or claims of saved changes. If a source was unavailable, say you could not check it right now instead of claiming nothing exists. Return a fresh complete reply, and preserve useful conclusions from the tool evidence.${methodCorrection}${groundedCorrection}${triggers.some(trigger => trigger.code === 'RT8_UNSUPPORTED_SENSORY_INFERENCE') ? ` ${SENSORY_UNCERTAINTY_CORRECTION}` : ''}`;
-      response = await runProvider({ turnId, context, userText, conversation: context?.conversation || [], tools: tools.definitions, previous: response, correctiveInstruction, priorToolEvidence: toolEvidence, toolResult: { results: toolEvidence }, regeneration: true, signal });
+      response = await runProvider({ turnId, context, userText, conversation: context?.conversation || [], tools: tools.definitions, previous: response, correctiveInstruction: correctiveInstruction + cupCorrection, priorToolEvidence: toolEvidence, toolResult: { results: toolEvidence }, regeneration: true, signal });
       throwIfCancelled();
       text = '';
       continue;
     }
     throwIfCancelled();
+    // Only the server-side parser supplies this callback, never a tool
+    // argument. A failed or cancelled model turn must leave the cup alone.
+    const logged = saveCupReport && checked && responseEnvelope?.state !== 'blocked' && !artifacts.length && !tools.offeredControl
+      ? await saveCupReport() : null;
+    const receipt = logged?.journalUndo?.kind === 'grind'
+      ? { brewMatches: logged.brewMatches, journalUndo: logged.journalUndo } : null;
     if (checked) send('text_delta', { text: checked });
     const timing = { firstFrameMs: firstFrameAt == null ? null : firstFrameAt - turnStartedAt, checkedReplyMs: performance.now() - turnStartedAt, readRoundMs: readRoundMs || null, regenerationCount: trace.regenerations.length };
     const control = !artifacts.length && tools.offeredControl;
     const appAction = control?.card;
     const recipeLink = control?.recipeLink || savedRecipeLink(context, responseEnvelope, toolEvidence, artifacts);
-    send('turn_completed', { text: checked, ...(responseEnvelope?.state ? { state: responseEnvelope.state } : {}),
+    send('turn_completed', { text: checked, ...receipt, ...(responseEnvelope?.state ? { state: responseEnvelope.state } : {}),
       ...(recipeLink ? { recipeLink } : {}), ...(appAction ? { appAction } : {}), timing });
     const emittedArtifacts = artifacts.map((artifact) => ({ type: 'artifact_ready', artifact }));
-    return { ok: true, turnId, text: checked, ...(appAction ? { appAction } : {}), state: responseEnvelope?.state || null, intent: responseEnvelope?.intent || null, artifacts, toolCalls, toolNames, proposalIds, trace, timing, requestId: response?.requestId || null, model: response?.model || null, ...accounting(), grader: gradeReply({ reply: checked, userTurn: userText, trace, frames: emittedArtifacts, previewReady: context?.proposalState?.previewReady === true }) };
+    return { ok: true, turnId, text: checked, ...receipt, ...(appAction ? { appAction } : {}), state: responseEnvelope?.state || null, intent: responseEnvelope?.intent || null, artifacts, toolCalls, toolNames, proposalIds, trace, timing, requestId: response?.requestId || null, model: response?.model || null, ...accounting(), grader: gradeReply({ reply: checked, userTurn: userText, trace, frames: emittedArtifacts, previewReady: context?.proposalState?.previewReady === true }) };
     }
   } catch (error) {
     const cancelled = signal?.aborted === true || error?.code === 'turn_cancelled';

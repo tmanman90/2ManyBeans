@@ -89,7 +89,7 @@ export function BrewDetail({ entry, bean, uid, isDemo, tastings, review, onClose
   }
 
   // A repeat is a fresh timer. Reusing an attempt ID would overwrite this cup.
-  if (repeat) return <BrewTimer open bean={bean} tastings={tastings} recipe={repeat} reportedGrind={actualGrind}
+  if (repeat) return <BrewTimer open bean={bean} tastings={tastings} recipe={repeat}
     onSaveTimingEvent={item => saveHandBrewTiming(beanId, item)}
     onClose={() => { setRepeat(null); onNewBrew(); onClose(); }}
     onOpenRuphus={onOpenRuphus ? context => { onClose(); onOpenRuphus(context); } : undefined}

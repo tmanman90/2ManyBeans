@@ -33,8 +33,8 @@ import { toAidenProfile } from '../../src/lib/aidenProfileValidation.js';
 import { AIDEN_PROFILE_FIELDS, AIDEN_SYSTEM_PROMPT, repairAidenProfile } from '../../src/lib/aidenCore.js';
 import { createAidenProfilePreview } from '../../src/lib/ruphus/aidenProfilePreview.js';
 import { appendLedger, coffeePlacement, ledgerEntryFromEvidence, MAX_LEDGER_BYTES, publicEvidence, readCoffeeEvidence } from './ruphusEvidence.js';
-import { cupEvidence } from './ruphusBrewEvidence.js';
-import { answeredSensoryClarifier } from './ruphusSensoryAnswer.js';
+import { cupEvidence, priorCupComparison } from './ruphusBrewEvidence.js';
+import { answeredSensoryClarifier, hasBodyAndFadingFlavor } from './ruphusSensoryAnswer.js';
 import { isAlternativeRequest, sameRecipeReview } from '../../src/lib/ruphus/proposalContinuity.js';
 import { recipeCardMetadata } from '../../src/lib/ruphus/recipeCardMetadata.js';
 import { isTechniqueExplorationRequest, requestedMameyaPourCount, shopForTurn } from '../../src/lib/ruphus/conversationContract.js';
@@ -1189,10 +1189,10 @@ export function diagnosticRecommendationReady(text = '', conversation = []) {
   const reviewFollowup = /\b(?:show|view|open|prepare|update)\b[^.!?]{0,40}\brecipe\b/i.test(value)
     && /\b(?:finer|coarser|increase|decrease|reduce|raise|lower|change|try)\b/i.test(priorClarifier)
     && /\d/.test(priorClarifier);
-  const extractionReport = /\b(?:sour|sharp|muted|bitter|harsh|dry|astringent)\b/i.test(value)
+  const extractionReport = /\b(?:sour|sharp|bitter|harsh|dry|astringent)\b/i.test(value)
     && !/\?|\b(?:if|might|maybe|usually|sometimes)\b/i.test(value);
   const askedSensoryClarifier = /\?/.test(priorClarifier) && /\b(?:thin|sweet|clean|sour|sharp|muted|bitter|harsh|flat|watery|weak|hollow)\b/i.test(priorClarifier);
-  return reviewFollowup || extractionReport || (weakness && sensory) || directControl || (weaknessAnswer && !sensory && askedSensoryClarifier) || answeredSensoryClarifier(value, conversation);
+  return reviewFollowup || extractionReport || hasBodyAndFadingFlavor(value) || (weakness && sensory) || directControl || (weaknessAnswer && !sensory && askedSensoryClarifier) || answeredSensoryClarifier(value, conversation);
 }
 
 function setPreviewReadiness(context, { coffeeRef, slotKey, recipe } = {}) {
@@ -1323,17 +1323,21 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       return row.completed && row.cup?.brewer === context.selectedBrew.brewer
         && Date.parse(row.cup?.brewedAt || row.completedAt) < selectedAt ? 1 : 0;
     };
-    const rows = (evidence.brews?.projectedRecords || evidence.brews?.records || [])
-      .filter(row => row.slotKey === slotKey
-        && (!row.snapshot || !context.methodBinding?.displayName || methodBindingMatchesRecipe(slotKey, context.methodBinding.displayName, row.snapshot)))
+    const records = evidence.brews?.projectedRecords || evidence.brews?.records || [];
+    const rows = records
+      .filter(row => slotKey ? row.slotKey === slotKey
+        && (!row.snapshot || !context.methodBinding?.displayName || methodBindingMatchesRecipe(slotKey, context.methodBinding.displayName, row.snapshot))
+        : selected && !row.slotKey && row.cup?.brewer === context.selectedBrew.brewer)
       .sort((a, b) => priority(b) - priority(a))
       .slice(0, 4);
     const preceding = selected ? rows.find(row => priority(row) === 1)?.cup : null;
+    const current = selected ? rows.find(isSelected) : rows.find(row => row.completed && row.cup);
+    const comparison = priorCupComparison(current, records);
     const completed = new Map();
     const result = rows.map(row => {
       const brewRef = `brew-${canonicalHash({ id: row.id, snapshot: row.snapshot }).slice(0, 12)}`;
       const recipe = modelRecipe(row.snapshot);
-      if (row.completed && recipe && validateExecutableRecipe(recipe, slotKey).valid && (!context.methodBinding?.displayName || methodBindingMatchesRecipe(slotKey, context.methodBinding.displayName, recipe))) completed.set(brewRef, recipe);
+      if (slotKey && row.completed && recipe && validateExecutableRecipe(recipe, slotKey).valid && (!context.methodBinding?.displayName || methodBindingMatchesRecipe(slotKey, context.methodBinding.displayName, recipe))) completed.set(brewRef, recipe);
       const publicRecipe = recipeForAdvice(clone(recipe));
       if (completed.has(brewRef) && shopForWaveSource(recipe.sourceProjection?.sourceId)) {
         publicRecipe.plannedFinish = manualSourceRecipeView(recipe).sourceFinishLabel;
@@ -1341,9 +1345,15 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       // A planned timer duration is not a measurement of this completed cup.
       // Keep the exact snapshot privately for proposal construction.
       if (publicRecipe) for (const key of ['totalBrewTime', 'totalBrewTimeSeconds', 'guideTargetSeconds', 'drawdownTarget']) delete publicRecipe[key];
-      return { brewRef, status: row.completed ? 'completed' : row.snapshot ? 'not_completed' : 'unknown', completedAt: row.completedAt || null, recipe: publicRecipe, grinderGuidance: sourceGrinderGuidance(recipe, snapshot.setup), actualElapsedMs: row.actualElapsedMs ?? null,
+      const brewSetup = row.cup?.planned?.grinder ? { ...snapshot.setup, grinder: row.cup.planned.grinder } : snapshot.setup;
+      return { brewRef, status: row.completed ? 'completed' : row.snapshot ? 'not_completed' : 'unknown', completedAt: row.completedAt || null, recipe: publicRecipe, grinderGuidance: sourceGrinderGuidance(recipe, brewSetup), actualElapsedMs: row.actualElapsedMs ?? null,
         timing: { measuredElapsedSeconds: row.actualElapsedMs == null ? null : Math.round(row.actualElapsedMs / 1000), plannedTargetSeconds: recipe?.guideTargetSeconds ?? recipe?.totalBrewTimeSeconds ?? null, measurementStatus: row.actualElapsedMs == null ? 'unknown' : 'recorded', guidance: 'Only measuredElapsedSeconds describes how long this brew took. Planned target is not observed finish time.' },
         ...(row.cup ? { ...cupEvidence(row.cup, isSelected(row) ? preceding : null), selected: isSelected(row) } : {}),
+        ...(comparison && row === current ? { comparison } : {}),
+        ...(isSelected(row) && context.currentCupReport ? { userReportThisTurn: {
+          grind: context.currentCupReport, brewer: row.cup?.brewer,
+          guidance: 'The current message describes this cup only. Do not attribute that taste to a different brew. Give one test on this brewer. The app handles the grind log separately.',
+        } } : {}),
         feedback: row.feedback || [],
         ...(row.completed && row.feedback?.length ? { feedbackSource: 'Tasting linked to this completed brew by the app.' } : {}),
       };
@@ -1614,6 +1624,9 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
   const call = async (name, args = {}) => {
     if (allowAppControls && name === CONTROL_TOOL) {
       forbidOwner(args);
+      if (context.currentCupReport && args.action === 'record_grind') {
+        return { ok: false, code: 'cup_report', message: 'The app is handling this dial report. Answer the tasting feedback directly.' };
+      }
       return prepareControl({ args, context, uid, db, readers, resolveId, ownerSlots, previous, offer });
     }
     if (!RUPHUS_READ_TOOL_NAMES.includes(name) && !RUPHUS_ESPRESSO_TOOL_NAMES.includes(name)) throw Object.assign(new Error(`tool unavailable: ${name}`), { code: 'tool_unavailable' });
@@ -1673,6 +1686,15 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       const launchItem = context.__ruphusLaunchHintConsumed ? null : verifiedLaunchItem;
       const trustedWiden = context.historyWidened === true || context.__ruphusHistoryWidened === true;
       const evidence = await readCoffeeEvidence({ uid, coffeeId, launchItem: verifiedLaunchItem, readers, windowDays: trustedWiden ? null : args.windowDays, now: args.now, timeoutMs: args.timeoutMs });
+      // A journal cup such as AeroPress has no editable recipe slot. Keep
+      // advice on that cup even if the bean has a V60 or Kalita saved.
+      if (verifiedLaunchItem?.kind === 'brew' && !verifiedLaunchItem.method && context.selectedBrew?.coffeeRef === args.coffeeRef) {
+        const cupOnly = { ...evidence, recipe: null };
+        const maxBytes = Math.min(context.__ruphusEvidenceByteCap || MAX_LEDGER_BYTES, MAX_LEDGER_BYTES);
+        context.ledger = appendLedger(withoutMethodFocus(context.ledger), ledgerEntryFromEvidence(cupOnly), { maxBytes });
+        return { ...publicEvidence(cupOnly), coffeeRef: args.coffeeRef, method: { displayName: context.selectedBrew.brewer },
+          recentBrews: rememberBrews(cupOnly, args.coffeeRef, null), selectedRecipe: null };
+      }
       const snapshotCoffee = snapshot.coffees?.find((coffee) => coffee.refKey === args.coffeeRef);
       const methodCorrected = /\b(?:actually|no[, ]|correction|instead|i (?:meant|brewed|used)|it was)\b[\s\S]*\b(?:aiden|v60|kalita|hot|iced)\b/i.test(context.userText || '');
       if (methodCorrected) context.__ruphusLaunchHintConsumed = true;
@@ -1708,6 +1730,12 @@ export function createRuphusTools({ uid, context, readers = {}, proposalStore, c
       if (args.slot && (!context.methodBinding?.slot || context.methodBinding.source === 'M2' && !carriesDetailedMethod)) {
         method = { slot: args.slot, displayName: displaySlot(args.slot), tier: 'M2' };
         context.methodBinding = { status: 'locked', slot: args.slot, displayName: displaySlot(args.slot), source: 'M2' };
+      }
+      // Re-resolving a shared slot after opening a brew loses the variant
+      // and the Wave size. Carry the owner-verified binding to the next turn.
+      if (method?.slot && method.slot === context.methodBinding?.slot && context.selectedBrew?.coffeeRef === args.coffeeRef
+        && methodBindingCarriesIdentity(context.methodBinding.displayName)) {
+        method = { ...method, displayName: context.methodBinding.displayName };
       }
       if (launchItem) context.__ruphusLaunchHintConsumed = true;
       const ledgerBytes = Math.min(context.__ruphusEvidenceByteCap || MAX_LEDGER_BYTES, MAX_LEDGER_BYTES);

@@ -49,6 +49,16 @@ export const SUPPORTED_METHODS = Object.freeze([...new Set(SLOT_KEYS.map((key) =
 /** Lower-case names used in sentences ("hot V60"). */
 export const SLOT_DISPLAY = Object.freeze(Object.fromEntries(SLOT_KEYS.map((key) => [key, BREW_SLOTS[key].display])));
 
+// Method memory is a display hint only. A verified Switch brew need not
+// specify a size. Both sides of a chat round trip must keep that distinction.
+const methodNames = new Set(Object.values(SLOT_DISPLAY));
+export function methodFocusName(value) {
+  const name = String(value ?? '').trim();
+  return methodNames.has(name)
+    || /^(?:hot|iced) (?:Switch(?: 0[23])?|Kalita (?:155|185))$/.test(name)
+    ? name : null;
+}
+
 export function isSlotKey(value) {
   return typeof value === 'string' && Object.hasOwn(BREW_SLOTS, value);
 }

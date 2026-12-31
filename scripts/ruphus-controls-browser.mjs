@@ -252,7 +252,8 @@ export async function verifyAppControls({ id, page, send, screenshot, button, wa
     await button('Finish brew').click();
     await button('Done').click();
     const repeated = (await history.get()).docs.find(doc => ![yesterday.event.sessionId, today.event.sessionId].includes(doc.id))?.data();
-    assert.equal(repeated?.actualGrind, '7.2');
+    assert.equal(repeated?.plan.grind, '7.2');
+    assert.equal(repeated?.actualGrind, undefined);
     assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
     return { corrected: true, repeated: true };
   }

@@ -3,7 +3,7 @@ import { journalSlot, validGrind, brewerName, matchingRecipe, reviewForBrew } fr
 import { APP_ACTION_CAPABILITY, appControl, grindControlVersion } from '../../src/lib/ruphus/appActions.js';
 import { readBrew, correctedGrind, validKey } from './brewJournal.js';
 import { brewMatch, journalTarget } from './ruphusHistory.js';
-import { grindRequest, reviewCorrection, requestsLoggedGrind } from './ruphusJournalIntent.js';
+import { cupGrindReport, grindRequest, reviewCorrection, requestsLoggedGrind } from './ruphusJournalIntent.js';
 import { chooseBrew, priorJournalTurn, sameBrewRequest, targetForEdit } from './ruphusJournalTarget.js';
 import { cupRating } from './ruphusRating.js';
 
@@ -94,9 +94,40 @@ async function copyGrindToRecipe({ db, uid, context, contextRef, userText }, mat
     change: { control: 'grind', value: Number(match.grind) } } };
 }
 
+// Ordinary tasting feedback still gets a full barista reply. Attach only
+// the user's own dial report, to one server-resolved cup, after that reply
+// succeeds. An explicit correction goes through the regular editor instead.
+export function prepareCupReport(input) {
+  const { context, contextRef, userText, canWrite, replyTo } = input;
+  if (!canWrite || context.turnBinding?.status === 'ambiguous') return null;
+  const report = cupGrindReport(userText, context.selectedBrew);
+  if (!report) return null;
+  const prior = priorJournalTurn(input);
+  if ((replyTo && !prior) || prior?.flight || prior?.tastingId) return null;
+  const selected = contextRef.surface === 'brew_summary' && contextRef.launchItem?.kind === 'brew'
+    && context.selectedBrew;
+  if (selected) {
+    if (selected.reportedGrind || journalTarget(context).beanId !== contextRef.coffeeRef
+      || prior?.matches?.some(row => row.sessionId !== contextRef.launchItem.ref)) return null;
+  } else if (contextRef.surface !== 'direct' || prior?.matches?.length !== 1 || prior.matches[0].grind) return null;
+  if (selected && !reportMatchesGrinder(report, selected.planned?.grinder)) return null;
+  // An earlier cup may have used the same number. An answer to a question
+  // about it is not permission to log the current cup.
+  const question = prior?.answer?.split(/(?<=[.!?])\s+/).findLast(s => s.endsWith('?'));
+  const referencesOtherCup = /\b(?:earlier|yesterday|previous|other|before|last (?:cup|brew|time))\b/i.test(question || '');
+  if (referencesOtherCup && !/\b(?:this (?:one|cup|brew)|this time|today)\b/i.test(userText)) return null;
+  return { ...report, save: () => journalEditTurn(input, report) };
+}
+
+function reportMatchesGrinder(report, grinder) {
+  return Boolean(grinder && validGrind(report.grind, grinder)
+    && (!report.grinder || report.grinder === grinder)
+    && (!report.clicks || ['1zpresso-jx-pro', 'comandante-c40'].includes(grinder)));
+}
+
 // Each receipt belongs to the authenticated owner and one turn. A network
 // retry must not replay yesterday's correction over a later manual edit.
-export async function journalEditTurn(input) {
+export async function journalEditTurn(input, report = null) {
   const { db, uid, context, contextRef, userText, turnId, replyTo, canWrite, now = Date.now() } = input;
   const text = userText.trim();
   const prior = priorJournalTurn(input);
@@ -105,7 +136,7 @@ export async function journalEditTurn(input) {
   }
   const accepted = yes.test(text) && /(?:want me to|should i|shall i|like me to) (?:record|save|log) [^?]+\?$/i.test(prior?.answer || '')
     && !/\b(?:review|tasting|recipe|also|and|or)\b/i.test(prior.answer);
-  const grindEdit = grindRequest(accepted ? 'log that' : text, context.selectedBrew ? prior?.previous : '');
+  const grindEdit = report || grindRequest(accepted ? 'log that' : text, context.selectedBrew ? prior?.previous : '');
   const score = prior?.flight && cupRating(text, true);
   const reviewEdit = score ? { field: 'rating', value: score.value } : reviewCorrection(text);
   const selected = score && prior.flight.cups.find(cup => cup.label === score.label);
@@ -130,6 +161,7 @@ export async function journalEditTurn(input) {
   const current = user.collection('reviewThreads').doc('latestJournalEdit');
   const identity = canonicalHash({ thread, text, coffee: contextRef.coffeeRef || null, launch: contextRef.launchItem?.ref || null });
   const resolved = selected ? { tastingId: selected.id, flight: prior.flight } : request && await targetForEdit(input, prior, reviewEdit);
+  if (report && (!resolved?.sessionId || reviewEdit || resolved.previousGrind != null)) return null;
   try {
     return await db.runTransaction(async tx => {
       const [saved, previous] = await Promise.all([tx.get(record), tx.get(current)]);
@@ -192,6 +224,7 @@ export async function journalEditTurn(input) {
         return recordCup('undone', previousGrind ? 'Restored the logged grind to ' + previousGrind + '.' : 'Removed the grind correction from this brew.', restored);
       }
       const grinder = event.plan?.grinder || context.rotationSnapshot?.setup?.grinder;
+      if (report && (event.actualGrind || !reportMatchesGrinder(report, event.plan?.grinder))) return null;
       if (!validGrind(grind, grinder)) {
         const hint = grind && grinder === 'fellow-ode-gen2' ? ' The Ode uses whole numbers, .2 and .6.' : '';
         return recordCup('askGrind', 'What grind setting did you use for this cup?' + hint, event);

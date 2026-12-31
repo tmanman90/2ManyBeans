@@ -8,6 +8,7 @@ import { buildRuphusContext } from '../api/_lib/ruphusContext.js';
 import { buildDynamicEvidenceBlock } from '../api/_lib/ruphusPrompt.js';
 import { firestoreReaders } from '../api/ruphus-agent.js';
 import { manualSourceRecipeView } from '../src/lib/manualSourceRecipeView.js';
+import { buildManualSourceGrindEnvelope } from '../src/lib/manualSourceProjection.js';
 import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { proposalHandoff } from '../api/_lib/ruphusOrchestrator.js';
@@ -37,7 +38,7 @@ test('accepted taste tests name the real change, even when source metadata diffe
   const kalita = wave(bean, '185', 20);
   for (const [source, slot, control, value, expected] of [
     [v60, 'v60_hot', 'grind', '6.6', /grind from 7 to 6\.6/],
-    [kalita, 'kalita_hot', 'grind', '7', /grind from 6\.6 to 7/],
+    [kalita, 'kalita_hot', 'grind', '7', /grind from 7\.2 to 7/],
     [kalita, 'kalita_hot', 'temperature', 91, /uses 91°C/],
     [v60, 'v60_hot', 'water', 310, /20 g of coffee and 310 g of water/],
     [kalita, 'kalita_hot', 'water', 315, /20 g of coffee and 315 g of water/],
@@ -179,6 +180,39 @@ test('light Wave default follows roast, not origin or process, with an independe
     }
     assert.ok(grind(wave({ ...bean, beanResearch: { densityEstimate: 'high' } }, size)) < grind(base));
   }
+});
+
+test('GLITCH starts both Waves on the same dial across doses and preserves each bean adjustment', () => {
+  const bean = { roastLevel: 'Light', process: 'Washed' };
+  for (const dose of [12, 15, 20, 23.3]) {
+    const large = wave(bean, '185', dose);
+    assert.equal(large.grindSize.setting, '7');
+    assert.equal(large.sourceLineage.grindAdaptation.baselineMicrons, 800);
+    assert.equal(large.sourceProjection.sourceSnapshot.appGrindMicrons, 735);
+    for (const hints of [{}, { process: 'Natural' }, { bagNotes: 'Slow drawdown and lots of fines' }, { beanResearch: { densityEstimate: 'high' } }]) {
+      const coffee = { ...bean, ...hints };
+      assert.deepEqual(wave(coffee, '185', dose).grindSize, wave(coffee, '155', 15).grindSize);
+    }
+  }
+});
+
+test('only a reproducible, untouched previous GLITCH 185 dial is eligible to refresh', () => {
+  const bean = { roastLevel: 'Light', process: 'Washed' };
+  const evidence = normalizeRecipeEvidence(bean);
+  const intent = buildExtractionIntent(evidence);
+  const current = { ...wave(bean, '185', 20), generatedAt: '2026-12-01', grinder: 'fellow-ode-gen2' };
+  const previous = buildManualSourceGrindEnvelope({ ...current.sourceLineage.grindAdaptation, baselineMicrons: 735, intent });
+  const old = { ...current, grindSize: previous.grindSize, sourceLineage: { ...current.sourceLineage, grindAdaptation: previous.grindAdaptation } };
+  const check = (fields, coffee = bean) => shouldRefreshKalitaDefault(coffee, { ...old, ...fields }, intent, evidence);
+  assert.equal(old.grindSize.setting, '6.2');
+  assert.ok(check({}));
+  assert.equal(check(current), false);
+  for (const fields of [{ generatedAt: undefined }, { recipePreview: {} }, { ratioIntent: {} }, { steps: [{ action: 'adjusted' }] },
+    { grindSize: { ...old.grindSize, setting: '6.6' } }, { sourceLineage: { ...old.sourceLineage,
+      grindAdaptation: { ...previous.grindAdaptation, userAdjusted: true } } }]) assert.equal(check(fields), false, Object.keys(fields).join(','));
+  for (const source of ['apply', 'promote']) assert.equal(check({}, {
+    ...bean, activeRevisionIds: { kalita_hot: 'saved' }, recipeProvenance: { kalita_hot: { source, revisionId: 'saved' } },
+  }), false);
 });
 
 test('a generic light Wave cache can refresh only when its previous settings and provenance are untouched', () => {

@@ -1,6 +1,33 @@
 import { matchingTimingEvents, timingContextFromRecipe } from '../../src/lib/brewTimingMemory.js';
-import { brewKey, cupFacts, isBrewed, journalSlot, recipeWithGrind, validGrind } from '../../src/lib/brewJournal.js';
+import { brewGrind, brewKey, cupFacts, isBrewed, journalSlot, recipePlan, recipeWithGrind, validGrind } from '../../src/lib/brewJournal.js';
 import { normalizeTimingHistory } from '../../src/lib/brewTimingMemory.js';
+
+// Prioritize a like-for-like cup. If the only comparison is a different
+// size or variant, show that difference without offering it as the current
+// recipe or feeding it to the recipe editor.
+export function priorCupComparison(current, rows) {
+  const cup = current?.cup;
+  if (!cup || !current.completed || !current.coffeeId || !cup.brewer) return null;
+  const candidates = rows.filter(row => row.completed && row.coffeeId === current.coffeeId && row.cup?.brewer
+    && row.sessionId !== current.sessionId && Date.parse(row.cup.brewedAt) < Date.parse(cup.brewedAt))
+    .sort((a, b) => Date.parse(b.cup.brewedAt) - Date.parse(a.cup.brewedAt));
+  const prior = candidates.find(row => row.cup.brewer === cup.brewer && row.cup.doseGrams === cup.doseGrams)
+    || candidates.find(row => row.cup.brewer === cup.brewer)
+    || candidates.find(row => current.slotKey && row.slotKey === current.slotKey)
+    || candidates.find(row => current.device && row.device === current.device);
+  if (!prior) return null;
+  const describe = row => {
+    const { brewer, doseGrams, planned, reportedGrind, elapsedSeconds, pouredGrams } = row.cup;
+    const dial = brewGrind({ actualGrind: reportedGrind, plan: planned });
+    return { brewer, doseGrams, elapsedSeconds, pouredGrams,
+      ...(dial ? { dial, grinder: planned?.grinder } : {}),
+      ...(planned?.name ? { recipe: planned.name } : {}),
+      ...(planned?.waterG ? { recipeWaterG: planned.waterG } : {}),
+      ...(row.cup.pours?.length ? { pours: row.cup.pours.length } : {}) };
+  };
+  return { current: describe(current), earlier: describe(prior),
+    earlierTasting: prior.feedback?.[0]?.slice(0, 240) || null };
+}
 
 // Keep the timer plan out of the measured values, including when the
 // earlier cup happened to use today's suggested setting.
@@ -55,9 +82,10 @@ function journalEvidence(attempt, tastings) {
       review.changeTomorrow && 'Next time: ' + review.changeTomorrow].filter(Boolean).join(' · ').slice(0, 600)).filter(Boolean);
   const snapshot = row.snapshot && timer.actualGrind && validGrind(timer.actualGrind, timer.plan?.grinder)
     ? recipeWithGrind(row.snapshot, timer.actualGrind, timer.plan?.grinder, { forSave: false }) : row.snapshot;
+  const plan = timer.plan || (row.snapshot && row.snapshot.coffeeGrams === timer.doseGrams ? recipePlan(row.snapshot) : null);
   return { ...row, snapshot, completed: true, dose: timer.doseGrams,
     water: timer.scaleSummary?.finalWaterG, grind: timer.actualGrind, actualElapsedMs: timer.actualElapsedMs,
-    sessionId: timer.sessionId, cup: cupFacts(timer), feedback, notes: feedback.join(' | ') };
+    sessionId: timer.sessionId, cup: cupFacts({ ...timer, plan }), feedback, notes: feedback.join(' | ') };
 }
 
 // Read-time projection only. Attempt.dose binds the saved source for optimistic

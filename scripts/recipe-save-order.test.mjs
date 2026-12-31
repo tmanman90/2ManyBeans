@@ -9,6 +9,9 @@ import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/technique
 import { generateV60Recipe, generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 import { buildSourceContextHash } from '../src/lib/sourceInsights.js';
 import { generateKalitaRecipe } from '../src/lib/kalitaAdapter.js';
+import { generateKalitaHotForBean } from '../src/lib/kalitaGeneration.js';
+import { buildManualSourceGrindEnvelope } from '../src/lib/manualSourceProjection.js';
+import { normalizeRecipeEvidence } from '../src/lib/recipeEvidence.js';
 import { buildExtractionIntent } from '../src/lib/extractionIntent.js';
 import { generateSd1Recipe } from '../src/lib/sd1Generation.js';
 import { createMemoryCommandStore } from '../api/_lib/ruphusCommandService.js';
@@ -489,6 +492,28 @@ test('recipe saves', async (t) => {
       await page.getByRole('button', { name: 'Start brew timer' }).waitFor();
       assert.ok(!await page.evaluate(() => window.__checkedPlan));
       assert.equal(saved().handBrewRecipes.kalita.generatedAt, '2026-12-25T00:00:00.000Z');
+    });
+
+    await t.test('opening a previous GLITCH 185 default updates its dial once and keeps the dose and pours', async sub => {
+      let expected;
+      const { saved, launch } = await seedOpen(sub, 'kalita', (sourceContextHash, bean) => {
+        const evidence = normalizeRecipeEvidence(bean, bean.beanResearch);
+        const intent = buildExtractionIntent(evidence);
+        expected = generateKalitaHotForBean({ intent, evidence, configuration: { size: '185', dose: 20, grinder } });
+        const prior = buildManualSourceGrindEnvelope({ ...expected.sourceLineage.grindAdaptation, baselineMicrons: 735, intent });
+        const recipe = { ...expected, sourceContextHash, userCoffeeGrams: 20, generatedAt: '2026-12-25T00:00:00.000Z', grinder,
+          grindSize: prior.grindSize, sourceLineage: { ...expected.sourceLineage, grindAdaptation: prior.grindAdaptation } };
+        assert.notEqual(recipe.grindSize.setting, expected.grindSize.setting);
+        return { handBrewRecipes: { kalita: recipe } };
+      });
+      const card = () => saved().handBrewRecipes.kalita;
+      await until(() => card().grindSize.setting === expected.grindSize.setting, 'old Wave dial updated');
+      assert.equal(card().userCoffeeGrams, 20);
+      assert.deepEqual(card().sourceProjection.stages, expected.sourceProjection.stages);
+      const revision = saved().activeRevisionIds.kalita_hot;
+      await launch();
+      assert.equal(card().grindSize.setting, expected.grindSize.setting);
+      assert.equal(saved().activeRevisionIds.kalita_hot, revision);
     });
 
     await t.test('an untouched light Wave upgrades once, resizes in either direction and reopens at the chosen dose', async (sub) => {

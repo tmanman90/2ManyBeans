@@ -39,6 +39,7 @@ export function brewMatch(brew, name, rating = 0, repeat = false) {
     beanId: brew.beanId, sessionId: brew.sessionId, name,
     brewer: brewerName(brew), date: brew.createdAt, dose: brew.doseGrams, rating,
     grind: brew.actualGrind || null, repeat,
+    ...(!brew.actualGrind && brew.plan?.grind ? { recipeGrind: brew.plan.grind } : {}),
   };
 }
 

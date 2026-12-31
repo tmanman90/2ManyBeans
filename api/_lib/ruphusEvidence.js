@@ -1,6 +1,6 @@
 import { projectBrewEvidence } from './ruphusBrewEvidence.js';
 import { canonicalHash, clone } from '../../src/lib/ruphus/contracts.js';
-import { SLOT_DISPLAY } from '../../src/lib/brewSlots.js';
+import { methodFocusName, SLOT_DISPLAY } from '../../src/lib/brewSlots.js';
 import { savedRecipeSlots } from '../../src/lib/ruphus/legacyRecipeResolver.js';
 import { formatBrewContext, isMilkDrink, snapshotBrewContext } from '../../src/lib/brewContext.js';
 import { daysSinceRoast, effectivePeakEnd, getPeakStatus } from '../../src/lib/peakStatus.js';
@@ -27,14 +27,6 @@ const daysAgo = (value, now = Date.now()) => { const date = asDate(value); retur
 const slotDisplay = SLOT_DISPLAY;
 const LEDGER_FIELDS = Object.freeze(['kind', 'status', 'summary', 'windowDays', 'count', 'at', 'namedCoffees', 'coffee', 'evidence', 'methodFocus']);
 const COFFEE_FIELDS = Object.freeze(['name', 'roaster', 'origin', 'process']);
-const METHOD_FOCUS_NAMES = new Set(Object.values(SLOT_DISPLAY));
-const methodFocusName = (value) => {
-  const displayName = text(value);
-  return METHOD_FOCUS_NAMES.has(displayName)
-    || /^(?:hot|iced) Switch (?:02|03)$/.test(displayName)
-    || /^(?:hot|iced) Kalita (?:155|185)$/.test(displayName)
-    ? displayName : null;
-};
 const RECIPE_CONFIGURATION_FIELDS = Object.freeze(['method', 'device', 'mode', 'variant', 'v60Variant', 'v60Size', 'kalitaSize', 'size']);
 const SOURCE_CONFIGURATION_FIELDS = Object.freeze(['device', 'variant', 'mode', 'size', 'model', 'filter', 'material']);
 const byteLength = (value) => new TextEncoder().encode(value).byteLength;
@@ -375,7 +367,7 @@ export function summarizeEvidence(kind, records = [], { windowDays = DEFAULT_HIS
     return { kind, status: 'empty', summary: `No ${kind} in the ${scope}.`, windowDays };
   }
   const summary = values.slice(0, 4).map((record) => {
-    const method = slotDisplay[record.slotKey || record.slot || record.method] || record.method || record.device || '';
+    const method = record.cup?.brewer || slotDisplay[record.slotKey || record.slot || record.method] || record.method || record.device || '';
     const date = daysAgo(record.date || record.createdAt || record.updatedAt, now);
     const age = date == null ? '' : `${date} days ago`;
     const temperature = typeof record.temperature === 'number' ? `${record.temperature}°` : record.temperature && typeof record.temperature === 'object' && Number.isInteger(record.temperature.offsetF) ? `machine default ${record.temperature.offsetF >= 0 ? '+' : ''}${record.temperature.offsetF}°F` : null;
@@ -383,7 +375,10 @@ export function summarizeEvidence(kind, records = [], { windowDays = DEFAULT_HIS
     const ratio = espresso && record.ratio != null
       ? `1:${String(record.ratio).replace(/^1:/, '')}`
       : null;
-    const numbers = [record.dose != null ? `${record.dose}g` : record.doseGrams != null ? `${record.doseGrams}g in` : null, record.water != null ? `${record.water}g` : record.yieldGrams != null ? `${record.yieldGrams}g out` : null, ratio, typeof record.grind === 'string' ? record.grind : null, temperature, record.drawdown || null, record.notes || record.note || null].filter(Boolean).join(', ');
+    const grind = record.cup?.reportedGrind ? 'reported grind ' + record.cup.reportedGrind
+      : record.cup?.planned?.grind ? 'recipe grind ' + record.cup.planned.grind
+        : typeof record.grind === 'string' ? record.grind : null;
+    const numbers = [record.dose != null ? `${record.dose}g` : record.doseGrams != null ? `${record.doseGrams}g in` : null, record.water != null ? `${record.water}g` : record.yieldGrams != null ? `${record.yieldGrams}g out` : null, ratio, grind, temperature, record.drawdown || null, record.notes || record.note || null].filter(Boolean).join(', ');
     if (kind === 'brews') return ['BREW', record.snapshot ? (record.completed ? 'completed' : 'not completed') : null, method, age, numbers].filter(Boolean).join(' — ');
     if (kind === 'tastings') {
       const measured = reportedMeasurements(record);

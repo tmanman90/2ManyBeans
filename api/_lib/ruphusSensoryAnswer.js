@@ -1,3 +1,42 @@
+// A first report of a dull cup is not enough to pick a grind direction.
+// Leave questions, edit requests, prior answers and specific symptoms alone.
+export function unclearFlavorOpening({ selectedBrew, userText = '', conversation = [], currentCupReport } = {}) {
+  return Boolean(selectedBrew && !currentCupReport && !conversation?.some(turn => turn.role === 'user')
+    && /\b(?:flat(?![- ]bottom)|muted|dull|(?:missing|lost|less|lack\w*)\b.*\b(?:bright\w*|acid\w*|flavou?r|clarity|aroma|top notes?))\b/i.test(userText)
+    && !/\?|\b(?:not|never|isn['’]t|wasn['’]t|why|how|what|should|want|change|adjust|save|log|try|make|show|recommend|update|grind|clicks?|sweet|sour|bitter|harsh|dry\w*|astringent|sharp|slow|fast|thin|body|full|weak|watery|finish|after ?taste|compare|yesterday|earlier|better|worse)\b/i.test(userText));
+}
+
+// Reuse the existing single response check. Give the model a chance to
+// apply the data it read. Never splice a taste or a number into its reply.
+export function cupFeedbackCorrection(context, reply, reads) {
+  if (!context?.selectedBrew || context.conversation?.some(turn => turn.role === 'user')) return '';
+  const comparison = reads.flatMap(read => read.result?.recentBrews || []).find(cup => cup?.selected)?.comparison;
+  if (unclearFlavorOpening(context)) {
+    const { current, earlier } = comparison || {};
+    const settings = [current?.dial?.setting, earlier?.dial?.setting];
+    const numbers = reply.match(/\d+(?:\.\d+)*/g) || [];
+    const missingDials = current?.grinder && current.grinder === earlier?.grinder
+      && settings.every(Boolean) && settings[0] !== settings[1] && !settings.every(dial => numbers.includes(dial.split(' ')[0]));
+    if (!reply.includes('?') || missingDials || /\b(?:try|go|move|grind|click|step) (?:one (?:click|step) |a little )?(?:finer|coarser)\b/i.test(reply)) {
+      return ' The flavor report alone cannot establish grind direction. Give both dial settings from the selected brew comparison if known and compatible, labeling any recipe targets. Ask one short taste question and wait. No recommendation yet.';
+    }
+  }
+  if (comparison?.earlierTasting && /\b(?:better|worse|still)\b/i.test(context.userText)
+    && /\b(?:flat|muted|weak|watery|thin|sour|bitter|drying|sweet)\b/i.test(context.userText)
+    && !/\b(?:previous|prior|earlier|yesterday|last (?:cup|brew|time)|before)\b|\d\/5/i.test(reply)) {
+    return ' Anchor the comparison in one detail from the earlier linked review, preferably a flavor or the rating. Clearly identify it as the previous cup. Keep the follow-up specific to today.';
+  }
+  return '';
+}
+
+// Body with a quiet top or a fading finish is a more specific observation
+// than "muted". It supports coaching, not a conclusion about extraction.
+export function hasBodyAndFadingFlavor(text = '') {
+  if (/\?|\b(?:if|maybe|might|unsure|not sure|no body|little body|lacks? body|without body|no weight)\b/i.test(text)) return false;
+  return /\b(?:body|mouthfeel|weight|full[- ]bodied|round|syrupy)\b/i.test(text)
+    && /\b(?:(?:no|not much|missing|lost|little|lacks?|short|muted|faint|less|barely any)\s+(?:the |any )?(?:after ?taste|finish|top notes?|brightness|acidity|clarity|aroma)|(?:after ?taste|finish|flavou?r|brightness|acidity|top notes?) (?:was |is |felt )?(?:gone|short|flat|muted|missing|fad(?:es?|ed)|disappears?|drops? off))\b/i.test(text);
+}
+
 // This permits a review, never a saved-recipe mutation. Both readiness paths
 // must recognize the same answers to the assistant's sensory clarification.
 export function answeredSensoryClarifier(userText = '', conversation = []) {
@@ -9,5 +48,10 @@ export function answeredSensoryClarifier(userText = '', conversation = []) {
   // A negated symptom alone is not a diagnosis; a contrasting positive
   // symptom ("not sour, just bitter") still answers the question.
   const positive = text.replace(/\b(?:not|never|wasn['’]t|isn['’]t|didn['’]t taste)\s+(?:(?:really|very|at all|particularly)\s+)*(?:sweet|clean|sour|sharp|muted|bitter|harsh|dry|astringent)\b/gi, '');
-  return /\b(?:sweet|clean|sour|sharp|muted|bitter|harsh|dry|astringent)\b/i.test(positive);
+  if (/\b(?:sweet|clean|sour|sharp|bitter|harsh|dry|astringent)\b/i.test(positive)) return true;
+  // "Muted" can clarify an earlier complaint about dilution. Repeating
+  // "muted" alone gives no direction for a change in extraction.
+  const complaint = conversation.findLast(message => message?.role === 'user')?.content || '';
+  return /\bmuted\b/i.test(positive) && /\b(?:watered down|watery|thin|weak|diluted)\b/i.test(complaint)
+    && !/\b(?:not|wasn['’]?t|never) (?:really |too )?(?:watered down|watery|thin|weak|diluted)\b/i.test(complaint);
 }

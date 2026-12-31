@@ -2,6 +2,12 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2026-12-31 Keep the grinder setting with the cup
+
+The timer records the planned grind. Only the person brewing can confirm the dial. Keep both values when the saved recipe changes. Compare the same brewer and dose first. Different Wave sizes and lift rules make elapsed time alone unreliable.
+
+Check an evidence read, a mixed tasting and grind report, then Undo. Reload between turns. The app once dropped a Switch without a recorded size and silently returned to Classic V60. Both sides now use the same method names.
+
 ## 2026-12-29 Three brewers can use one bean
 
 Use the timer session to identify a brewed cup. A coffee ID alone collapses three pours of one bean into one target. Test the same bean on a V60, a Switch and a Wave, then repeat with an empty inventory at a café. Read back every review after saving. Change the middle rating and check the other two again. A stale timer match must stop the whole save.

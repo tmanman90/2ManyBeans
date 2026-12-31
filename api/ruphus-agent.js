@@ -5,9 +5,10 @@ import { buildRuphusContext } from './_lib/ruphusContext.js';
 import { createRuphusTools } from './_lib/ruphusTools.js';
 import { historyTurn } from './_lib/ruphusHistory.js';
 import { flightTurn } from './_lib/ruphusFlight.js';
-import { journalEditTurn } from './_lib/ruphusJournalEdit.js';
+import { journalEditTurn, prepareCupReport } from './_lib/ruphusJournalEdit.js';
 import { reviewTurn, emitJournalResult } from './_lib/ruphusReview.js';
 import { includeTimerBrews } from './_lib/ruphusBrewEvidence.js';
+import { repeatSelectedCup } from './_lib/ruphusAppAction.js';
 import { readBrew } from './_lib/brewJournal.js';
 import { journalSlot, cupFacts } from '../src/lib/brewJournal.js';
 import { runRuphusTurn } from './_lib/ruphusOrchestrator.js';
@@ -24,7 +25,7 @@ import { isAgentAccessAllowed, isMutationAllowed, normalizeTelemetryUsage, persi
 import { normalizeAgentSession, prepareSession, sessionAge } from '../src/lib/ruphus/session.js';
 import { boundLedger, MAX_LEDGER_BYTES } from './_lib/ruphusEvidence.js';
 import { resolveEspressoRecipe, espressoSetupKey } from '../src/lib/espressoRecipes.js';
-import { answeredSensoryClarifier as hasSensoryAnswer } from './_lib/ruphusSensoryAnswer.js';
+import { answeredSensoryClarifier as hasSensoryAnswer, hasBodyAndFadingFlavor } from './_lib/ruphusSensoryAnswer.js';
 
 export const allowedAgentUids = () => new Set(String(process.env.RUPHUS_AGENT_V3_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean));
 function writeFrame(res, frame) { res.write(`${JSON.stringify(frame)}\n`); }
@@ -292,7 +293,7 @@ export function deriveProposalReadiness({ conversation = [], ledger = null, user
   const weaknessOnly = /^\s*(?:it\s+(?:was|is)\s+)?(?:watery|weak|flat|hollow|thin|diluted|washed out)\s*[.!?]?\s*$/i.test(userText);
   const answeredSensoryClarifier = weaknessOnly && unresolvedSensoryQuestion || hasSensoryAnswer(userText, conversation);
   const diagnosisReady = groundedEvidence && !refusalOrExploration
-    && ((resolvedSensory || answeredSensoryClarifier) || previousRecommendation && explicitRequest);
+    && ((resolvedSensory || answeredSensoryClarifier || hasBodyAndFadingFlavor(userText)) || previousRecommendation && explicitRequest);
   const userAgreed = !refusalOrExploration && (explicitRequest || diagnosisReady);
   return { diagnosisReady, userAgreed };
 }
@@ -531,12 +532,21 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     const journalInput = { db, uid, turnId, context, contextRef: effectiveContextRef, userText, conversation: suppliedConversation,
       priorSession: replay.stale ? null : activeSession, previousTurn: previous,
       replyTo: req.body.replyTo, timeZone: req.body.timeZone, canWrite: enabledProposalActions(uid).includes('apply_proposal') };
-    const journal = !req.body.hasPhoto && (await flightTurn({ ...journalInput, flightReply: req.body.flightReply, signal: req.signal })
+    let journal = !req.body.hasPhoto && (await flightTurn({ ...journalInput, flightReply: req.body.flightReply, signal: req.signal })
       || await journalEditTurn(journalInput)
+      || (!replay.stale && await repeatSelectedCup(context, tools))
       || await historyTurn(journalInput) || await reviewTurn(journalInput));
+    const report = !journal && !req.body.hasPhoto && !replay.stale && prepareCupReport(journalInput);
+    // A dial-only report needs a receipt. If it comes with tasting feedback,
+    // deliver that same receipt alongside the checked coaching response.
+    if (report?.standalone) journal = await report.save();
     const directReply = journal && !journal.grindPreview;
+    const saveCupReport = report && !report.standalone ? report.save : null;
+    if (saveCupReport && context.selectedBrew) context.currentCupReport = report.grind;
     const turnResult = directReply ? emitJournalResult(journal, turnId, frame => writeFrame(res, frame))
-      : await runRuphusTurn({ turnId, context, userText: context.userText, tools, grindPreview: journal?.grindPreview, provider: createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: ruphusOutputLimit() }), signal: req.signal, emit: (frame) => { if (!firstFrameAt) firstFrameAt = Date.now(); writeFrame(res, frame); } });
+      : await runRuphusTurn({ turnId, context, userText: context.userText, tools, grindPreview: journal?.grindPreview, saveCupReport,
+        provider: createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: ruphusOutputLimit() }), signal: req.signal,
+        emit: (frame) => { if (!firstFrameAt) firstFrameAt = Date.now(); writeFrame(res, frame); } });
     // Streaming failures share HTTP 200 with successful turns. Keep logs
     // useful without copying any coffee, user, provider or message data.
     if (!turnResult.ok && turnResult.code !== 'turn_cancelled') {

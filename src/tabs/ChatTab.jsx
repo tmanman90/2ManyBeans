@@ -1966,9 +1966,11 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
                     onClick={() => onOpenSection?.('brews', { beanId: cup.beanId, sessionId: cup.sessionId })}
                     style={{ marginTop: 10, padding: '14px 16px', background: C.card, color: C.text, textAlign: 'left', width: '100%',
                       border: '1px solid ' + C.border, borderRadius: 16, cursor: 'pointer', ...typeScale.body, fontSize: brewSize(typeScale.body.fontSize) }}>
+                    {i === messages.length - 1 && msg.journalUndo?.kind === 'grind' && cup.grind &&
+                      <span style={{ display: 'block', ...typeScale.caption, color: C.greenText, fontWeight: 700, marginBottom: 4 }}>Saved to brew log</span>}
                     <span style={{ display: 'block', fontWeight: 700 }}>{cup.name}</span>
                     <span style={{ display: 'block', color: C.textMuted, fontSize: brewSize(14), margin: '4px 0' }}>
-                      {cup.brewer} · {cup.dose} g{cup.grind && ' · Grind ' + cup.grind}<br />
+                      {cup.brewer} · {cup.dose} g{cup.grind ? ' · Grind used ' + cup.grind : cup.recipeGrind && ' · Recipe grind ' + cup.recipeGrind}<br />
                       {new Date(cup.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                       {cup.rating > 0 && ' · ' + cup.rating + '/5'}
                     </span>
