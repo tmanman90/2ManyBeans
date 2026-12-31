@@ -41,6 +41,14 @@ export function recipePlan(recipe) {
   };
 }
 
+// A timer remembers the dial on the card it started with. A scale cannot
+// confirm that setting. Only an explicit choice or report can do that.
+export function brewGrind(event) {
+  const setting = event?.actualGrind || event?.plan?.grind;
+  if (!setting) return null;
+  return { setting: String(setting), basis: event.actualGrind ? 'reported' : 'recipe' };
+}
+
 // The editor works in dial values (or clicks), preserving the grinder's own
 // notation in recipes, history and the chat evidence.
 export function dialValue(value, grinder) {

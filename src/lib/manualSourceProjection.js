@@ -416,15 +416,15 @@ const GLITCH_WAVE_PATH = {
   third: 'Start with small circles, then pour straight down the center.',
 };
 
-// Match the existing 155 dial estimate without changing signed source records.
+// GLITCH supplied no dial setting for either paper size. Keep the original
+// signed records intact, including the older 185's generic Wave estimate.
+const GLITCH_WAVE_IDS = ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide'];
 export function sourceGrindBaseline(source) {
   if (finite(source?.grind?.microns)) return source.grind.microns;
   if (source?.equipment?.brewer === 'sd1') return SD1_CONFIGURATION.grindBaselineMicrons;
-  if (source?.id === 'glitch-origami-wave-155-2026') return GLITCH_CARD_GRIND_MICRONS;
+  if (GLITCH_WAVE_IDS.includes(source?.id)) return GLITCH_CARD_GRIND_MICRONS;
   return source?.appGrindMicrons ?? null;
 }
-
-const GLITCH_WAVE_IDS = ['glitch-origami-wave-155-2026', 'glitch-origami-wave-185-guide'];
 
 // The same printed kettle range applies to both Wave sizes. An explicit
 // setting must stay inside it, including on subsequent edits of a pinned cup.

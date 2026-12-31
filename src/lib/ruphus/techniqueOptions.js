@@ -30,6 +30,7 @@ import {
   MANUAL_SOURCE_PROJECTION_VERSION,
   ManualSourceProjectionError,
   buildManualSourceGrindEnvelope,
+  sourceGrindBaseline,
   glitchBedCue,
   glitchLiftWindow,
   projectManualSource,
@@ -437,7 +438,7 @@ function compatibleMethodEstimate(record) {
 
 function manualSourceGrindBaseline(record) {
   if (Number.isFinite(record.appGrindMicrons)) {
-    return { baselineMicrons: record.appGrindMicrons, baselineKind: 'app-estimate', baselineLabel: record.title };
+    return { baselineMicrons: sourceGrindBaseline(record), baselineKind: 'app-estimate', baselineLabel: record.title };
   }
   if (Number.isFinite(record?.grind?.microns)) {
     return { baselineMicrons: record.grind.microns, baselineKind: 'source-microns', baselineLabel: record.title };

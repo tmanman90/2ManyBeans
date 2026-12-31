@@ -156,3 +156,20 @@ export async function prepareControl({ args, context, uid, db, readers, resolveI
   }
   return present(target);
 }
+
+// An unchanged replay is navigation. A recipe proposal would require a
+// change, and could silently substitute the bean's current recipe.
+export async function repeatSelectedCup(context, tools) {
+  const cup = context.selectedBrew;
+  if (!cup || !tools.names.includes(CONTROL_TOOL)) return null;
+  const text = context.userText.trim().toLowerCase().replace(/\s+/g, ' ')
+    .replace(/^(?:(?:can|could|would) (?:you|we|i) |please |let['’]?s )+/, '')
+    .replace(/[, ]+(?:as logged|using (?:this|the) (?:log|brew log)|as is|with the same settings)[.?!]*$/, '')
+    .replace(/[.?!]+$/, '');
+  const repeat = /^(?:repeat|re-?brew|recreate|brew|make) (?:this|that|it)(?: (?:exact |same )?(?:cup|brew|one))?(?: again)?$/.test(text);
+  const ready = /^(?:get|set up|prepare) (?:this|that) (?:exact |same )?(?:cup|brew)(?: ready)? (?:so i can |to )(?:re-?brew|brew|make)(?: it)? again$/.test(text);
+  if (!ready && !(repeat && /repeat|re-?brew|recreate|again|exact|same/.test(text))) return null;
+  const result = await tools.call(CONTROL_TOOL, { action: 'repeat_brew', coffeeRef: cup.coffeeRef, method: null, grind: null });
+  if (!result.ok || tools.offeredControl?.card?.kind !== 'repeat_brew') return null;
+  return { text: controlInstructions.repeat_brew, appAction: tools.offeredControl.card };
+}

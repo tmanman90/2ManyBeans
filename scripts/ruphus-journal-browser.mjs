@@ -123,7 +123,7 @@ export async function journalBrowser({ test, page, button, input, account, read,
       }
       await screenshot('pour');
     }
-    await button('Finish brew').click();
+    await button(scale ? 'Dripper Lifted' : 'Finish brew').click();
     if (!scale) {
       await button('Try Again').waitFor();
       assert.equal(await recordCount(), 1);
@@ -138,6 +138,7 @@ export async function journalBrowser({ test, page, button, input, account, read,
     assert.equal(await recordCount(), 1);
     const cup = (await history.get()).docs[0].data();
     if (scale) {
+      await page.getByText('Recipe grind ' + cup.plan.grind, { exact: false }).waitFor();
       assert.equal(cup.scaleSummary.protocol, 'fake');
       assert.equal(cup.scaleSummary.perStep.length, 3);
       assert.ok(cup.scaleSummary.finalWaterG >= 235);
@@ -324,6 +325,28 @@ export async function journalBrowser({ test, page, button, input, account, read,
     assert.equal((await tastings.get()).size, 1);
     return { full: true, edited: true };
   }
+  if (id === 'uicupreport') {
+    await button('Chat with Ruphus').click();
+    await button('Full review').waitFor();
+    const opening = page.getByRole('region', { name: 'Selected brew' });
+    await opening.getByText('Recipe grind').waitFor();
+    await opening.getByText('8', { exact: true }).waitFor();
+    await screenshot('intro');
+    const result = await send('The cup is sweet and balanced with a long finish. I actually used 7.2 on my Ode.');
+    assert.equal(result.brewMatches?.[0]?.sessionId, yesterday.event.sessionId);
+    assert.equal(result.journalUndo?.kind, 'grind');
+    const link = page.getByRole('button', { name: /Grind used 7\.2.*View brew/ });
+    await link.waitFor();
+    await link.getByText('Saved to brew log').waitFor();
+    await screenshot('logged');
+    await page.getByRole('button', { name: /Undo.*grind/i }).click();
+    await page.getByText(/Removed the grind correction/).waitFor();
+    assert.ok(!(await history.doc(yesterday.event.sessionId).get()).data().actualGrind);
+    assert.ok(!(await history.doc(today.event.sessionId).get()).data().actualGrind);
+    assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
+    await screenshot('undo');
+    return { mixedFeedback: true, plan: true, undo: true };
+  }
   if (id === 'uicorrectgrind') {
     await button('Chat with Ruphus').click();
     await button('Full review').waitFor();
@@ -331,7 +354,7 @@ export async function journalBrowser({ test, page, button, input, account, read,
     assert.equal(result.brewMatches[0].sessionId, yesterday.event.sessionId);
     assert.equal(result.brewMatches[0].grind, '7.2');
     assert.equal((await tastings.get()).size, 0);
-    const receipt = () => page.getByRole('button', { name: /Grind 7\.2.*View brew/ });
+    const receipt = () => page.getByRole('button', { name: /Grind used 7\.2.*View brew/ });
     await receipt().waitFor();
     await screenshot('receipt');
     page = await relaunch();
@@ -367,7 +390,8 @@ export async function journalBrowser({ test, page, button, input, account, read,
     await button('Finish brew').click();
     await button('Done').click();
     const repeated = (await history.get()).docs.find(doc => ![yesterday.event.sessionId, today.event.sessionId].includes(doc.id))?.data();
-    assert.equal(repeated?.actualGrind, '7.6');
+    assert.equal(repeated?.plan.grind, '7.6');
+    assert.equal(repeated?.actualGrind, undefined);
     return { actuals: true, chat: true, attached: true, best: true };
   }
   await page.getByRole('button', { name: /Record grind/ }).click();

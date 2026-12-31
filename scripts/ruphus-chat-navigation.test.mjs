@@ -68,7 +68,8 @@ test('an exact single read reaches the provider and returns an app-owned link to
     assert.equal(evidenceReceived[0].brewGuidance.pours.length, 4);
     assert.match(evidenceReceived[0].brewGuidance.finish, /gaps/);
     assert.equal(evidenceReceived[0].temperatureGuidance.setting, '90°C');
-    assert.equal(evidenceReceived[0].grinderGuidance.oneClickFiner, 6.2);
+    assert.equal(Number(received.grindSize.setting), 7.2);
+    assert.equal(evidenceReceived[0].grinderGuidance.oneClickFiner, 7);
     assert.deepEqual(link, { coffeeId: saved.id, slotKey: slot, revisionId: null, sourceHash: local.hash, dose: 20 });
     assert.equal(resolveChatRecipe(link, [{ ...saved, id: 'b1' }, saved]).bean.id, 'b2');
   }

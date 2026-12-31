@@ -477,6 +477,47 @@ test('orchestrator buffers text, rejects premature proposal, and regenerates one
   const result = await runRuphusTurn({ turnId: 't1', context: base, userText: 'Go ahead and make that change.', provider, tools, emit: (frame) => frames.push(frame) });
   assert.equal(result.ok, true); assert.equal(frames.filter((frame) => frame.type === 'text_delta').length, 1); assert.equal(frames.find((frame) => frame.type === 'text_delta').text, 'Try one step finer than Ode 4.2.'); assert.equal(result.trace.regenerations.length, 1);
 });
+test('a failed, cancelled or blocked coaching turn never records a dial report', async () => {
+  let writes = 0;
+  for (const outcome of ['failed', 'cancelled', 'blocked', 'answered']) {
+    const context = structuredClone(base);
+    const abort = new AbortController();
+    const provider = { async runTurn() {
+      if (outcome === 'failed') throw new Error('provider offline');
+      if (outcome === 'cancelled') abort.abort();
+      return { text: outcome === 'blocked' ? 'I could not check that brew.' : 'Keep this setting if it tasted balanced.',
+        envelope: { intent: 'information', state: outcome } };
+    } };
+    const tools = createRuphusTools({ uid: 'u1', context });
+    await runRuphusTurn({ turnId: outcome, context, provider, tools, userText: 'Very sweet. I used 7 on my Ode.',
+      signal: abort.signal, saveCupReport: async () => { writes++; return null; } });
+    assert.equal(writes, outcome === 'answered' ? 1 : 0);
+  }
+});
+
+test('a vague opening gets a grounded taste question before a grind change', async () => {
+  const userText = 'This Kalita is missing the top layer of flavor like acidity and brightness';
+  const current = { grinder: 'fellow-ode-gen2', dial: { setting: '6.2', basis: 'recipe' } };
+  const earlier = { ...current, dial: { setting: '7', basis: 'recipe' } };
+  const recentBrews = [{ selected: true, comparison: { current, earlier } }];
+  for (const draft of ['Was the cup thin?', 'The recipes called for 6.2 and 7. Try one click finer.']) {
+    let calls = 0;
+    const context = { ...structuredClone(base), userText, conversation: [], selectedBrew: { brewer: 'Kalita Wave 185', coffeeRef: 'c1' } };
+    const tools = { ...createRuphusTools({ uid: 'u1', context }), call: async () => ({ coffeeRef: 'c1', recentBrews }) };
+    const answer = 'The 185 recipe called for 6.2 and the 155 for 7. Was the cup thin or full but muted?';
+    const provider = { async runTurn(input) {
+      calls++;
+      if (calls === 1) return { toolCalls: [{ callId: 'cups', name: 'read_coffee_evidence', args: { coffeeRef: 'c1' } }] };
+      if (calls === 2) return { text: draft };
+      assert.match(input.correctiveInstruction, /both dial settings/);
+      return { text: answer };
+    } };
+    const result = await runRuphusTurn({ turnId: 'opening', userText, context, provider, tools });
+    assert.equal(result.text, answer);
+    assert.deepEqual(result.trace.regenerations[0].triggers, ['CUP_CLARIFICATION']);
+    assert.equal(calls, 3);
+  }
+});
 test('orchestrator regenerates a reply that contradicts the user-locked brewer', async () => {
   let runs = 0;
   const context = { ...base, methodBinding: { status: 'locked', slot: 'kalita_hot', displayName: 'hot Kalita', source: 'M1' }, trace: { focusChanges: [], reads: [], regenerations: [] } };

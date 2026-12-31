@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRuphusTools } from '../api/_lib/ruphusTools.js';
 import { buildEspressoRecipe } from '../src/lib/espressoRecipes.js';
-import { controlInstructions, CONTROL_TOOL } from '../api/_lib/ruphusAppAction.js';
+import { controlInstructions, CONTROL_TOOL, repeatSelectedCup } from '../api/_lib/ruphusAppAction.js';
 import { normalizeAgentSession, inflateAgentSession } from '../src/lib/ruphus/session.js';
 import {
   APP_ACTION_CAPABILITY, APP_CONTROLS, GENERAL_ACTIONS, BAG_ACTIONS, CUP_ACTIONS, REVIEW_ACTIONS, RECIPE_ACTIONS, HISTORY_ACTIONS,
@@ -29,6 +29,28 @@ function harness({ capabilities = [APP_ACTION_CAPABILITY], binding, method, bean
   return { tools, reads: () => reads, act: (action, fields = {}) => tools.call(CONTROL_TOOL,
     { action, coffeeRef: 'c2', grind: null, method: null, ...fields }) };
 }
+
+test('only an unchanged repeat of the open cup bypasses the recipe editor', async () => {
+  const selectedBrew = { coffeeRef: 'c2' };
+  const offeredControl = { card: { kind: 'repeat_brew' } };
+  let calls = 0;
+  const tools = { names: [CONTROL_TOOL], offeredControl, call: async (name, args) => {
+    assert.equal(name, CONTROL_TOOL);
+    assert.deepEqual(args, { action: 'repeat_brew', coffeeRef: 'c2', method: null, grind: null });
+    calls++;
+    return { ok: true };
+  } };
+  for (const userText of ['Please repeat this cup.', 'Can we brew it again?', 'Get this exact cup ready so I can brew it again, using this log.']) {
+    assert.equal((await repeatSelectedCup({ userText, selectedBrew }, tools)).appAction, offeredControl.card);
+  }
+  for (const userText of ['Should I repeat it?', 'Do not repeat this cup', 'Repeat with 20g', 'Make this cup brighter',
+    'Repeat this brew but one click finer', 'How do I brew it again?', 'Repeat the last 155', 'Make this']) {
+    assert.equal(await repeatSelectedCup({ userText, selectedBrew }, tools), null, userText);
+  }
+  assert.equal(await repeatSelectedCup({ userText: 'Brew it again' }, tools), null);
+  assert.equal(await repeatSelectedCup({ userText: 'Brew it again', selectedBrew }, { ...tools, names: [] }), null);
+  assert.equal(calls, 3);
+});
 
 test('Older clients never get an unusable control. Every current control has a closed schema', async () => {
   const old = harness({ capabilities: [] });

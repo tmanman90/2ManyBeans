@@ -16,7 +16,7 @@ import { createPortal } from 'react-dom';
 import { X, Pause, Play, SkipForward, SkipBack, Check, Thermometer, History } from 'lucide-react';
 import { BrewActions } from './BrewActions';
 import { useReducedMotion } from 'framer-motion';
-import { brewLaunch, journalSlot, liftReference, recipePlan, timerHistoryContext } from '../lib/brewJournal';
+import { brewerName, brewGrind, brewLaunch, journalSlot, liftReference, recipePlan, timerHistoryContext } from '../lib/brewJournal';
 import { useBrewMemory } from '../hooks/useBrewMemory';
 import { C, fonts, shadows, radius, glass, type as typeScale } from '../styles/theme';
 import { m, spring } from '../lib/motion';
@@ -168,7 +168,7 @@ function CompletionScreen({ recipe, reportedGrind, totalElapsedMs, onStartTastin
       </div>
       <div style={{ ...typeScale.body, color: C.textMuted, margin: '4px 0 40px', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
         {[recipe?.coffeeGrams && recipe.coffeeGrams + ' g coffee', plan?.waterG && plan.waterG + ' g target'].filter(Boolean).join(' · ')}
-        {(reportedGrind || plan?.grind) && <div>{reportedGrind ? 'Grind used ' + reportedGrind : 'Planned grind ' + plan.grind}</div>}
+        {(reportedGrind || plan?.grind) && <div>{reportedGrind ? 'Grind used ' + reportedGrind : 'Recipe grind ' + plan.grind}</div>}
       </div>
       {saveState === 'saving' && <div style={{ ...typeScale.caption, color: C.textMuted, marginTop: -26, marginBottom: 20 }}>Saving brew…</div>}
       {saveState === 'saved' && <div style={{ ...typeScale.caption, color: C.greenText, marginTop: -26, marginBottom: 20 }}>Saved to Tasting · Brews</div>}
@@ -1550,10 +1550,10 @@ const BrewTimerShell = ({
         {phase === 'done' && (!recipe?.isIced || chilled) && scaleSummary && (
           <ScaleSummary
             summary={scaleSummary}
+            grind={brewGrind({ actualGrind: finishedCup?.actualGrind || reportedGrind, plan: recipePlan(recipe) })}
             lastCurve={lastCurve}
             totalElapsedMs={globalElapsedMs}
-            bean={bean}
-            device={recipe?.device}
+            brewer={brewerName(finishedCup || timingContext || recipe)}
             doseGrams={doseGrams}
             saveState={saveState}
             onRetrySave={persistCompletion}

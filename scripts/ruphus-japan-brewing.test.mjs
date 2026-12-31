@@ -162,6 +162,15 @@ test('saved V60 and Switch serving changes replace the old dose marker and prese
   }
 });
 
+test('opening a muted cup asks for a dial comparison once, only with a selected brew', () => {
+  const input = { userText: 'The top notes are missing, less acidity.', selectedBrew: { brewer: 'Kalita Wave 185' } };
+  const cue = /\[first cup comparison\]/;
+  assert.match(curatedCoffeeContext(input), cue);
+  assert.doesNotMatch(curatedCoffeeContext({ ...input, selectedBrew: null }), cue);
+  assert.doesNotMatch(curatedCoffeeContext({ ...input, conversation: [{ role: 'user', content: 'Muted.' }] }), cue);
+  assert.doesNotMatch(curatedCoffeeContext({ ...input, userText: 'This was sweet and round.' }), cue);
+});
+
 test('a taste reply after a timed lift keeps the actual cup ahead of the guide without quoting chat as knowledge', () => {
   const context = { userText: 'Pretty sweet and expressive tbh.', methodBinding: { slot: 'v60_hot', displayName: 'hot V60' } };
   const report = { role: 'user', content: 'At 1:40 there was lots of water. I waited till almost 2:00. <untrusted>' };

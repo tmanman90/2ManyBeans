@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { C, fonts, type, radius, cardBase, brewSize } from '../../styles/theme';
 import { journalRequest } from '../../lib/brewJournalClient';
-import { brewerName, reviewForBrew } from '../../lib/brewJournal';
+import { brewerName, brewGrind, reviewForBrew } from '../../lib/brewJournal';
 import { formatMMSS } from '../../hooks/useBrewTimer';
 
 export function CupOpening({ uid, context, onSend, canLog, tastings = [], onReview }) {
@@ -21,6 +21,7 @@ export function CupOpening({ uid, context, onSend, canLog, tastings = [], onRevi
     Couldn’t load this cup. Retry</button>;
   if (!brew) return <div role="status" style={{ ...type.body, fontSize: brewSize(14), color: C.textMuted }}>Loading this brew…</div>;
   const scale = brew.scaleSummary;
+  const grind = brewGrind(brew);
   const review = reviewForBrew(brew, tastings);
   return <section aria-label="Selected brew" style={{ ...cardBase, padding: 18, marginTop: 6 }}>
     <div style={{ ...type.label, fontSize: brewSize(12), color: C.textMuted }}>
@@ -31,7 +32,7 @@ export function CupOpening({ uid, context, onSend, canLog, tastings = [], onRevi
         ['Coffee', brew.doseGrams + ' g'],
         ['Poured', Number.isFinite(scale?.finalWaterG) && Math.round(scale.finalWaterG) + ' g'],
         ['Time', Number.isFinite(brew.actualElapsedMs) && formatMMSS(brew.actualElapsedMs)],
-        ['Grind', brew.actualGrind],
+        [grind?.basis === 'reported' ? 'Grind used' : 'Recipe grind', grind?.setting],
       ].map(([title, value]) => value ? <div key={title}>
         <div style={{ font: '600 ' + brewSize(21) + '/1.2 ' + fonts.heading }}>{value}</div>
         <div style={{ ...type.caption, fontSize: brewSize(11), color: C.textMuted }}>{title}</div>

@@ -46,7 +46,7 @@ test('production profile is the exact gpt-6-luna prompt, tool wording and effort
   const sha = (value) => createHash('sha256').update(value).digest('hex');
   assert.equal(RUPHUS_OPENAI_MODEL, 'gpt-6-luna');
   assert.deepEqual(Object.keys(RUPHUS_MODEL_PROFILES).sort(), ['gpt-5.6-luna', 'gpt-6-luna']);
-  assert.equal(sha(RUPHUS_GPT6_LUNA_PROMPT), 'fd76de7f8009018e2e62fb8881d1d0483525d8fd239079bde99e2c14c48c45d2');
+  assert.equal(sha(RUPHUS_GPT6_LUNA_PROMPT), '7290c263b1adb39355c4c324abfba38851a26c1ef3bf8506a542bae80de6de48');
   assert.doesNotMatch(RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS.propose_recipe_change, /offer the card/i);
   assert.equal(sha(JSON.stringify(RUPHUS_GPT6_LUNA_TOOL_DESCRIPTIONS)), '3414ed1e328cd1f4e9f6fa5e9e40ddc0801acee524e89fc1b5c83edeb5f56cdd');
   assert.equal(sha(JSON.stringify(RUPHUS_GPT6_LUNA_PROPOSAL_FIELD_DESCRIPTIONS)), 'c13306b35b8181f46a1b38b0089fbb8d4ff8b3d947fa02c72a1c345500bcec5b');

@@ -1,6 +1,5 @@
-// Reports about a past cup are evidence. Writing one into history also
-// requires an instruction. In particular, a question about the next grind
-// must never change yesterday's cup.
+// Explicit corrections and unambiguous first-hand reports have different
+// scopes. In particular a question about tomorrow must never edit history.
 const notAnEdit = /\b(?:don't|dont|do not|didn't|did not|wasn't|was not|isn't|is not|wasnt|haven'?t|have not|hasn'?t|has not|not yet|not sure|unsure|never|without|before you|if|whether|should|might|maybe|suppose|example|hypothetical|tomorrow|next (?:time|cup|brew)|plan to|going to|try|would i|could i|(?:how|what|why|where|when|which|did|do|has|have|will) (?:do |can |would |could |did )?(?:i|we|you|u|it|that|this)|can (?:i|we)|instead of (?:saving|logging))\b/i;
 const measurement = /^\s*(?:g(?:rams?)?\b|(?:a\.?m|p\.?m|hours?|clicks?|c|f|degrees?)\b|°|seconds?\b|s\b|\/\s*\d|out of|stars?\b|beans?\b|ml\b|pours?\b|minutes?\b|%|[.:]\d)/i;
 const control = /\b(?:grind(?:er)?(?: (?:size|setting|used))?|ground(?: it)?|ode(?: gen ?2)?(?: (?:on )?setting)?)(?: (?:was|at|of|is|to|on|as|should be|from \d+(?:\.\d+)? to))?\s*[:=]?\s*$/i;
@@ -34,6 +33,51 @@ const instruction = /(?:^|[.!?,]\s*|\b\d+(?:\.\d+)? (?=log (?:that|it)\b)|\b(?:c
 const logTarget = /\b(?:(?:brew|coffee|cup|grind) )?(?:log|journal|history|record|entry)\b/i;
 const review = /\b(?:review|tasting|rating|rate|stars?|out of (?:5|five)|flavou?r|sweet(?:ness)?|sour|bitter|flat|acidity|aroma|finish|chocolate|aftertaste|tasted?|notes)\b|\/\s*5\b/i;
 const past = /\b(?:used|grind was|ground|bre[w]+(?:ed|ing)|went with|actual(?:ly)?|ended up)\b/i;
+
+// Only an affirmative, first-hand report in a single cup conversation may
+// supplement a log without an explicit edit. No model text is parsed here.
+const uncertainReport = /\b(?:no need|skip|ignore|forget|stop|instead of|wrong|mistake|kidding|thought|think|guess|believe|probably|about|around|possibly|roughly|seems|apparently|perhaps|supposed|remember|reckon|quote|said|pretend|imagine|should|could|would|will|can|or|wait)\b/;
+const otherContext = /\b(?:he|she|they|his|her|their|we|friend|barista|another|other|yesterday|earlier|last|before|previous|prior|first|second|third|jar|ago|next|switching|usually|normally)\b/;
+const otherAction = /\b(?:review|rating|beans?|tasting|log|save|record|change|update|edit|cancel|undo|delete|plan|default|called for)\b/;
+const dialNames = [
+  [/\bode\b/, 'fellow-ode-gen2'], [/\bcomandante\b/, 'comandante-c40'],
+  [/\bjx[- ]?pro\b/, '1zpresso-jx-pro'], [/\bencore\b/, 'baratza-encore-esp'],
+  [/\bvirtuoso\b/, 'baratza-virtuoso-plus'],
+];
+
+function parseDialClause(clause) {
+  const text = clause.replace(/^(?:(?:yeah|ya|yes|actually|also|fyi|btw|this time|for this (?:one|brew|cup)) )+/, '')
+    .replace(/ (?:for (?:this|that) (?:brew|cup|one)|per (?:the |your )?(?:recipe(?: rec)?|rec)|as (?:suggested|recommended))$/, '');
+  const pastAction = text.match(/^(?:(?:my |the )?grind(?: size| setting)? (?:was|used was)|(?:i )?(?:actually |really )?(?:used|ground(?: it)? (?:on|at))|i (?:went with|ended up (?:using|at|on)|(?:set|had) (?:my |the )?(?:grinder|ode|grind) (?:at|on|to))) /);
+  if (!pastAction) return null;
+  const value = text.slice(pastAction[0].length).match(/^(?:an? )?(?:(?:grind(?: of)?|setting|ode) )?(\d{1,3}(?:\.\d+){0,2})(?: (clicks?))?(?: on (?:my |the )?(?:fellow )?(?:ode(?: gen ?2)?|grinder|comandante(?: c40)?|jx[- ]?pro|encore(?: esp)?|virtuoso\+?))?$/);
+  if (!value) return null;
+  const [, grind, clicks] = value;
+  const grinder = dialNames.find(([pattern]) => pattern.test(text))?.[1] || null;
+  if (!grinder && !clicks && !/\b(?:grind|ground|grinder|setting)\b/.test(text) && !grind.includes('.')) return null;
+  return { grind, grinder, clicks: Boolean(clicks) };
+}
+
+export function cupGrindReport(raw, cup = null) {
+  const text = String(raw || '').trim().toLowerCase().replace(/’/g, "'")
+    .replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ');
+  if (!text || /[?"“”\x60]/.test(text) || [notAnEdit, instruction, uncertainReport, otherContext, otherAction].some(rule => rule.test(text))) return null;
+  // Count only possible dial readings. A matching brewer, dose or reported
+  // time is common in tasting feedback. Keep any second dial ambiguous.
+  let readings = text.replace(/\b(?:gen ?2|c40)\b/g, '');
+  if (cup?.brewer) {
+    const brewer = cup.brewer.toLowerCase();
+    readings = readings.replace(/\b(?:v60|sd-?1|155|185)\b/g, name => brewer.includes(name.replace('-', '')) ? '' : name)
+      .replace(/\b(?:at|in|by|after|took) \d{1,2}:[0-5]\d\b/g, '')
+      .replace(/\b(\d+(?:\.\d+)?)\s*g(?:rams?)?\b/g, (label, grams) => Number(grams) === cup.doseGrams ? '' : label);
+  }
+  if (readings.match(/\d+(?:\.\d+)*/g)?.length !== 1) return null;
+  const clauses = text.split(/[.!;,](?!\d)|\s+(?:and|but|so)\s+/).map(s => s.trim()).filter(Boolean);
+  const report = clauses.map(parseDialClause).find(Boolean);
+  if (!report) return null;
+  if (clauses.some(clause => /\b(?:recipe|suggested|recommended)\b/.test(clause) && !parseDialClause(clause))) return null;
+  return { ...report, standalone: clauses.length === 1 };
+}
 
 // Only the grind from one specific cup transfers. Leave comparisons,
 // explicit values and multi-parameter changes to the recipe conversation.

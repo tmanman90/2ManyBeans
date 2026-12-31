@@ -62,13 +62,12 @@ function Stat({ value, label, detail, detailColor = C.greenText }) {
   );
 }
 
-export function ScaleSummary({ summary, lastCurve, totalElapsedMs, bean, device, doseGrams, saveState, onRetrySave, onStartTasting, onChat, onDone }) {
+export function ScaleSummary({ summary, lastCurve, totalElapsedMs, brewer, doseGrams, grind, saveState, onRetrySave, onStartTasting, onChat, onDone }) {
   useEffect(() => {
     haptic.success().catch(() => {});
   }, []);
   const finalTarget = summary.perStep.at(-1)?.targetG;
   const waterDelta = Number.isFinite(finalTarget) ? Math.round(summary.finalWaterG - finalTarget) : null;
-  const deviceLabel = { v60: 'V60', kalita: 'Kalita', sd1: 'SD1', chemex: 'Chemex', aeropress: 'AeroPress' }[device] || '';
   const bloomPour = summary.perStep[0]?.reachedAtSec;
   const eyebrow = saveState === 'saved' ? 'Brew saved' : saveState === 'saving' ? 'Saving brew' : saveState === 'failed' ? 'Save unconfirmed' : 'Brew complete';
   return (
@@ -79,7 +78,8 @@ export function ScaleSummary({ summary, lastCurve, totalElapsedMs, bean, device,
       <div style={{ fontSize: brewSize(12), fontWeight: 800, letterSpacing: '0.10em', textTransform: 'uppercase', color: saveState === 'failed' ? C.redText : C.greenText, textAlign: 'center', marginTop: 6 }}>{eyebrow}</div>
       <h1 style={{ fontFamily: fonts.heading, fontSize: brewSize(30), fontWeight: 600, textAlign: 'center', letterSpacing: '-0.02em', margin: '4px 0 0', color: C.text }}>{formatMMSS(totalElapsedMs)} brew</h1>
       <div style={{ textAlign: 'center', color: C.textMuted, fontSize: brewSize(14), fontWeight: 600, marginTop: 2 }}>
-        {[bean?.name, deviceLabel].filter(Boolean).join(' · ')}
+        {brewer}
+        {grind && <span style={{ whiteSpace: 'nowrap' }}> · {grind.basis === 'reported' ? 'Grind used ' : 'Recipe grind '}{grind.setting}</span>}
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', flexShrink: 0, gap: 6, marginTop: 14 }}>

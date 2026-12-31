@@ -1,4 +1,4 @@
-import { SLOT_KEYS, slotDisplay } from '../brewSlots.js';
+import { methodFocusName } from '../brewSlots.js';
 import { cleanBeanCardLaunch } from './launch.js';
 import { appControl } from './appActions.js';
 import { flightCard } from './tastingFlight.js';
@@ -25,6 +25,7 @@ function journalLinks(message) {
     beanId: item.beanId, sessionId: item.sessionId, name: item.name.slice(0, 180),
     brewer: item.brewer.slice(0, 90), date: item.date, dose: item.dose,
     grind: item.grind ? String(item.grind).slice(0, 30) : null,
+    ...(!item.grind && item.recipeGrind ? { recipeGrind: String(item.recipeGrind).slice(0, 30) } : {}),
     rating: Number(item.rating) > 0 && Number(item.rating) <= 5 ? Number(item.rating) : 0,
     repeat: item.repeat === true,
   })) : [];
@@ -90,15 +91,6 @@ export function restoreChatMessage(message) {
     } : {}),
   };
 }
-// Espresso is never a chat method focus.
-const METHOD_FOCUS_NAMES = SLOT_KEYS.filter((key) => key !== 'espresso').map(slotDisplay);
-const methodFocusName = (value) => {
-  const displayName = textValue(value);
-  return METHOD_FOCUS_NAMES.includes(displayName)
-    || /^(?:hot|iced) Switch (?:02|03)$/.test(displayName)
-    || /^(?:hot|iced) Kalita (?:155|185)$/.test(displayName)
-    ? displayName : null;
-};
 const emptyLedger = () => ({ version: 1, entries: [], namedCoffees: [], bytes: 0 });
 
 function settleUndoneReceipts(messages) {
@@ -199,7 +191,7 @@ const safeLedgerEntry = (entry = {}) => {
   if (Array.isArray(entry.namedCoffees)) value.namedCoffees = entry.namedCoffees.filter((item) => typeof item === 'string').map(textValue);
   if (entry.coffee && typeof entry.coffee === 'object') value.coffee = Object.fromEntries(['name', 'roaster', 'origin', 'process'].filter((key) => typeof entry.coffee[key] === 'string').map((key) => [key, textValue(entry.coffee[key])]));
   const methodFocus = methodFocusName(entry.methodFocus?.displayName);
-  if (methodFocus) value.methodFocus = { displayName: methodFocus };
+  if (methodFocus && methodFocus !== 'espresso') value.methodFocus = { displayName: methodFocus };
   return value;
 };
 const boundedLedger = (ledger, { maxBytes = MAX_LEDGER_BYTES, maxEntries = MAX_LEDGER_ENTRIES } = {}) => {
