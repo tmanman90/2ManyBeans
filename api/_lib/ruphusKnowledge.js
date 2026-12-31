@@ -73,7 +73,11 @@ export function curatedCoffeeContext(evidence) {
       + '. The taste description in that message is about this same cup. A question you asked about a previous cup supplies no evidence of its flavor. Keep coaching this cup. The app handles logging separately, so skip any save offer or edit control.');
   }
   if (slot !== 'aiden' && slot !== 'espresso' && hasBodyAndFadingFlavor(text)) {
-    add('body and missing flavor', 'There is enough body. The goal is clearer top notes and a longer finish with that body intact. Check the grind against the earlier recipe on the same grinder. If this cup already went finer and nothing indicates sour under-extraction, try one step coarser on this brewer, with everything else fixed. Give the two dial numbers. Do not assign this taste to any earlier cup or assume its flavor. Avoid changing strength or heat at the same time.');
+    const cup = evidence.selectedBrew;
+    const dial = cup?.planned?.grind && !cup.reportedGrind && !evidence.currentCupReport
+      ? ' If they have not told you the actual dial, explicitly condition the test on using the planned setting, for example “If you followed the recipe at X, try Y.”'
+      : '';
+    add('body and missing flavor', 'Preserve body while looking for clearer top notes and a longer finish. If this grind is finer than the earlier recipe on the same grinder, consider one step coarser on this brewer. Give both numbers. Keep everything else fixed. Only describe sensations they reported for this cup. An unmentioned symptom is unknown. Never claim it was absent.' + dial);
   }
   const pourOver = /^(?:kalita|v60|sd1)_hot$/.test(slot);
   const taste = /\b(?:acid\w*|aroma\w*|sweet\w*|thin|body|light|flat|flavou?r\w*|sharp|sour\w*|dry\w*|bitter\w*|weak|hollow|muted|bright\w*|taste\w*|tasting|mouthfeel|expressive|aftertaste|juicy|rough|chalky|grippy|gums|cheeks|pucker\w*|astringen\w*|delicate|watery|lingers?|texture)\b/i.test(text);

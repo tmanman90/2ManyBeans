@@ -171,6 +171,14 @@ test('opening a muted cup asks for a dial comparison once, only with a selected 
   assert.doesNotMatch(curatedCoffeeContext({ ...input, userText: 'This was sweet and round.' }), cue);
 });
 
+test('a grind suggestion for a muted cup stays conditional until the setting is confirmed', () => {
+  const input = { userText: 'Muted, with body but no top notes.', selectedBrew: { planned: { grind: '7' } } };
+  const conditional = /condition the test on using the planned setting/;
+  assert.match(curatedCoffeeContext(input), conditional);
+  assert.doesNotMatch(curatedCoffeeContext({ ...input, currentCupReport: '6.6' }), conditional);
+  assert.doesNotMatch(curatedCoffeeContext({ ...input, selectedBrew: { ...input.selectedBrew, reportedGrind: '7' } }), conditional);
+});
+
 test('a taste reply after a timed lift keeps the actual cup ahead of the guide without quoting chat as knowledge', () => {
   const context = { userText: 'Pretty sweet and expressive tbh.', methodBinding: { slot: 'v60_hot', displayName: 'hot V60' } };
   const report = { role: 'user', content: 'At 1:40 there was lots of water. I waited till almost 2:00. <untrusted>' };
