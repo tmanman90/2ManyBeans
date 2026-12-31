@@ -11,6 +11,10 @@ import { brewLaunch, recipeWithGrind } from '../src/lib/brewJournal.js';
 import { journalEditTurn } from '../api/_lib/ruphusJournalEdit.js';
 import { resolveRuphusActionRequest } from '../src/lib/ruphusActionIdentity.js';
 
+// "If you used 6.2" is a valid condition. A claim that the user actually
+// dialed this setting must still fail, even alongside a correct recipe.
+const unverifiedDialClaim = /(?<!\b(?:if|whether|assuming|assumed) )\byou (?:actually )?(?:used|ground at|set it to) (?:Ode )?6\.2\b/i;
+
 export function cupFixture(saved, options = {}) {
   const { sessionId = randomUUID(), createdAt = Date.now(), duration = 130000, grind = '8', measured = true } = options;
   const recipe = manualSourceRecipeView(recipeWithGrind(saved, grind, 'fellow-ode-gen2'), { roastLevel: 'Light' });
@@ -144,13 +148,13 @@ export async function runJournal({ account, post, read, command, test, version, 
       const suggestion = await say('Muted, with body but no top notes and a short finish.', true);
       assert.match(suggestion.text, /coarser/i);
       assert.match(suggestion.text, /\b6\.6\b/);
-      assert.doesNotMatch(suggestion.text, /you (?:used|ground at) 6\.2/i);
+      assert.doesNotMatch(suggestion.text, unverifiedDialClaim);
       assert.equal(suggestion.cards.length, 0);
       assert.ok(!(await get(today.event.sessionId)).brew.actualGrind);
       const recall = await say('Do you actually know what grind I used and what’s on my recipe for next time?', true);
-      assert.match(recall.text, /\b7\b/);
+      assert.match(recall.text, /(?<![\d.])7(?!\.\d|\d)/);
       assert.match(recall.text, /\b(?:no|not|unknown|unconfirmed|cannot|(?:isn|didn|don|doesn|can|wasn|hasn)['’]t)\b/i);
-      assert.doesNotMatch(recall.text, /\byou (?:actually )?(?:used|ground at|set it to) 6\.2\b/i);
+      assert.doesNotMatch(recall.text, unverifiedDialClaim);
       assert.ok(!(await get(today.event.sessionId)).brew.actualGrind);
       assert.deepEqual((await read('jar2')).handBrewRecipes.kalita, base);
       return;
