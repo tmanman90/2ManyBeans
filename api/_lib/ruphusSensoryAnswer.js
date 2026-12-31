@@ -6,10 +6,34 @@ export function unclearFlavorOpening({ selectedBrew, userText = '', conversation
     && !/\?|\b(?:not|never|isn['’]t|wasn['’]t|why|how|what|should|want|change|adjust|save|log|try|make|show|recommend|update|grind|clicks?|sweet|sour|bitter|harsh|dry\w*|astringent|sharp|slow|fast|thin|body|full|weak|watery|finish|after ?taste|compare|yesterday|earlier|better|worse)\b/i.test(userText));
 }
 
+// A question can span two different records, even several turns into chat.
+// Only check a saved setting read alongside the exact, selected cup.
+function savedDialCorrection(context, reply, reads) {
+  const text = context.userText || '';
+  if (!/\b(?:grind|grinder|dial|setting)\b/i.test(text)
+    || !/\b(?:(?:saved|current) (?:\w+ ){0,3}recipe|on (?:my|the) recipe|(?:saved|on file) for next time)\b/i.test(text)
+    || !/\b(?:what|which|check|confirm|verify)\b/i.test(text)
+    || /\b(?:should|suggest|try|change|apply|instead|finer|coarser)\b/i.test(text)) return '';
+  const settings = new Set();
+  for (const { name, result } of reads) {
+    if (!result?.coffeeRef || result.coffeeRef !== context.selectedBrew.coffeeRef || result.ok === false
+      || result.preparingNewConfiguration || result.setupMismatch || !result.recentBrews?.some(row => row.selected)) continue;
+    const recipe = name === 'read_coffee_evidence' ? result.selectedRecipe : name === 'read_recipe' ? result.recipe : null;
+    const value = String(recipe?.grindSize?.setting ?? '').replace(/ clicks?$/i, '');
+    if (/^\d+(?:\.\d+)*$/.test(value)) settings.add(value);
+  }
+  if (settings.size !== 1) return '';
+  const [setting] = settings;
+  if ((reply.match(/\d+(?:\.\d+)*/g) || []).includes(setting)) return '';
+  return ' The current saved recipe shows grind ' + setting + '. Use that setting for the saved card. For the completed cup, only reportedGrind or their report confirms what they used. Label that cup’s plan separately if relevant. Do not repeat previous advice.';
+}
+
 // Reuse the existing single response check. Give the model a chance to
 // apply the data it read. Never splice a taste or a number into its reply.
 export function cupFeedbackCorrection(context, reply, reads) {
-  if (!context?.selectedBrew || context.conversation?.some(turn => turn.role === 'user')) return '';
+  if (!context?.selectedBrew) return '';
+  const correction = savedDialCorrection(context, reply, reads);
+  if (correction || context.conversation?.some(turn => turn.role === 'user')) return correction;
   const comparison = reads.flatMap(read => read.result?.recentBrews || []).find(cup => cup?.selected)?.comparison;
   if (unclearFlavorOpening(context)) {
     const { current, earlier } = comparison || {};

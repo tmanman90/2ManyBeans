@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRuphusTools } from '../api/_lib/ruphusTools.js';
+import { cupFeedbackCorrection } from '../api/_lib/ruphusSensoryAnswer.js';
 import { ambiguityClarification, methodBindingTriggers, proposalEligibleForTarget, proposalHandoff, runRuphusTurn } from '../api/_lib/ruphusOrchestrator.js';
 import { runtimeTriggers } from '../src/lib/ruphus/conversationContract.js';
 import { buildDynamicEvidenceBlock, RUPHUS_SYSTEM_PROMPT } from '../api/_lib/ruphusPrompt.js';
@@ -492,6 +493,49 @@ test('a failed, cancelled or blocked coaching turn never records a dial report',
     await runRuphusTurn({ turnId: outcome, context, provider, tools, userText: 'Very sweet. I used 7 on my Ode.',
       signal: abort.signal, saveCupReport: async () => { writes++; return null; } });
     assert.equal(writes, outcome === 'answered' ? 1 : 0);
+  }
+});
+
+test('a follow-up about the next brew checks the current dial separately from the selected cup', async () => {
+  const userText = 'What grind did I use and what is saved for next time?';
+  for (const name of ['read_coffee_evidence', 'read_recipe']) {
+    const context = { ...structuredClone(base), userText, selectedBrew: { coffeeRef: 'c1', brewer: 'V60 Switch', planned: { grind: '7.2' } },
+      conversation: [{ role: 'user', content: 'It was a little dull.' }, { role: 'assistant', content: 'Was it also thin?' }] };
+    const followUp = buildDynamicEvidenceBlock(context);
+    assert.match(followUp, /Its plan is historical/);
+    assert.doesNotMatch(followUp, /lead with both recipe settings/);
+    assert.match(buildDynamicEvidenceBlock({ ...context, conversation: [] }), /lead with both recipe settings/);
+    const result = { coffeeRef: 'c1', recentBrews: [{ selected: true, planAtStart: { grind: '7.2' }, observed: { reportedGrind: null } }],
+      [name === 'read_recipe' ? 'recipe' : 'selectedRecipe']: { grindSize: { setting: 7 } } };
+    const tools = { ...createRuphusTools({ uid: 'u1', context }), call: async () => result };
+    let calls = 0;
+    const provider = { async runTurn(input) {
+      if (++calls === 1) return { toolCalls: [{ callId: 'read', name, args: { coffeeRef: 'c1', slot: 'v60_hot' } }] };
+      if (calls === 2) return { text: 'I cannot confirm the actual dial. Your saved grind is 7.2.' };
+      assert.match(input.correctiveInstruction, /saved recipe shows grind 7\./);
+      return { text: 'Your cup planned 7.2. The actual grind is unconfirmed. The saved Switch recipe now calls for 7.' };
+    } };
+    const turn = await runRuphusTurn({ turnId: 'saved-dial', userText, context, provider, tools });
+    assert.match(turn.text, /Switch recipe now calls for 7\./);
+    assert.equal(calls, 3);
+    assert.equal(turn.trace.regenerations.length, 1);
+  }
+});
+
+test('saved dial checks ignore another cup, incompatible setup, conflicting reads and unrelated questions', () => {
+  const context = { userText: 'What grind is on my recipe for next time?', selectedBrew: { coffeeRef: 'c1' } };
+  const read = (setting, fields) => ({ name: 'read_coffee_evidence', result: { coffeeRef: 'c1',
+    recentBrews: [{ selected: true }], selectedRecipe: { grindSize: { setting } }, ...fields } });
+  for (const fields of [{ coffeeRef: 'c2' }, { recentBrews: [{ selected: false }] }, { setupMismatch: true }, { preparingNewConfiguration: true }]) {
+    assert.equal(cupFeedbackCorrection(context, 'The plan was 7.', [read('6.2', fields)]), '');
+  }
+  assert.equal(cupFeedbackCorrection(context, 'The plan was 7.', [read('6.2'), read('7.2')]), '');
+  for (const userText of ['What was the grind for this saved cup?', 'What should I try for the grind on my recipe?', 'What dose is on my recipe?']) {
+    assert.equal(cupFeedbackCorrection({ ...context, userText }, 'It was 7.', [read('6.2')]), '');
+  }
+  for (const [setting, answer] of [['26 clicks', 'The saved grind is 26 clicks.'], ['1.2.3', 'The recipe shows 1.2.3.']]) {
+    assert.equal(cupFeedbackCorrection(context, answer, [read(setting)]), '');
+    assert.match(cupFeedbackCorrection(context, 'Your dial was 7.', [read(setting)]), /current saved recipe/);
   }
 });
 
