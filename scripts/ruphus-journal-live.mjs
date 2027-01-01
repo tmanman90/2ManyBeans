@@ -189,7 +189,15 @@ export async function runJournal({ account, post, read, command, test, version, 
     assert.match(second.text, /1:33|93\s*(?:s|sec|seconds?)\b/i);
     assert.doesNotMatch(second.text, /1:43|Alo Zero Wash/i);
     assert.ok(!second.appAction && !second.cards.length);
+    const back = await say('How long after pour 3 did I lift on Alo?', true);
+    assert.match(back.text, /24\s*(?:s|sec|seconds?)\b|0:24/i);
+    assert.doesNotMatch(back.text, /1:33|Sky Project/i);
+    const changed = await say('When did I lift on Sky today with my 15g V60?', true);
+    assert.match(changed.text, /1:33|93\s*(?:s|sec|seconds?)\b/i);
     await account.collection('beans').doc('jar1').update({ status: 'FINISHED', jarSlot: 2 });
+    const retired = await say('When did I lift on Alo Zero Wash yesterday with the V60?');
+    assert.match(retired.text, /couldn’t (?:identify|find)/i);
+    assert.doesNotMatch(retired.text, /1:33|1:43|Sky Project/);
     const third = await say('How long after the last weight alert did I lift today with my 15g V60, jar 2?', true);
     assert.match(third.text, /\b14\s*(?:s|sec|seconds?)\b|0:14/i);
     assert.doesNotMatch(third.text, /\b24\s*(?:s|sec|seconds?)\b|1:43/i);

@@ -190,6 +190,23 @@ test('A named coffee beats stale chat context. Correcting the day preserves comp
   assert.equal(context.pourForDay.coffee, beans.requested);
   assert.equal(context.pourForDay.paceHistory.samePlanBrewsIncludingThis, 3);
   assert.equal(context.pourForDay.paceHistory.faster, 3);
+  const oldRequest = 'When did I lift on Indonesia yesterday with my 15g V60?';
+  context.conversation = [{ role: 'user', content: oldRequest }];
+  for (const follow of ['Was I rushing the last pour on Kenya?', 'How long after pour 3 did I lift on Kenya Kagumo?']) {
+    assert.equal(pourDayFilter(follow, oldRequest, timeZone), null);
+    assert.equal(await lookup(follow), null);
+    assert.equal(context.pourForDay.coffee, beans.requested);
+    assert.equal(context.pourForDay.relativeDay, 'yesterday');
+  }
+  for (const missing of ['How long after pour 3 did I lift on Sky Project?', 'When did I lift on Kenya Motara today?',
+    'When did I lift on Alo Zero Wash today?']) {
+    assert.match((await lookup(missing)).text, /couldn’t identify/);
+    assert.equal(context.pourForDay, undefined);
+  }
+  beans.requested = 'Alo Zero Wash';
+  assert.equal(await lookup('When did I lift on Alo today with my 15g V60?'), null);
+  assert.equal(context.pourForDay.coffee, 'Alo Zero Wash');
+  beans.requested = 'Kenya Kágumo';
   daily.push(doc('third', 'ambiguous'));
   assert.deepEqual((await lookup(request)).brewMatches.map(b => b.beanId), ['requested', 'third']);
   assert.equal(context.pourForDay, undefined);

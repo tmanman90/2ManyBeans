@@ -46,6 +46,19 @@ export function journalTarget(context) {
   return { target, beanId: binding?.status === 'ambiguous' ? null : context.__ruphusRefs?.[target] || null };
 }
 
+// Inherit a cup only for a plain follow-up. Unrecognized words might
+// identify a coffee outside the current rotation, including an old bag.
+const words = s => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '')
+  .toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+const pourTerms = new Set((
+  'a an and about after again alert at before by did do does am i is it its this that those there these the was were for from to of in on with my me ' +
+  'can could you tell show please how when which why what where much many often should long time seconds wait waited between until hit target reached weight settled ' +
+  'today yesterday s hot iced v60 switch wave kalita chemex aeropress sd1 french press g gram grams dripper cup cups bean beans coffee brew brews brewed dose ' +
+  'first second third fourth last final end off finish finished lift lifted liftoff lifting pace flow pour pours pouring poured practice halfway ' +
+  'so too fast faster slow slower rush rushed rushing late early speed pattern usually always habit typical consistently keep comparable including ran'
+).split(' '));
+const possibleName = w => !pourTerms.has(w) && !/^\d+(?:g|st|nd|rd|th)?$/.test(w);
+
 // A question from ordinary chat can refer to a different day than the
 // newest cup. A date match supplies evidence only, never edit authority.
 function pourSubject(previous, text) {
@@ -63,7 +76,7 @@ function pourSubject(previous, text) {
     if (previous && /^(?:and |so )?(?:is (?:it|that|this) (?:a )?(?:pattern|habit|typical)|do i (?:usually|always|often) do (?:this|that))[?.!]*$/i.test(text.trim())) return previous;
     return null;
   }
-  const sameCup = previous && !day.test(text) &&
+  const sameCup = previous && !day.test(text) && !words(text).some(possibleName) &&
     !/\b(?:jar|latest|recent|other|another|v60|switch|kalita|wave|chemex|aeropress|sd1|french press|hot|iced|\d+\s*(?:g|grams?))\b/i.test(text) &&
     /\b(?:that|it|last pour|those|halfway|practice|how long after|how long until)\b/i.test(text);
   return sameCup ? previous : text;
@@ -101,10 +114,10 @@ function dayFilter(request, timeZone) {
 
 // A full name or a distinctive part of a name can resolve a different
 // coffee, including one that has left rotation. Preserve ties for the picker.
-function coffeeForDay(request, context, matches) {
-  const words = s => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '')
-    .toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-  const text = ' ' + words(request).join(' ') + ' ';
+function coffeeForDay(request, context, matches, requireName = false) {
+  const terms = words(request);
+  const text = ' ' + terms.join(' ') + ' ';
+  const identifiers = terms.filter(possibleName);
   const coffees = new Map();
   for (const c of context.rotationSnapshot?.coffees || []) {
     const id = context.__ruphusRefs?.[c.refKey];
@@ -115,11 +128,14 @@ function coffeeForDay(request, context, matches) {
   const partial = new Set();
   for (const [id, name] of coffees) {
     const tokens = words(name);
+    // A shared origin alone cannot match a differently named farm.
+    if (identifiers.some(w => !tokens.includes(w))) continue;
     if (tokens.length && text.includes(' ' + tokens.join(' ') + ' ')) named.add(id);
-    else if (tokens.some(w => w.length >= 4 && !/^(the|that|this|coffee|brew|pour|filter|roast|light|dark|washed|natural|blend|black|wave|switch|time)$/.test(w)
+    else if (tokens.some(w => w.length >= 3 && possibleName(w) && !/^(filter|roast|light|dark|washed|natural|blend|black)$/.test(w)
       && text.includes(' ' + w + ' '))) partial.add(id);
   }
   const ids = named.size ? named : partial;
+  if (!ids.size && (requireName || identifiers.length)) return null;
   const bound = journalTarget(context).beanId;
   if (!ids.size && bound) ids.add(bound);
   return ids.size ? matches.filter(m => ids.has(m.event.beanId)) : matches;
@@ -129,12 +145,25 @@ export async function datedPourTurn({ db, uid, userText, context, contextRef, ti
   if (contextRef?.surface !== 'direct' || context.selectedBrew) return null;
   const prior = context.conversation?.filter(turn => turn.role === 'user').map(turn => turn.content);
   const request = requestedPour(userText, prior);
-  const filter = dayFilter(request, timeZone);
+  let filter = dayFilter(request, timeZone);
+  // A follow-up can name a new coffee without repeating the day. Carry
+  // only the date, never the previous coffee, jar, brewer, or dose.
+  const switched = !filter && request && !/\b(today|yesterday|jar|latest|recent|other|another)\b/i.test(request)
+    && words(request).some(possibleName) && prior?.length;
+  if (switched) {
+    const last = pourDayFilter(prior.at(-1), prior.slice(0, -1), timeZone);
+    if (last) filter = dayFilter(request + ' ' + last.date, timeZone);
+  }
   if (!filter) return null;
   try {
     const owner = db.collection('users').doc(uid);
     const { date, matches: all, truncated } = await findDayBrews(owner, filter);
-    const matches = filter.jar ? all : coffeeForDay(request, context, all);
+    const matches = filter.jar ? all : coffeeForDay(request, context, all, switched);
+    if (!matches) return {
+      text: 'I couldn’t identify that coffee for ' + filter.date + '. ' +
+        (all.length ? 'Which cup did you mean?' : 'Can you check the date or brewer?'),
+      brewMatches: all.slice(0, 3).map(({ event, coffee }) => brewMatch(event, coffee)),
+    };
     if (truncated || matches.length > 1) return {
       text: truncated ? 'There are more entries to check. Which brewer and dose did you use?' : 'Which cup did you mean? Tap a brew to check the pours.',
       brewMatches: matches.slice(0, 3).map(({ event, coffee }) => brewMatch(event, coffee)),
