@@ -2,6 +2,15 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2027-01-01 Keep the Pearl alert, plateau and lift separate
+
+A Pearl alert can arrive before pouring ends. A scheduled pour start cannot tell us when the kettle moved.
+Count a lift only when the brewer tapped to confirm it. A timer stop alone leaves the lift unknown.
+
+Test a 1:18 alert, 1:19 plateau and 1:43 lift. The waits are 25 and about 24 seconds.
+Repeat with a timer stop, an interrupted trace and two matching cups on one day.
+When someone asks about a different day, leave the open recipe and its actions out of that answer.
+
 ## 2026-12-31 Keep the grinder setting with the cup
 
 The timer records the planned grind. Only the person brewing can confirm the dial. Keep both values when the saved recipe changes. Compare the same brewer and dose first. Different Wave sizes and lift rules make elapsed time alone unreliable.
