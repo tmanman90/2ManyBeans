@@ -68,6 +68,33 @@ test('real timed recipes round-trip through saved history with their own lift po
     assert.deepEqual(cupFacts(history[0]).planned.liftGuide, { fromSec: start, toSec: end, checkBed: bed });
     assert.deepEqual(confirmedLift(history[0]), { atSec: 110 });
     assert.deepEqual(previousLiftBrew(history, ctx, [rated]), { ...prior, dose: ctx.doseGrams }, ctx.lineage.profile);
+    // Replay the actual water targets through each brewer. For untimed
+    // pours a made-up eight-second trace cannot create a pace goal.
+    const steps = buildTimerSteps(recipe);
+    const targets = pourTargets(steps);
+    const intended = targets.map(({ stepIndex }) => {
+      const { step, durationSeconds } = steps[stepIndex];
+      return step.pourSeconds ?? (recipe.sourceProjection && step.kind === 'pour' && step.durationSeconds > 0 &&
+        step.durationSeconds < durationSeconds ? step.durationSeconds : undefined);
+    });
+    const samples = [];
+    const reachedAtMs = {};
+    for (let t = 0; t <= end; t++) {
+      let grams = 0;
+      for (const [i, target] of targets.entries()) {
+        const amount = target.targetG - (targets[i - 1]?.targetG || 0);
+        grams += amount * Math.min(1, Math.max(0, t - target.startSeconds) / (intended[i] || 8));
+        if (grams >= target.targetG - TARGET_REACHED_G) reachedAtMs[target.stepIndex] ??= 1000 * (t + 1);
+      }
+      samples.push({ atMs: 1000 * (t + 1), grams });
+    }
+    const scaleSummary = buildScaleSummary({ samples, targets, firstWaterAtMs: 1000, finishAtMs: 1000 * (end + 1),
+      reachedAtMs, model: 'Test scale', protocol: 'fake', doseGrams: ctx.doseGrams });
+    const measured = { ...history[0], actualElapsedMs: end * 1000, snapshot: JSON.stringify(recipe), scaleSummary };
+    const facts = cupFacts(measured);
+    assert.deepEqual(facts.planned.pours.map(p => p.pourSec), intended, recipe.technique);
+    assert.equal(facts.pourPractice, undefined, recipe.technique);
+    assert.equal(facts.liftTap.atSec, end);
   }
   for (const recipe of [source('kasuya-switch-open-bloom-15', 20, 'v60'),
     source('glitch-origami-wave-185-guide', 20, 'kalita', '185')]) {
@@ -92,6 +119,25 @@ test('A lift tap, the scale alert and the guide are independent. An ordinary fin
     copy.scaleSummary.perStep.at(-1).reachedAtSec = time;
     assert.deepEqual(confirmedLift(copy), { atSec: 103 });
     assert.equal(cupFacts(copy).pourPractice, undefined);
+  }
+});
+
+test('An interval containing rest is never scored as a pour, even from a legacy lift signature', () => {
+  const { event, recipe } = coachingCup();
+  const legacy = JSON.parse(event.liftSchedule);
+  for (const row of legacy.slice(0, 3)) row[3] = row[1];
+  for (const [i, step] of recipe.steps.slice(0, 3).entries()) {
+    delete step.pourSeconds;
+    step.kind = 'pour';
+    step.durationSeconds = legacy[i][1];
+  }
+  const liftSchedule = JSON.stringify(legacy);
+  const snapshot = JSON.stringify(recipe);
+  for (const props of [{ liftSchedule }, { liftSchedule, snapshot }, { liftSchedule: undefined, snapshot }]) {
+    const facts = cupFacts({ ...event, ...props });
+    assert.equal(facts.planned.pours.length, 3);
+    assert.ok(facts.planned.pours.every(p => p.pourSec == null && p.aimGps == null));
+    assert.equal(facts.pourPractice, undefined);
   }
 });
 
@@ -123,13 +169,18 @@ test('One late peak needs a verified return to the plateau, a sustained addition
   assert.equal(scale.peakWaterG, 232);
   assert.equal(scale.ratio, 15.1);
   assert.deepEqual(event, original);
-  for (const change of [s => s.curve.fill(232, 98), s => s.curve.fill(0, 99), s => s.curve.splice(100),
+  for (const change of [s => s.curve.fill(232, 98), s => s.curve.fill(0, 99), s => s.curve.splice(100), s => s.curve.splice(101),
     s => { s.curve[99] = 232; }, s => { s.perStep.at(-1).reachedAtSec = null; }]) {
     const s = structuredClone(event.scaleSummary);
     change(s);
     const reviewed = reviewScale(s, 15);
     assert.equal(reviewed.finalWaterG, 232);
     assert.equal(reviewed.peakWaterG, undefined);
+    assert.equal(reviewed.perStep.at(-1).settledG, undefined);
+    const facts = cupFacts({ ...event, scaleSummary: s, actualElapsedMs: (s.curve.length - 1) * 1000 });
+    assert.equal(facts.pouredGrams, 232);
+    assert.equal(facts.pours.at(-1).actualG, 232);
+    assert.equal(facts.pourPractice, undefined);
   }
 });
 

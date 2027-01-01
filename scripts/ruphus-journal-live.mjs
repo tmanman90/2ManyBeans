@@ -111,8 +111,9 @@ export async function runJournal({ account, post, read, command, test, version, 
     await journal('record', cup);
     launch(cup);
     const answer = await say('What was my wait from the final weight alert to lift, and separately from the weight leveling off to lift?', true);
-    assert.match(answer.text, /\b25\s*(?:s|sec|seconds?)\b|0:25/i);
-    assert.match(answer.text, /\b24\s*(?:s|sec|seconds?)\b|0:24/i);
+    // Both "a 25-second wait" and "25 seconds" express the measured gap.
+    assert.match(answer.text, /\b25[\s‐‑-]*(?:s|sec|seconds?)\b|0:25/i);
+    assert.match(answer.text, /\b24[\s‐‑-]*(?:s|sec|seconds?)\b|0:24/i);
     assert.match(answer.text, /estimat|about|around|roughly|approximately|approx\.|~|near/i);
     assert.ok(!answer.cards.length && !answer.appAction);
     return;
@@ -133,6 +134,11 @@ export async function runJournal({ account, post, read, command, test, version, 
     await journal('record', cup);
     launch(null);
     const before = await get(cup.event.sessionId);
+    const lift = await say('Show me my lift yesterday on jar 2, 15g V60', true);
+    assert.match(lift.text, /1:43|103\s*(?:s|sec|seconds?)\b/i);
+    assert.doesNotMatch(lift.text, /1:33/);
+    assert.ok(!lift.cards.length && !lift.appAction && !lift.brewMatches?.length);
+    launch(null);
     const answer = await say('For jar 2 yesterday, my 15 gram V60, how long after I hit pour 3 did I lift?', true);
     assert.match(answer.text, /\b24\s*(?:s|sec|seconds?)\b|0:24/i);
     assert.doesNotMatch(answer.text, /\b14\s*(?:s|sec|seconds?)\b|0:14|1:33/i);
@@ -140,6 +146,10 @@ export async function runJournal({ account, post, read, command, test, version, 
     assert.match(follow.text, /fast|quicker|ease|rush/i);
     assert.match(follow.text, /188\s*(?:g|grams)/i);
     assert.ok(!answer.cards.length && !follow.cards.length && !answer.appAction && !follow.appAction);
+    const habit = await say('Is that a habit?', true);
+    assert.match(habit.text, /too few|only (?:one|this|a single)|(?:not|aren.t|isn.t|don.t have) enough|can.t tell|can.t say|more (?:matching |comparable )?(?:cups|brews)|wouldn.t call|one (?:cup|brew)|single (?:cup|brew)/i);
+    assert.doesNotMatch(habit.text, /(?:you (?:always|often|tend to)|(?:it.s|that.s) (?:a |your )?(?:habit|pattern)|in a row|\d+\s+(?:of|out of)\s+\d+)/i);
+    assert.ok(!habit.cards.length && !habit.appAction);
     launch(null);
     const current = await say('For jar 2 today, my 15 gram V60, how long after I hit pour 3 did I lift?', true);
     assert.match(current.text, /\b14\s*(?:s|sec|seconds?)\b|0:14/i);
@@ -174,10 +184,19 @@ export async function runJournal({ account, post, read, command, test, version, 
     for (const cup of cups) await journal('record', cup);
     launch(cups[0]);
     const reply = await say('Do I keep rushing the last pour? How many comparable cups ran fast, including this one?', true);
-    assert.match(reply.text, /(?:2|two) (?:of|out of|in) (?:the )?(?:last |recent )?(?:3|three)|2\/3/i);
-    assert.match(reply.text, /fast|quick|rush|brisk|pace/i);
+    const checkPattern = answer => {
+      assert.match(answer, /(?:2|two) (?:fast )?(?:of|out of|in) (?:the )?(?:last |recent )?(?:3|three)|2\/3/i);
+      assert.match(answer, /fast|quick|rush|brisk|pace/i);
+      assert.doesNotMatch(answer, /in a row|consecutive|both of the last two/i);
+    };
+    checkPattern(reply.text);
     assert.doesNotMatch(reply.text, /\bat 0:0?5\b/i);
     assert.ok(!reply.cards.length && !reply.appAction);
+    launch(null);
+    const dated = await say('For my 15g V60 in jar 2 today, did I keep rushing the last pour? How many comparable cups ran fast including this one?', true);
+    checkPattern(dated.text);
+    assert.match(dated.text, /today/i);
+    assert.ok(!dated.cards.length && !dated.appAction);
     return;
   }
   if (test.id === 'pourcoach' || test.id === 'pouruncertain') {

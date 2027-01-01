@@ -110,7 +110,9 @@ export function reviewScale(summary, doseGrams) {
     : [curve[i - 1], g, curve[i + 1]].sort((a, b) => a - b)[1]);
   const pours = measurePours(grams, perStep);
   const settled = settledAfterSpike(summary) ?? checkUnseenPeak(summary, pours);
-  if (!pours && settled == null) return summary;
+  // A median can remove a late bump before there are enough samples
+  // to verify the plateau. Keep a single raw reading until then.
+  if (!settled && (!pours || Math.abs(summary.finalWaterG - pours.at(-1).settledG) > TARGET_REACHED_G)) return summary;
   return {
     ...summary,
     perStep: perStep.map((step, i) => ({ ...step, ...(settled?.value === null ? {} : pours?.[i]),

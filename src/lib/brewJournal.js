@@ -180,15 +180,23 @@ export function brewLaunch(event) {
     launchItem: { kind: 'brew', ref: event.sessionId, ...(method ? { method } : {}) } };
 }
 
+export function plannedPourSeconds(recipe, { step, durationSeconds }) {
+  if (step.pourSeconds > 0) return step.pourSeconds;
+  if (recipe?.sourceProjection && step.kind === 'pour' && step.durationSeconds > 0 && step.durationSeconds < durationSeconds) {
+    return step.durationSeconds;
+  }
+}
+
 // Match only this cup's recorded targets. The step duration often includes
 // a rest, so only a separate pouring time can establish a pace.
 function recordedSteps(event, scale) {
   if (!event.liftSchedule && !scale?.perStep?.length) return {};
   try {
     const schedule = event.liftSchedule ? JSON.parse(event.liftSchedule) : null;
-    const recipe = !schedule && event.snapshot ? JSON.parse(event.snapshot) : null;
-    const rows = schedule || (recipe && buildTimerSteps(recipe)?.map(({ startSeconds, step }) =>
-      [startSeconds, null, step.waterTotal, step.pourSeconds ?? (step.kind === 'pour' ? step.durationSeconds : null)]));
+    const recipe = event.snapshot ? JSON.parse(event.snapshot) : null;
+    const frozen = recipe && buildTimerSteps(recipe);
+    const rows = schedule || frozen?.map(({ startSeconds, durationSeconds, step }) =>
+      [startSeconds, durationSeconds, step.waterTotal]);
     if (!Array.isArray(rows) || !rows.length || rows.length > 60 || !rows.every((row, i) =>
       Array.isArray(row) && Number.isFinite(row[0]) && row[0] >= 0 && row[0] <= 86400 &&
       (!i || row[0] >= rows[i - 1][0]))) return {};
@@ -204,8 +212,15 @@ function recordedSteps(event, scale) {
     if (!scale?.perStep?.length || scale.perStep.length > 20) return planned;
     const pours = [];
     let previous = 0;
-    for (const [startSec, , targetG, seconds] of rows) {
+    for (const [i, [startSec, interval, targetG, legacyDuration]] of rows.entries()) {
       if (!Number.isFinite(targetG) || targetG <= previous) continue;
+      const plan = frozen?.[i];
+      if (recipe && (!plan || plan.startSeconds !== startSec || plan.step.waterTotal !== targetG)) return planned;
+      // A saved interval often runs through the rest. Only use a typed
+      // source pour's shorter duration, or an explicit pourSeconds value.
+      // In old schedules column 3 also held untyped durations. Leave the
+      // matching signature intact but reject an ambiguous whole interval.
+      const seconds = plan ? plannedPourSeconds(recipe, plan) : legacyDuration < interval ? legacyDuration : null;
       const step = scale.perStep[pours.length];
       if (!step || targetG !== step.targetG || step.dueSec !== startSec) return planned;
       const grams = targetG - previous;

@@ -17,6 +17,7 @@ import { buildTimingEvent, timingContextFromRecipe } from '../src/lib/brewTiming
 import { coachingCup } from './fixtures/pour-coaching.mjs';
 import { inspectBrews, lookupWindow } from '../api/_lib/brewLookup.js';
 import { cupFeedbackCorrection } from '../api/_lib/ruphusSensoryAnswer.js';
+import { buildDynamicEvidenceBlock } from '../api/_lib/ruphusPrompt.js';
 
 test('Prompt for a missing checkpoint or an unsupported pace before sending coaching', () => {
   const cup = cupFacts(coachingCup().event);
@@ -72,6 +73,9 @@ test('Direct pour questions can narrow yesterday by dose, jar and brewer. A foll
   assert.equal(pourDayFilter('I bought a different coffee yesterday', request, timeZone), null);
   const chain = [request.replace('yesterday', 'today'), 'No, I meant yesterday.', 'Was I too slow on that last pour?'];
   assert.deepEqual(pourDayFilter('What should I practice?', chain, timeZone), match);
+  assert.deepEqual(pourDayFilter('Is that a habit?', chain, timeZone), match);
+  assert.deepEqual(pourDayFilter('Do I usually do that?', request, timeZone), match);
+  assert.equal(pourDayFilter('Is that a habit?', 'What are the notes for this bean?', timeZone), null);
   for (const intervening of ['I tried a new coffee.', 'And my other pour?', 'What about the 20 g pour?', 'How was my last pour on the Switch?']) {
     assert.equal(pourDayFilter('What should I practice?', [...chain, intervening], timeZone), null);
   }
@@ -117,6 +121,35 @@ test('An off-by-one-day request can offer one selectable match, never use it as 
   assert.deepEqual(result.brewMatches.map(m => m.sessionId), [event.sessionId]);
   assert.equal((await lookup('When did I lift yesterday on jar 2?')).brewMatches, undefined);
   assert.equal((await lookup('When did I lift yesterday on jar 2, 20 g V60?')).brewMatches, undefined);
+  // A stale launch and a locked chat binding must both yield to the
+  // explicitly named jar. Keep lookup separate from authority to edit.
+  context.launchCoffeeId = 'old';
+  context.__ruphusRefs = { old: 'jar1' };
+  assert.deepEqual((await lookup(request)).brewMatches.map(m => m.sessionId), [event.sessionId]);
+  context.turnBinding = { status: 'locked', coffeeRef: 'old' };
+  for (const prompt of ['What was my lift time yesterday on jar 2, 15g V60?', 'Show me my lift yesterday on jar 2, 15g V60']) {
+    assert.equal(historyRequest(prompt), null);
+    assert.deepEqual((await lookup(prompt)).brewMatches.map(m => m.sessionId), [event.sessionId]);
+  }
+  assert.equal(historyRequest('What was my pour pace today on my 15g V60?'), null);
+  assert.equal(historyRequest('Show me my pour pace today on my 15g V60'), null);
+  assert.equal(historyRequest('Show me yesterday’s 15g pour-over').dose, 15);
+  assert.equal(await lookup('Show my pour pace today on jar 2, 15g V60'), null);
+  assert.equal(context.pourForDay.currentJar, 2);
+  assert.ok(context.pourForDay.cup.pourPractice);
+  assert.equal(context.pourForDay.paceHistory, undefined);
+  delete context.pourForDay;
+  context.conversation = [{ role: 'user', content: request }];
+  assert.equal(await lookup('Actually today'), null);
+  assert.equal(context.pourForDay.currentJar, 2);
+  assert.equal(context.pourForDay.coffee, 'Test');
+  const text = buildDynamicEvidenceBlock({ ...context, methodBinding: { status: 'locked', slot: 'espresso', displayName: 'Old machine' },
+    rotationSnapshot: { coffees: [{ name: 'Stale coffee' }] }, userText: 'When did I lift?' });
+  assert.match(text, /BREW_ON_REQUESTED_DAY[^]+Test[^]+1:43/);
+  assert.doesNotMatch(text, /Old machine|Stale coffee|AUTHORITATIVE_METHOD_TARGET|TRUSTED_TURN_BINDING/);
+  assert.equal(context.pourForDay.cup.liftTap.atSec, 103);
+  assert.equal(context.turnBinding.coffeeRef, 'old');
+  delete context.pourForDay;
   docs.push({ id: 'another', data: () => ({ ...event, sessionId: 'another' }) });
   assert.equal((await lookup(request)).brewMatches, undefined);
   assert.equal(context.pourForDay, undefined);

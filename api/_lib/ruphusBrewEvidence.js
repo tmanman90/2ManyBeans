@@ -54,6 +54,18 @@ export function priorCupComparison(current, rows) {
     earlierTasting: prior.feedback?.[0]?.slice(0, 240) || null };
 }
 
+// The dated chat and the external reader compare the same bounded slice.
+// Exclude the selected cup and every later brew, even when asking tomorrow.
+export async function comparisonBefore(user, event, cup) {
+  const earlier = await user.collection('brewHistory').where('createdAt', '<', event.createdAt)
+    .orderBy('createdAt', 'desc').limit(30).get();
+  const row = (e, facts) => ({ coffeeId: e.beanId, completed: true, sessionId: e.sessionId, device: e.device, cup: facts });
+  return priorCupComparison(row(event, cup), earlier.docs.flatMap(doc => {
+    const e = doc.data();
+    return e.sessionId === doc.id && e.beanId === event.beanId && isBrewed(e) ? [row(e, cupFacts(e))] : [];
+  }));
+}
+
 // Keep the timer plan out of the measured values, including when the
 // earlier cup happened to use today's suggested setting.
 export function cupEvidence(cup, previous) {

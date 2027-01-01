@@ -536,15 +536,18 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
       || await journalEditTurn(journalInput)
       || (!replay.stale && await repeatSelectedCup(context, tools))
       || await historyTurn(journalInput) || await reviewTurn(journalInput) || await datedPourTurn(journalInput));
-    const report = !journal && !req.body.hasPhoto && !replay.stale && prepareCupReport(journalInput);
+    const report = !journal && !context.pourForDay && !req.body.hasPhoto && !replay.stale && prepareCupReport(journalInput);
     // A dial-only report needs a receipt. If it comes with tasting feedback,
     // deliver that same receipt alongside the checked coaching response.
     if (report?.standalone) journal = await report.save();
     const directReply = journal && !journal.grindPreview;
     const saveCupReport = report && !report.standalone ? report.save : null;
     if (saveCupReport && context.selectedBrew) context.currentCupReport = report.grind;
+    // A day lookup may refer to another jar. Answer from its snapshot
+    // without mixing in actions or recipe reads on the old binding.
+    const turnTools = context.pourForDay ? { names: [], definitions: [], call: async () => ({ error: 'read_only' }) } : tools;
     const turnResult = directReply ? emitJournalResult(journal, turnId, frame => writeFrame(res, frame))
-      : await runRuphusTurn({ turnId, context, userText: context.userText, tools, grindPreview: journal?.grindPreview, saveCupReport,
+      : await runRuphusTurn({ turnId, context, userText: context.userText, tools: turnTools, grindPreview: journal?.grindPreview, saveCupReport,
         provider: createOpenAIProvider({ instructions: RUPHUS_SYSTEM_PROMPT, maxOutputTokens: ruphusOutputLimit() }), signal: req.signal,
         emit: (frame) => { if (!firstFrameAt) firstFrameAt = Date.now(); writeFrame(res, frame); } });
     // Streaming failures share HTTP 200 with successful turns. Keep logs

@@ -1,9 +1,15 @@
 import { brewerName, cupFacts, journalEntries, journalSlot, reviewForBrew } from '../../src/lib/brewJournal.js';
 import { completedTrial, journalRow } from './brewJournal.js';
 import { findDayBrews } from './brewLookup.js';
+import { comparisonBefore } from './ruphusBrewEvidence.js';
+
+// "Show my pour-over" opens history. "Show my last pour" needs the
+// measurements for that cup, even if a different bean is still open.
+const pourQuestion = /\b(?:pour(?![- ]over\b)(?:s|ed|ing)?|lift(?:ed|ing|off)?|pace|flow|reached|halfway|practice|rush(?:ing|ed)?)\b/i;
 
 export function historyRequest(raw) {
   const text = raw.trim().toLowerCase().replace(/^(?:(?:could|can|would) you |please )+/i, '');
+  if (pourQuestion.test(text)) return null;
   // In "take me to the manual tasting for this cup", the cup provides
   // context for a different screen. Don't consume the navigation request.
   if (/\b(?:tastings?|reviews?|form|editor|settings|equipment|inventory|archive|details|timer)\b/.test(text)) return null;
@@ -11,7 +17,7 @@ export function historyRequest(raw) {
     || /\b(?:grind|time|dose|water|temperature|taste|flavou?r|wrong|using|tasted|changed|different|recommend|versus|compare|rating|review|notes|should|suggest|why|how)\b/.test(text)) return null;
   const repeat = /^(?:recreate|repeat|rebrew|re-brew|make again|make|brew)\b/.test(text);
   if (!repeat && !/^(?:show(?: me)?|open|bring up|pull up|find|take me to|which was|what was)\b/.test(text)) return null;
-  if (!/\b(?:cup|brew|brews|one|pour over|coffee|kalita|v60|switch|wave|aeropress|chemex)\b/.test(text)
+  if (!/\b(?:cup|brew|brews|one|pour[- ]over|coffee|kalita|v60|switch|wave|aeropress|chemex)\b/.test(text)
       || /\b(?:change|adjust|instead|improve|finer|coarser|stronger|different|tomorrow|new|another|recipe for|week|month)\b/.test(text)) return null;
   // For a read, a dose can narrow the search. A repeat with a dose may
   // instead be asking to resize the recipe, so leave that to the agent.
@@ -45,15 +51,18 @@ export function journalTarget(context) {
 function pourSubject(previous, text) {
   if (typeof text !== 'string') return null;
   const day = /\b(today|yesterday)\b/i;
-  const pour = /\b(?:pour(?:s|ed|ing)?|lift(?:ed)?|pace|flow|reached|halfway|practice|rush(?:ing|ed)?)\b/i;
   const otherIntent = /\b(?:save|edit|update|change|log|instead|compare|versus|tomorrow|recipe|next time|new brew|different)\b/i;
   // A spoken correction can be just the day. Inherit the last question
   // only if the user supplied nothing that might change the cup or task.
   const correction = text.trim().match(/^(?:(?:no|sorry|actually)[,.\s]+)?(?:(?:i meant|it was|i (?:did|brewed|made) (?:it|that|the (?:cup|brew|shot)))\s+)?(today|yesterday)[.!?]*$/i);
-  if (correction && previous && pour.test(previous) && !otherIntent.test(previous)) {
+  if (correction && previous && pourQuestion.test(previous) && !otherIntent.test(previous)) {
     text = day.test(previous) ? previous.replace(day, correction[1]) : previous + ' ' + correction[1];
   }
-  if (!pour.test(text) || otherIntent.test(text)) return null;
+  if (otherIntent.test(text)) return null;
+  if (!pourQuestion.test(text)) {
+    if (previous && /^(?:and |so )?(?:is (?:it|that|this) (?:a )?(?:pattern|habit|typical)|do i (?:usually|always|often) do (?:this|that))[?.!]*$/i.test(text.trim())) return previous;
+    return null;
+  }
   const sameCup = previous && !day.test(text) &&
     !/\b(?:jar|latest|recent|other|another|v60|switch|kalita|wave|chemex|aeropress|sd1|french press|hot|iced|\d+\s*(?:g|grams?))\b/i.test(text) &&
     /\b(?:that|it|last pour|those|halfway|practice|how long after|how long until)\b/i.test(text);
@@ -89,7 +98,9 @@ export async function datedPourTurn({ db, uid, userText, context, contextRef, ti
   const prior = context.conversation?.filter(turn => turn.role === 'user').map(turn => turn.content);
   const filter = pourDayFilter(userText, prior, timeZone);
   if (!filter) return null;
-  const { beanId } = journalTarget(context);
+  // The user can name another jar in direct chat. Only use the chat's
+  // previous bean when the request supplies no current jar selector.
+  const beanId = filter.jar ? null : journalTarget(context).beanId;
   if (!beanId && !filter.jar) return null;
   try {
     const owner = db.collection('users').doc(uid);
@@ -112,7 +123,13 @@ export async function datedPourTurn({ db, uid, userText, context, contextRef, ti
       }
       return { text: miss + ' Was it a different day or dose?' };
     }
-    context.pourForDay = { date, relativeDay: filter.date, cup: cupFacts(matches[0].event) };
+    const [{ coffee, currentJar, event }] = matches;
+    const cup = cupFacts(event);
+    context.pourForDay = { date, relativeDay: filter.date, coffee, currentJar, cup };
+    if (cup.pourPractice && /\b(?:habit|pattern|typical|consisten\w*|inconsisten\w*|compare\w*|comparable|keep|often|usually|always|repeatedly)\b/i.test(userText)) {
+      const comparison = await comparisonBefore(owner, event, cup);
+      if (comparison?.paceHistory) context.pourForDay.paceHistory = comparison.paceHistory;
+    }
     return null;
   } catch {
     return { text: 'I couldn’t check the brew log for that day. Try opening the cup in Tasting under Brews.' };

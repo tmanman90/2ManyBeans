@@ -40,7 +40,7 @@ export function lookupWindow(input, now = Date.now()) {
   return { day, start: midnight(utc), end: midnight(utc + dayMs) };
 }
 
-function matchesBrewer(event, brewer) {
+export function matchesBrewer(event, brewer) {
   if (!brewer) return true;
   if (brewer === 'switch' || brewer === 'v60') return event.device === 'v60' &&
     (event.v60Variant || 'classic') === (brewer === 'switch' ? 'switch' : 'classic');
