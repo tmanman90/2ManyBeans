@@ -164,6 +164,7 @@ export default withCorsAuth(async (req, res, decodedToken) => {
     // only this owner's Agent usage records; other product usage remains in
     // the separate account purge path owned by its feature.
     await deleteCollection(db.collection('apiUsage').where('uid', '==', uid).where('feature', '==', 'ruphus-agent-v3'));
+    await deleteCollection(db.collection('coffeeConnections').where('uid', '==', uid));
 
     // User profile doc
     await userRef.delete();

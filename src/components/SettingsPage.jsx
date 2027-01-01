@@ -8,6 +8,7 @@ import { Capacitor } from '@capacitor/core';
 import { C, fonts, shadows, radius, type as typeScale, glass, motion as motionTokens } from '../styles/theme';
 import { haptic } from '../lib/haptics';
 import { Toast } from './Toast';
+import { CoffeeConnections } from './CoffeeConnections';
 import { useToast } from '../hooks/useToast';
 import { confirmWrite, saveErrorMessage } from '../lib/confirmWrite';
 import { usePreferences } from '../hooks/useUserProfile';
@@ -1352,6 +1353,8 @@ export const SettingsPage = ({ open, onClose, profile, updateProfile, uid, beans
               <RefreshCw size={16} color={C.textMuted} />
             </button>
           </div>
+
+          {uid && <CoffeeConnections key={uid} uid={uid} consent={profile?.aiDataConsent === true} />}
 
           {/* --- Legal Section --- */}
           <div style={{ ...sectionHeaderStyle, paddingTop: 16 }}>Legal</div>

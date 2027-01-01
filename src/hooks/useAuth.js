@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { onAuthStateChanged, signInWithPopup, signInWithCredential, getRedirectResult, signOut, GoogleAuthProvider, OAuthProvider } from 'firebase/auth';
+import { onAuthStateChanged, signInWithPopup, signInWithCredential, getRedirectResult, signOut, GoogleAuthProvider, OAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { auth, googleProvider, appleProvider } from '../firebase';
 import { cacheReadLastUid, cacheWriteLastUid } from '../lib/offlineCache';
@@ -65,7 +65,7 @@ export const useAuth = () => {
     return () => { unsubscribe(); if (timeout) clearTimeout(timeout); };
   }, []);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback(async ({ verifyUser } = {}) => {
     if (Capacitor.isNativePlatform()) {
       const { SocialLogin } = await import('@capgo/capacitor-social-login');
       // Variant-selected in vite.config.js — the dev app's Info.plist only
@@ -77,7 +77,7 @@ export const useAuth = () => {
       if (!idToken) throw new Error('No idToken from Google sign-in');
       const profile = result?.result?.profile;
       const displayName = providerDisplayName(profile);
-      if (displayName) {
+      if (displayName && !verifyUser) {
         try {
           localStorage.setItem('google_pending_name', JSON.stringify({
             displayName,
@@ -86,13 +86,15 @@ export const useAuth = () => {
         } catch { /* localStorage unavailable */ }
       }
       const credential = GoogleAuthProvider.credential(idToken);
+      if (verifyUser) return reauthenticateWithCredential(verifyUser, credential);
       await signInWithCredential(auth, credential);
     } else {
+      if (verifyUser) return reauthenticateWithPopup(verifyUser, googleProvider);
       await signInWithPopup(auth, googleProvider);
     }
   }, []);
 
-  const signInWithApple = useCallback(async () => {
+  const signInWithApple = useCallback(async ({ verifyUser } = {}) => {
     if (Capacitor.isNativePlatform()) {
       const { SocialLogin } = await import('@capgo/capacitor-social-login');
       await SocialLogin.initialize({ apple: {} });
@@ -111,7 +113,7 @@ export const useAuth = () => {
 
       // Stash Apple's name immediately (Apple only sends it on first sign-in)
       const profile = result?.result?.profile;
-      if (profile?.givenName || profile?.familyName) {
+      if (!verifyUser && (profile?.givenName || profile?.familyName)) {
         try {
           localStorage.setItem('apple_pending_name', JSON.stringify({
             givenName: profile.givenName || '',
@@ -125,6 +127,7 @@ export const useAuth = () => {
         idToken,
         rawNonce,
       });
+      if (verifyUser) return reauthenticateWithCredential(verifyUser, credential);
 
       try {
         await signInWithCredential(auth, credential);
@@ -137,6 +140,7 @@ export const useAuth = () => {
       }
     } else {
       // Web: use Firebase's built-in Apple popup
+      if (verifyUser) return reauthenticateWithPopup(verifyUser, appleProvider);
       try {
         await signInWithPopup(auth, appleProvider);
       } catch (error) {
@@ -157,5 +161,15 @@ export const useAuth = () => {
 
   const logOut = useCallback(() => signOut(auth), []);
 
-  return { user, loading, signInWithGoogle, signInWithApple, logOut };
+  const verifyAccount = useCallback(async () => {
+    const verifyUser = auth.currentUser;
+    const provider = verifyUser?.providerData.find(p => ['google.com', 'apple.com'].includes(p.providerId))?.providerId;
+    if (!verifyUser || !provider || verifyUser.uid !== user?.uid) throw new Error('Sign in again to confirm your account.');
+    const verify = provider === 'apple.com' ? signInWithApple : signInWithGoogle;
+    await verify({ verifyUser });
+    if (auth.currentUser?.uid !== verifyUser.uid) throw new Error('Account changed.');
+    await verifyUser.getIdToken(true);
+  }, [user, signInWithApple, signInWithGoogle]);
+
+  return { user, loading, signInWithGoogle, signInWithApple, logOut, verifyAccount };
 };

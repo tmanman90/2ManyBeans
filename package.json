@@ -1,7 +1,7 @@
 {
   "name": "coffee-hub",
   "private": true,
-  "version": "1.1.297",
+  "version": "1.1.298",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -62,6 +62,7 @@
     "@capgo/capacitor-social-login": "^8.3.9",
     "@capgo/capacitor-updater": "^8.45.0",
     "@google/generative-ai": "^0.24.1",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@revenuecat/purchases-capacitor": "^12.3.2",
     "firebase": "^12.9.0",
     "firebase-admin": "^13.9.0",
@@ -72,7 +73,8 @@
     "openai": "^6.37.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",

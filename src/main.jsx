@@ -252,7 +252,7 @@ function DemoRoot({ onExitDemo }) {
 const Root = () => {
   const migrationStarted = useRef(false);
   const [demoMode, setDemoMode] = useState(false);
-  const { user, loading: authLoading, signInWithGoogle, signInWithApple, logOut } = useAuth();
+  const { user, loading: authLoading, signInWithGoogle, signInWithApple, logOut, verifyAccount } = useAuth();
 
   const {
     profile, profileLoaded, profileLoadError, preferences, isOnboarded,
@@ -316,7 +316,7 @@ const Root = () => {
     return logOut();
   }, [logOut]);
 
-  const authValue = useMemo(() => ({ user, logOut: handleLogOut }), [user, handleLogOut]);
+  const authValue = useMemo(() => ({ user, logOut: handleLogOut, verifyAccount }), [user, handleLogOut, verifyAccount]);
 
   // Past the loading gates: the sign-in screen, or a signed-in user's profile.
   const firstScreenReady = !authLoading && (!user || profileLoaded);
