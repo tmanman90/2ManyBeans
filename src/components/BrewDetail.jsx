@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, MessageCircle, Pencil, RotateCcw } from 'lucide-react';
 import { C, cardBase, fonts, radius, type, brewSize } from '../styles/theme';
 import { formatMMSS } from '../hooks/useBrewTimer';
+import { formatCompletedTime } from '../lib/brewTimingMemory';
+import { confirmedLift, reviewScale } from '../lib/scale/pourReview';
 import { useTemperature } from '../hooks/useTemperature';
 import { GRINDER_LABELS } from '../lib/brewMethods';
 import { brewLaunch, brewerName, grindUpdate, journalSlot, matchingRecipe, recipeWithGrind } from '../lib/brewJournal';
@@ -40,7 +42,9 @@ export function BrewDetail({ entry, bean, uid, isDemo, tastings, review, onClose
   const [editing, setEditing] = useState(false);
   const [state, setState] = useState(isDemo ? 'ready' : 'loading');
   const temperature = useTemperature();
-  const { beanId, sessionId, plan, actualGrind, scaleSummary: scale } = brew;
+  const { beanId, sessionId, plan, actualGrind } = brew;
+  const scale = reviewScale(brew.scaleSummary, brew.doseGrams);
+  const lift = confirmedLift(brew);
   useEffect(() => {
     if (state !== 'loading') return;
     let stale = false;
@@ -63,7 +67,7 @@ export function BrewDetail({ entry, bean, uid, isDemo, tastings, review, onClose
   const changedSinceChat = Boolean(editing?.grindVersion
     && editing.grindVersion !== grindControlVersion(brew, editing.alsoRecipe ? saved : null));
   const grinder = plan?.grinder || saved?.grinder || preferences?.grinder;
-  const water = scale?.finalWaterG ?? brew.pouredGrams;
+  const water = scale ? scale.finalWaterG : brew.pouredGrams;
   const target = plan?.waterG ?? scale?.perStep.at(-1)?.targetG;
   const canAct = state === 'ready' && !isDemo;
   const canReview = !review && canAct && onStartTasting && ['ACTIVE', 'SEALED'].includes(bean.status);
@@ -118,9 +122,9 @@ export function BrewDetail({ entry, bean, uid, isDemo, tastings, review, onClose
         </div>
         <div style={{ ...cardBase, textAlign: 'center', padding: '14px 6px', display: 'flex', flexWrap: 'wrap', rowGap: 10 }}>
           <Metric value={brew.doseGrams + ' g'} title="Coffee" />
-          <Metric value={water != null ? Math.round(water) + ' g' : target ? target + ' g' : 'N/A'}
-            title={water != null ? 'Poured' : target ? 'Planned' : 'Water'} />
-          <Metric value={Number.isFinite(brew.actualElapsedMs) ? formatMMSS(brew.actualElapsedMs) : "N/A"} title="Brew time" />
+          <Metric value={water != null ? (scale?.peakWaterG ? water : Math.round(water)) + ' g' : target ? target + ' g' : 'N/A'}
+            title={scale?.peakWaterG && water != null ? 'Settled' : water != null ? 'Poured' : target ? 'Planned' : 'Water'} />
+          <Metric value={Number.isFinite(brew.actualElapsedMs) ? formatCompletedTime(brew.actualElapsedMs) : "N/A"} title={lift && !scale ? 'Lifted' : 'Brew time'} />
         </div>
         {((water != null && target) || plan?.temperatureC) && <div style={label}>
           Recipe target · {[water != null && target && target + ' g water', plan?.temperatureC && [temperature.format(plan.temperatureC), plan.finalTemperatureC && temperature.format(plan.finalTemperatureC)].filter(Boolean).join(' then ')].filter(Boolean).join(' · ')}
@@ -146,7 +150,7 @@ export function BrewDetail({ entry, bean, uid, isDemo, tastings, review, onClose
           <div style={label}>{[Number.isFinite(scale.bloomSec) && 'Bloom ' + formatMMSS(scale.bloomSec * 1000),
             Number.isFinite(scale.avgFlowGps) && 'Avg ' + scale.avgFlowGps.toFixed(1) + ' g/s',
             Number.isFinite(scale.peakFlowGps) && 'Peak ' + scale.peakFlowGps.toFixed(1) + ' g/s'].filter(Boolean).join(' · ')}</div>
-          <PourBreakdown summary={scale} />
+          <PourBreakdown summary={scale} lift={lift} />
         </div>}
         {canReview && <button type="button" style={action} onClick={() => {
           onClose();

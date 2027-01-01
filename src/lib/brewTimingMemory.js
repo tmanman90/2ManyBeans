@@ -501,6 +501,12 @@ export function selectTimingMemory(history, context) {
   };
 }
 
+// Saved targets and journal evidence use the nearest second. The running
+// clock still truncates, so it never announces a cue before it is due.
+export function formatCompletedTime(ms) {
+  return formatTimingMs(Math.round(ms / 1000) * 1000);
+}
+
 export function formatTimingMs(ms) {
   if (!finiteNonNegative(ms)) return '0:00';
   const totalSeconds = Math.floor(ms / 1000);

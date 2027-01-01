@@ -149,6 +149,7 @@ try {
 
   await page.getByRole('button', { name: 'Finish brew' }).click();
   await page.getByText('Brew saved').waitFor();
+  assert.equal(await page.getByRole('rowheader', { name: 'Lifted' }).count(), 0, 'ordinary Finish is not a lift');
   await shot('06-summary');
   const saved = await page.evaluate(() => window.__saved);
   assert.equal(saved.length, 1);
@@ -313,6 +314,16 @@ try {
   assert.equal(cup.liftConfirmed, true);
   assert.equal(Math.floor(cup.actualElapsedMs / 1000), 98);
   assert.equal(cup.targetMs, 94000);
+  const row = pearl.getByRole('row', { name: /Lifted/ });
+  const reached = cup.scaleSummary.perStep.at(-1).reachedAtSec;
+  assert.ok(Number.isFinite(reached));
+  assert.deepEqual(await row.locator('th, td').allTextContents(), ['Lifted', (98 - reached) + 's after 225 g alert', '1:38']);
+  await row.scrollIntoViewIfNeeded();
+  if (shots) await pearl.screenshot({ path: shots + '/pearl-summary.png', animations: 'disabled' });
+  await pearl.setViewportSize({ width: 375, height: 667 });
+  await row.scrollIntoViewIfNeeded();
+  assert.ok(await row.evaluate(node => node.getBoundingClientRect().right <= innerWidth));
+  if (shots) await pearl.screenshot({ path: shots + '/pearl-summary-small.png', animations: 'disabled' });
   await pearl.close();
 
   const preview = await browser.newPage({ viewport: { width: 393, height: 852 } });
@@ -626,6 +637,7 @@ try {
   await plain.getByText('Saved to Tasting · Brews').waitFor();
   const [early] = await plain.evaluate(() => window.__saved);
   assert.equal(early.liftConfirmed, true);
+  await plain.getByText('Dripper lifted', { exact: true }).waitFor();
   assert.ok(early.actualElapsedMs < early.targetMs);
   // Without a scale, every timed pour names its speed, the last one included.
   for (const [query, pours] of [

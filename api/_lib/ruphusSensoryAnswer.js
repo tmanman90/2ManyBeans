@@ -31,6 +31,37 @@ function savedDialCorrection(context, reply, reads) {
 // Reuse the existing single response check. Give the model a chance to
 // apply the data it read. Never splice a taste or a number into its reply.
 export function cupFeedbackCorrection(context, reply, reads) {
+  const cup = context?.pourForDay?.cup || context?.selectedBrew;
+  const requestedDay = context?.pourForDay?.relativeDay;
+  if (['today', 'yesterday'].includes(requestedDay) && /\b(today|yesterday)\b/i.test(context.userText) &&
+      (!reply.toLowerCase().includes(requestedDay) || /\b(?:correction|wrong|mistake|incorrect|sorry)\b/i.test(reply))) {
+    return ' Answer for ' + requestedDay + ' only. Name that day. This is a separate cup. Skip judgments about any earlier answer.';
+  }
+  const gap = cup?.liftTap?.afterSettledSec;
+  if (Number.isInteger(gap) && /\b(?:lift(?:ed|ing)?|wait(?:ed|ing)?|gap|pull(?:ed)?)\b/i.test(context.userText) &&
+      /\b(?:settl\w*|levell?(?:ed|ing) off|stabiliz\w*|flatten\w*|plateau\w*)\b/i.test(reply) &&
+      !/\b(?:estimat\w*|about|around|roughly|approx\w*|nearly|close to)\b|[~≈]/i.test(reply)) {
+    return ' The saved trace has one reading per second. Say “about ' + gap + ' seconds” from the weight leveling off to the lift tap. Keep the weight alert separate.';
+  }
+  if (cup?.pours?.length && /\b(?:lift|lifted|pour|pours|poured)\b/i.test(context.userText) &&
+      cup.pours.at(-1)?.settledAtSec == null && /\b(?:settled|levell?ed off|stabilized|stopped pouring)\b.{0,24}\b\d+:\d{2}\b/i.test(reply)) {
+    return ' The only final pour time available is the scale alert. Never give a time for settling or stopping the kettle. Only report a lift if there is a liftTap.';
+  }
+  if (cup?.pours?.length && /\b(?:coach (?:my|these|the) pours?|what should I practi[cs]e)\b/i.test(context.userText)) {
+    if (!cup.pours.some(p => p.middleFlowGps != null) &&
+        (!/\b(?:pace|speed|flow|fast|slow|timing)\b/i.test(reply) ||
+         !/\b(?:unknown|unreliable|unclear|missing|uncertain|no|not|cannot|can.t|isn.t|don.t|couldn.t|doesn.t|didn.t)\b/i.test(reply))) {
+      return ' Explicitly say the scale readings cannot establish pour speed. Use only pour weights for the feedback. Do not infer how someone poured from a weight alert.';
+    }
+    const cue = cup.pourPractice;
+    if (cue && Number.isInteger(cue.halfwaySec) && Number.isInteger(cue.halfwayG)) {
+      const at = Math.floor(cue.halfwaySec / 60) + ':' + String(cue.halfwaySec % 60).padStart(2, '0');
+      const direction = cue.pace === 'faster' ? /\b(?:fast\w*|quick\w*|rush\w*)\b/i : /\b(?:slow\w*|gentler|under pace)\b/i;
+      if (!direction.test(reply) || !reply.includes(at) || !new RegExp('\\b' + cue.halfwayG + '\\s*(?:g\\b|grams?)', 'i').test(reply)) {
+        return ' Explicitly say pour ' + cue.pour + ' ran ' + cue.pace + ' than planned through the middle. Aim for ' + cue.halfwayG + ' g total at ' + at + ' on the brew clock when following the schedule.';
+      }
+    }
+  }
   if (!context?.selectedBrew) return '';
   const correction = savedDialCorrection(context, reply, reads);
   if (correction || context.conversation?.some(turn => turn.role === 'user')) return correction;

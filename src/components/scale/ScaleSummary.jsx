@@ -7,6 +7,8 @@ import { BrewActions } from '../BrewActions';
 import { C, fonts, radius, brewSize } from '../../styles/theme';
 import { haptic } from '../../lib/haptics';
 import { formatMMSS } from '../../hooks/useBrewTimer';
+import { formatCompletedTime } from '../../lib/brewTimingMemory';
+import { reviewScale } from '../../lib/scale/pourReview';
 
 const W = 320;
 const H = 134;
@@ -27,7 +29,9 @@ export function PourChart({ summary, lastCurve }) {
     const prev = index === 0 ? 0 : summary.perStep[index - 1].targetG;
     return `${path} L${x(from).toFixed(1)},${y(prev).toFixed(1)} L${x(from).toFixed(1)},${y(step.targetG).toFixed(1)}`;
   }, `M${x(0)},${y(0)}`) + ` L${x(seconds)},${y(summary.perStep.at(-1)?.targetG || 0)}`;
-  const flows = curve.map((grams, second) => (second ? Math.max(0, grams - curve[second - 1]) : 0));
+  // Keep the raw line, but don't draw a pour for a verified one-sample spike.
+  const flows = curve.map((grams, second) => second && second !== summary.briefPeakAtSec
+    ? Math.max(0, grams - curve[second - 1]) : 0);
   const maxFlow = Math.max(8, ...flows);
   const gridG = [...new Set([0, maxG / 3, (2 * maxG) / 3].map(value => Math.round(value / 50) * 50))];
   const tickEvery = Math.max(60, Math.ceil(seconds / 240) * 60);
@@ -62,12 +66,13 @@ function Stat({ value, label, detail, detailColor = C.greenText }) {
   );
 }
 
-export function ScaleSummary({ summary, lastCurve, totalElapsedMs, brewer, doseGrams, grind, saveState, onRetrySave, onStartTasting, onChat, onDone }) {
+export function ScaleSummary({ summary: recorded, lift, lastCurve, totalElapsedMs, brewer, doseGrams, grind, saveState, onRetrySave, onStartTasting, onChat, onDone }) {
+  const summary = reviewScale(recorded, doseGrams);
   useEffect(() => {
     haptic.success().catch(() => {});
   }, []);
   const finalTarget = summary.perStep.at(-1)?.targetG;
-  const waterDelta = Number.isFinite(finalTarget) ? Math.round(summary.finalWaterG - finalTarget) : null;
+  const waterDelta = Number.isFinite(finalTarget) && Number.isFinite(summary.finalWaterG) ? Math.round(summary.finalWaterG - finalTarget) : null;
   const bloomPour = summary.perStep[0]?.reachedAtSec;
   const eyebrow = saveState === 'saved' ? 'Brew saved' : saveState === 'saving' ? 'Saving brew' : saveState === 'failed' ? 'Save unconfirmed' : 'Brew complete';
   return (
@@ -76,7 +81,7 @@ export function ScaleSummary({ summary, lastCurve, totalElapsedMs, brewer, doseG
       padding: '8px 20px calc(20px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column',
     }}>
       <div style={{ fontSize: brewSize(12), fontWeight: 800, letterSpacing: '0.10em', textTransform: 'uppercase', color: saveState === 'failed' ? C.redText : C.greenText, textAlign: 'center', marginTop: 6 }}>{eyebrow}</div>
-      <h1 style={{ fontFamily: fonts.heading, fontSize: brewSize(30), fontWeight: 600, textAlign: 'center', letterSpacing: '-0.02em', margin: '4px 0 0', color: C.text }}>{formatMMSS(totalElapsedMs)} brew</h1>
+      <h1 style={{ fontFamily: fonts.heading, fontSize: brewSize(30), fontWeight: 600, textAlign: 'center', letterSpacing: '-0.02em', margin: '4px 0 0', color: C.text }}>{formatCompletedTime(totalElapsedMs)} brew</h1>
       <div style={{ textAlign: 'center', color: C.textMuted, fontSize: brewSize(14), fontWeight: 600, marginTop: 2 }}>
         {brewer}
         {grind && <span style={{ whiteSpace: 'nowrap' }}> · {grind.basis === 'reported' ? 'Grind used ' : 'Recipe grind '}{grind.setting}</span>}
@@ -84,17 +89,17 @@ export function ScaleSummary({ summary, lastCurve, totalElapsedMs, brewer, doseG
 
       <div style={{ display: 'flex', flexWrap: 'wrap', flexShrink: 0, gap: 6, marginTop: 14 }}>
         <Stat
-          value={`${Math.round(summary.finalWaterG)} g`}
-          label="Water"
+          value={summary.finalWaterG == null ? '--' : (summary.peakWaterG ? summary.finalWaterG : Math.round(summary.finalWaterG)) + ' g'}
+          label={summary.peakWaterG && summary.finalWaterG != null ? 'Settled' : 'Water'}
           detail={waterDelta == null ? null : waterDelta === 0 ? 'On target' : `${waterDelta >= 0 ? '+' : ''}${waterDelta} g`}
           detailColor={waterDelta != null && Math.abs(waterDelta) > 5 ? C.accentDark : C.greenText}
         />
         <Stat value={summary.ratio ? `1:${summary.ratio}` : '--'} label="Ratio" detail={Number.isFinite(doseGrams) ? `${doseGrams} g dose` : null} detailColor={C.textMuted} />
-        <Stat value={Number.isFinite(summary.bloomSec) ? formatMMSS(summary.bloomSec * 1000) : '--'} label="Bloom" detail={Number.isFinite(bloomPour) ? `pour ${formatMMSS(bloomPour * 1000)}` : null} detailColor={C.textMuted} />
-        <Stat value={summary.peakFlowGps.toFixed(1)} label="Peak g/s" detail={`avg ${summary.avgFlowGps.toFixed(1)}`} detailColor={C.textMuted} />
+        <Stat value={Number.isFinite(summary.bloomSec) ? formatMMSS(summary.bloomSec * 1000) : '--'} label="Bloom" detail={Number.isFinite(bloomPour) ? `alert ${formatMMSS(bloomPour * 1000)}` : null} detailColor={C.textMuted} />
+        <Stat value={summary.peakFlowGps?.toFixed(1) ?? '--'} label="Peak g/s" detail={Number.isFinite(summary.avgFlowGps) ? `avg ${summary.avgFlowGps.toFixed(1)}` : null} detailColor={C.textMuted} />
       </div>
 
-      <PourBreakdown summary={summary} lastCurve={lastCurve} />
+      <PourBreakdown summary={summary} lastCurve={lastCurve} lift={lift} />
 
       {saveState === 'failed' && (
         <button type="button" onClick={onRetrySave} style={{ alignSelf: 'center', minHeight: 44, marginTop: 12, padding: '9px 14px', borderRadius: radius.pill, border: `1px solid ${C.red}55`, background: C.redBg, color: C.redText, fontWeight: 700, cursor: 'pointer' }}>Try Again</button>
@@ -108,12 +113,14 @@ export function ScaleSummary({ summary, lastCurve, totalElapsedMs, brewer, doseG
   );
 }
 
-export function PourBreakdown({ summary, lastCurve }) {
+export function PourBreakdown({ summary, lastCurve, lift }) {
+  const cell = { padding: '6px 4px', borderTop: `1px solid ${C.hairline}`, textAlign: 'right', fontWeight: 700 };
+  const measuredLabel = summary.peakWaterG && summary.perStep.every(step => step.settledG != null) ? 'Settled' : 'Poured';
   return (
     <>
       <div style={{ background: C.card, border: `1px solid ${C.hairline}`, borderRadius: 18, padding: '12px 12px 8px', marginTop: 8 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: brewSize(11), fontWeight: 700, color: C.textMuted, marginBottom: 4 }}>
-          <span><i style={{ display: 'inline-block', width: 14, borderTop: `2.5px solid ${C.accent}`, verticalAlign: 'middle', marginRight: 4 }} />Poured</span>
+          <span><i style={{ display: 'inline-block', width: 14, borderTop: `2.5px solid ${C.accent}`, verticalAlign: 'middle', marginRight: 4 }} />{summary.peakWaterG ? 'Scale' : 'Poured'}</span>
           <span><i style={{ display: 'inline-block', width: 14, borderTop: `2px dashed ${C.textMuted}`, verticalAlign: 'middle', marginRight: 4 }} />Targets</span>
           <span><i style={{ display: 'inline-block', width: 14, borderTop: `6px solid ${C.green}`, verticalAlign: 'middle', marginRight: 4 }} />Flow</span>
           {lastCurve && <span style={{ marginLeft: 'auto' }}>vs last brew · dotted</span>}
@@ -125,27 +132,38 @@ export function PourBreakdown({ summary, lastCurve }) {
         <table aria-label="Pour targets and measurements" style={{ width: '100%', borderCollapse: 'collapse', whiteSpace: 'nowrap', marginTop: 10, fontSize: 'inherit', fontVariantNumeric: 'tabular-nums', color: C.text }}>
           <thead>
             <tr>
-              {['Pour', 'Target', 'Poured', 'Reached'].map((head, index) => (
+              {['Pour', 'Target', measuredLabel, 'Reached'].map((head, index) => (
                 <th key={head} scope="col" style={{ fontSize: brewSize(11), fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase', color: C.textMuted, textAlign: index ? 'right' : 'left', padding: '0 4px 4px' }}>{head}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {summary.perStep.map((step, index) => {
-              const measured = Number.isFinite(step.actualG);
-              const off = measured && Math.abs(step.actualG - (step.targetG ?? 0)) > 5;
-              const cell = { padding: '6px 4px', borderTop: `1px solid ${C.hairline}`, textAlign: 'right', fontWeight: 700 };
+              const water = summary.peakWaterG ? step.settledG ?? step.actualG : step.actualG;
+              const measured = Number.isFinite(water);
+              const off = measured && Math.abs(water - (step.targetG ?? 0)) > 5;
               return (
                 <tr key={index}>
                   <th scope="row" style={{ ...cell, textAlign: 'left' }}>{index === 0 ? 'Bloom' : `Pour ${index + 1}`}</th>
                   <td data-label="Target" style={cell}>{step.targetG}</td>
-                  <td data-label="Poured" style={{ ...cell, color: !measured ? C.textMuted : off ? C.accentDark : C.greenText }}>{measured ? Math.round(step.actualG) : '--'}</td>
+                  <td data-label={measuredLabel} style={{ ...cell, color: !measured ? C.textMuted : off ? C.accentDark : C.greenText }}>{measured ? (summary.peakWaterG ? water : Math.round(water)) : '--'}</td>
                   <td data-label="Reached" style={cell}>{Number.isFinite(step.reachedAtSec) ? formatMMSS(step.reachedAtSec * 1000) : '--'}</td>
                 </tr>
               );
             })}
+            {lift && <tr className="brew-lift">
+              <th scope="row" style={{ ...cell, textAlign: 'left' }}>Lifted</th>
+              <td colSpan={2} style={{ ...cell, textAlign: 'center', fontWeight: 500, color: C.textMuted, whiteSpace: 'normal' }}>
+                {lift.afterTargetSec != null && `${lift.afterTargetSec}s after ${lift.targetG} g alert`}
+              </td>
+              <td style={{ ...cell, color: C.accentDark }}>{formatMMSS(lift.atSec * 1000)}</td>
+            </tr>}
           </tbody>
         </table>
+        {summary.peakWaterG && <div style={{ padding: '3px 4px', fontSize: brewSize(12), color: C.textMuted }}>
+          {summary.briefPeakAtSec != null ? 'The scale briefly read ' : 'The scale peaked at '}{summary.peakWaterG} g.{' '}
+          {summary.finalWaterG == null ? 'The readings don’t confirm the final weight.' : 'We used the steady weight of ' + summary.finalWaterG + ' g.'}
+        </div>}
       </div>
     </>
   );

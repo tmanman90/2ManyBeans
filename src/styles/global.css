@@ -107,6 +107,9 @@ input[aria-label="Ask Professor Ruphus"]::placeholder {
   .brew-pours tbody tr { display: grid; margin: 8px 0; }
   .brew-pours td { display: flex; justify-content: space-between; border-top: none !important; padding-block: 2px !important; }
   .brew-pours td::before { content: attr(data-label); color: #6e5d4e; font-weight: 500; }
+  .brew-pours tbody .brew-lift { grid-template-columns: 1fr auto; border-top: 1px solid var(--hairline, #d9cec1); align-items: center; }
+  .brew-pours .brew-lift th { border-top: none !important; }
+  .brew-pours .brew-lift td[colspan] { grid-area: 2 / 1 / 3 / 3; justify-content: flex-start; text-align: left !important; }
 }
 
 @media (max-height: 670px) {

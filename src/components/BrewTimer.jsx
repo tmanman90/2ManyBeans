@@ -15,6 +15,8 @@ import { assetUrl } from "../lib/assetUrl";
 import { createPortal } from 'react-dom';
 import { X, Pause, Play, SkipForward, SkipBack, Check, Thermometer, History } from 'lucide-react';
 import { BrewActions } from './BrewActions';
+import { formatCompletedTime } from '../lib/brewTimingMemory';
+import { confirmedLift } from '../lib/scale/pourReview';
 import { useReducedMotion } from 'framer-motion';
 import { brewerName, brewGrind, brewLaunch, journalSlot, liftReference, recipePlan, timerHistoryContext } from '../lib/brewJournal';
 import { useBrewMemory } from '../hooks/useBrewMemory';
@@ -112,7 +114,7 @@ function Countdown({ onDone }) {
   );
 }
 
-function CompletionScreen({ recipe, reportedGrind, totalElapsedMs, onStartTasting, onChat, onDone, saveState, onRetrySave }) {
+function CompletionScreen({ recipe, reportedGrind, totalElapsedMs, lifted, onStartTasting, onChat, onDone, saveState, onRetrySave }) {
   const reduceMotion = useReducedMotion();
   const plan = recipePlan(recipe);
   useEffect(() => {
@@ -152,7 +154,7 @@ function CompletionScreen({ recipe, reportedGrind, totalElapsedMs, onStartTastin
         marginBottom: 8,
         letterSpacing: '0.12em',
       }}>
-        Brew Complete
+        {lifted ? (recipe?.device === 'sd1' ? 'Filter lifted' : 'Dripper lifted') : 'Brew Complete'}
       </div>
       <div style={{
         fontFamily: fonts.heading,
@@ -164,7 +166,7 @@ function CompletionScreen({ recipe, reportedGrind, totalElapsedMs, onStartTastin
         marginBottom: 6,
         textAlign: 'center',
       }}>
-        {formatMMSS(totalElapsedMs)}
+        {formatCompletedTime(totalElapsedMs)}
       </div>
       <div style={{ ...typeScale.body, color: C.textMuted, margin: '4px 0 40px', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
         {[recipe?.coffeeGrams && recipe.coffeeGrams + ' g coffee', plan?.waterG && plan.waterG + ' g target'].filter(Boolean).join(' · ')}
@@ -495,7 +497,7 @@ function LiftBanner({ cue, previous }) {
       {previous && (
         <div data-prior-lift style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 9, color: C.textMuted, fontSize: 14, fontWeight: 600 }}>
           <History size={16} aria-hidden="true" />
-          <span>Last {previous.dose} g brew · {previous.confirmed ? 'lifted' : 'finished'} at {formatMMSS(previous.elapsedMs)}
+          <span>Last {previous.dose} g brew · {previous.confirmed ? 'lifted' : 'finished'} at {formatCompletedTime(previous.elapsedMs)}
             {previous.rating != null && <strong style={{ color: C.text }}> · {previous.rating}/5</strong>}
           </span>
         </div>
@@ -933,7 +935,11 @@ const BrewTimerShell = ({
 
   const handleFinishBrew = () => {
     haptic.success().catch(() => {});
-    if (showLift && sessionRef.current) sessionRef.current = { ...sessionRef.current, liftConfirmed: true };
+    if (showLift) {
+      const lifted = { ...sessionRef.current, liftConfirmed: true };
+      if (sessionRef.current) sessionRef.current = lifted;
+      setFinishedCup(lifted);
+    }
     finish('userFinished');
   };
 
@@ -1550,6 +1556,7 @@ const BrewTimerShell = ({
         {phase === 'done' && (!recipe?.isIced || chilled) && scaleSummary && (
           <ScaleSummary
             summary={scaleSummary}
+            lift={confirmedLift({ actualElapsedMs: globalElapsedMs, completionKind, liftConfirmed: finishedCup?.liftConfirmed, scaleSummary })}
             grind={brewGrind({ actualGrind: finishedCup?.actualGrind || reportedGrind, plan: recipePlan(recipe) })}
             lastCurve={lastCurve}
             totalElapsedMs={globalElapsedMs}
@@ -1565,6 +1572,7 @@ const BrewTimerShell = ({
         {phase === 'done' && (!recipe?.isIced || chilled) && !scaleSummary && (
           <CompletionScreen
             recipe={recipe}
+            lifted={finishedCup?.liftConfirmed === true && completionKind === 'userFinished'}
             reportedGrind={finishedCup?.actualGrind || reportedGrind}
             totalElapsedMs={globalElapsedMs}
             saveState={saveState}

@@ -1,6 +1,30 @@
 import { matchingTimingEvents, timingContextFromRecipe } from '../../src/lib/brewTimingMemory.js';
 import { brewGrind, brewKey, cupFacts, isBrewed, journalSlot, recipePlan, recipeWithGrind, validGrind } from '../../src/lib/brewJournal.js';
 import { normalizeTimingHistory } from '../../src/lib/brewTimingMemory.js';
+import { comparePace } from '../../src/lib/scale/pourReview.js';
+
+// Compare the same pour on matching schedules only. Count distinct
+// measured brews including this one, skipping interrupted or unknown traces.
+function paceHistory(cup, candidates) {
+  const cue = cup.pourPractice;
+  if (!cue || !cup.planned?.name || !cup.planned?.pours) return null;
+  const signature = plan => JSON.stringify([plan.name, plan.pours, plan.liftGuide]);
+  const schedule = signature(cup.planned);
+  const seen = new Set();
+  const recent = [cue.pace];
+  for (const { cup: prior, sessionId } of candidates) {
+    if (!sessionId || seen.has(sessionId) || prior.brewer !== cup.brewer || prior.doseGrams !== cup.doseGrams ||
+      !prior.planned || signature(prior.planned) !== schedule) continue;
+    const pace = comparePace(prior.pours?.[cue.pour - 1]?.middleFlowGps, cue.aimGps);
+    if (!pace) continue;
+    seen.add(sessionId);
+    recent.push(pace);
+    if (recent.length === 5) break;
+  }
+  if (recent.length < 3) return null;
+  return { pour: cue.pour, samePlanBrewsIncludingThis: recent.length,
+    faster: recent.filter(v => v === 'faster').length, slower: recent.filter(v => v === 'slower').length };
+}
 
 // Prioritize a like-for-like cup. If the only comparison is a different
 // size or variant, show that difference without offering it as the current
@@ -25,16 +49,17 @@ export function priorCupComparison(current, rows) {
       ...(planned?.waterG ? { recipeWaterG: planned.waterG } : {}),
       ...(row.cup.pours?.length ? { pours: row.cup.pours.length } : {}) };
   };
-  return { current: describe(current), earlier: describe(prior),
+  const pace = paceHistory(cup, candidates);
+  return { current: describe(current), earlier: describe(prior), ...(pace ? { paceHistory: pace } : {}),
     earlierTasting: prior.feedback?.[0]?.slice(0, 240) || null };
 }
 
 // Keep the timer plan out of the measured values, including when the
 // earlier cup happened to use today's suggested setting.
 export function cupEvidence(cup, previous) {
-  const { planned, ...measured } = cup;
+  const { planned, pourPractice, ...measured } = cup;
   const observed = { ...measured, pouredGrams: cup.pouredGrams ?? null, reportedGrind: cup.reportedGrind ?? null };
-  const result = { observed, ...(planned ? { planAtStart: planned } : {}) };
+  const result = { observed, ...(planned ? { planAtStart: planned } : {}), ...(pourPractice ? { pourPractice } : {}) };
   if (cup.brewer && cup.brewer === previous?.brewer && Date.parse(cup.brewedAt) > Date.parse(previous.brewedAt)) {
     const both = key => Number.isFinite(cup[key]) && Number.isFinite(previous[key]);
     result.changeFromPreviousCup = {
@@ -83,9 +108,10 @@ function journalEvidence(attempt, tastings) {
   const snapshot = row.snapshot && timer.actualGrind && validGrind(timer.actualGrind, timer.plan?.grinder)
     ? recipeWithGrind(row.snapshot, timer.actualGrind, timer.plan?.grinder, { forSave: false }) : row.snapshot;
   const plan = timer.plan || (row.snapshot && row.snapshot.coffeeGrams === timer.doseGrams ? recipePlan(row.snapshot) : null);
+  const cup = cupFacts({ ...timer, plan });
   return { ...row, snapshot, completed: true, dose: timer.doseGrams,
-    water: timer.scaleSummary?.finalWaterG, grind: timer.actualGrind, actualElapsedMs: timer.actualElapsedMs,
-    sessionId: timer.sessionId, cup: cupFacts({ ...timer, plan }), feedback, notes: feedback.join(' | ') };
+    water: cup.pouredGrams, grind: timer.actualGrind, actualElapsedMs: timer.actualElapsedMs,
+    sessionId: timer.sessionId, cup, feedback, notes: feedback.join(' | ') };
 }
 
 // Read-time projection only. Attempt.dose binds the saved source for optimistic

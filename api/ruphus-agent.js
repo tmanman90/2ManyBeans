@@ -3,7 +3,7 @@ import { logApiUsage } from './_lib/costLogger.js';
 import { RATE_LIMIT } from './_lib/claudeShared.js';
 import { buildRuphusContext } from './_lib/ruphusContext.js';
 import { createRuphusTools } from './_lib/ruphusTools.js';
-import { historyTurn } from './_lib/ruphusHistory.js';
+import { datedPourTurn, historyTurn } from './_lib/ruphusHistory.js';
 import { flightTurn } from './_lib/ruphusFlight.js';
 import { journalEditTurn, prepareCupReport } from './_lib/ruphusJournalEdit.js';
 import { reviewTurn, emitJournalResult } from './_lib/ruphusReview.js';
@@ -535,7 +535,7 @@ export default withCorsAuthPro(async (req, res, decodedToken) => {
     let journal = !req.body.hasPhoto && (await flightTurn({ ...journalInput, flightReply: req.body.flightReply, signal: req.signal })
       || await journalEditTurn(journalInput)
       || (!replay.stale && await repeatSelectedCup(context, tools))
-      || await historyTurn(journalInput) || await reviewTurn(journalInput));
+      || await historyTurn(journalInput) || await reviewTurn(journalInput) || await datedPourTurn(journalInput));
     const report = !journal && !req.body.hasPhoto && !replay.stale && prepareCupReport(journalInput);
     // A dial-only report needs a receipt. If it comes with tasting feedback,
     // deliver that same receipt alongside the checked coaching response.

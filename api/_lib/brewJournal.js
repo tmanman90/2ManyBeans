@@ -1,4 +1,5 @@
 import { FieldValue } from 'firebase-admin/firestore';
+import { reviewScale } from '../../src/lib/scale/pourReview.js';
 import { buildTimingEvent, mergeTimingEvent, normalizeTimingHistory, timingContextFromRecipe } from '../../src/lib/brewTimingMemory.js';
 import { grindLabel, isBrewed, matchingLiftEvent, recipePlan, sameBrewer, validGrind } from '../../src/lib/brewJournal.js';
 import { HAND_BREW_SLOT_KEYS, SLOTLESS_DEVICES, slotForRecipe, slotMode } from '../../src/lib/brewSlots.js';
@@ -33,7 +34,7 @@ export function journalRow(entry) {
     actualElapsedMs, completionKind, attemptId, revisionId, plan, actualGrind, scaleSummary } = entry;
   return { beanId, sessionId, device, mode, kalitaSize, v60Variant, doseGrams, createdAt,
     actualElapsedMs, completionKind, attemptId, revisionId, plan, actualGrind,
-    ...(scaleSummary ? { pouredGrams: scaleSummary.finalWaterG } : {}) };
+    ...(scaleSummary ? { pouredGrams: reviewScale(scaleSummary, doseGrams).finalWaterG } : {}) };
 }
 
 export async function recordBrew(db, user, { event: input, recipe, clientVersion, actualGrind }) {

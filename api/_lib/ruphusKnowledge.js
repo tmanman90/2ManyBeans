@@ -84,6 +84,40 @@ export function curatedCoffeeContext(evidence) {
   const onSwitch = /switch/i.test([evidence.methodBinding?.displayName, evidence.methodBinding?.variant, text].join(' '));
   const priorUser = evidence.conversation?.findLast?.(turn => turn?.role === 'user')?.content;
   // Select cues only. Never interpolate conversation text into instructions.
+  const pourCup = evidence.pourForDay?.cup || evidence.selectedBrew;
+  if (slot !== 'espresso' && slot !== 'aiden' && (pourCup?.pours?.length || pourCup?.liftTap
+    || /\b(?:pours?|pouring|pace|flow rate|lift(?:ed)?|reached|scale|consistent|inconsistent)\b/i.test(text))) {
+    add('pour evidence', [
+      'Read this cup’s coffee evidence. Answer a question about pouring directly, even without taste notes. Only discuss lift if asked.',
+      'For coaching, give a specific success and ONE practical cue. When pourPractice is present, say which pour ran faster or slower. Use its whole-gram halfwayG exactly. halfwaySec is time on the brew clock (m:ss) and scaleGAtHalfway is the reading then. If only secondsIntoPour is given, say how many seconds into that pour, never a clock time. Skip a recap.',
+      'Compare middleFlowGps (estimated middle 80% of a rise) with aimGps. Never judge pace from the alert time. A fast pour can still hit the weight on time. Never estimate pace from planned starts or total elapsed time.',
+      'Without measured pace, explain that speed is unknown and discuss only recorded weight accuracy. Small differences inside the practice tolerance do not require correction.',
+      'If asked about a pattern, use comparison.paceHistory when available and give the count including this cup. Otherwise say there are too few comparable readings to call it a habit.',
+      'startSec, pourSec and liftGuide are the original plan. Never report them as actual starts, durations or alerts. When checkBed is true, the lift window is a prompt to check the bed.',
+      'reachedAtSec is the alert within 2 g. Never call it the kettle stop or settled time. Only settledAtSec estimates when weight leveled off. A settled weight alone supplies no time.',
+      'Only liftTap confirms a recorded lift. afterTargetSec counts from the alert. afterSettledSec estimates the wait from when the weight leveled off. For a question about the end of pouring, lead with the latter estimate if available. Otherwise clearly label an alert gap as such. Never treat Finish as a lift.',
+      'A peakWaterG value is a high reading. Never call it water added or guess its cause or time. Only briefPeakAtSec establishes the time of an isolated spike. With no pouredGrams, say the final amount is unknown. A single scale cannot see drainage, yield, the pour path, kettle height or flavor. Never diagnose taste or change a recipe from a trace alone.',
+    ].join(' '));
+    const lift = pourCup?.liftTap;
+    if (Number.isInteger(lift?.afterSettledSec) && /\b(?:lift(?:ed|ing)?|wait(?:ed|ing)?|gap|pull(?:ed)?|time between)\b/i.test(text)) {
+      const alert = Number.isInteger(lift.afterTargetSec)
+        ? ' The separate recorded interval from the weight alert to the lift tap was ' + lift.afterTargetSec + ' seconds.' : '';
+      add('timing precision', 'If discussing the leveling of the weight, explicitly say “about ' + lift.afterSettledSec +
+        ' seconds” from leveling to the lift tap. This is estimated from one-second samples.' + alert);
+    }
+    const practice = pourCup?.pourPractice;
+    if (pourCup?.pours?.length && !pourCup.pours.some(p => p.middleFlowGps != null)) {
+      add('incomplete trace', 'If asked to coach pours, begin by saying the scale readings do not establish speed for this cup. Focus on weights.');
+    }
+    if (practice && Number.isInteger(practice.halfwayG) && Number.isInteger(practice.halfwaySec) &&
+      /\b(?:coach|practice|consisten\w*|inconsisten\w*|rushing|pattern|comparable|halfway|checkpoint)\b/i.test(text)) {
+      const seconds = practice.halfwaySec;
+      const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+      add('pour practice', 'Say explicitly that pour ' + practice.pour + ' ran ' + practice.pace +
+        ' than planned through the middle. Include this rounded checkpoint for the next brew if following the schedule. ' +
+        practice.halfwayG + ' g at about ' + time + '. It is a practice aid, not a recipe change.');
+    }
+  }
   if (unclearFlavorOpening(evidence)) {
     add('first cup comparison', 'Read recentBrews for the selected brew. If comparison shows two different settings on the same grinder, start with both numbers and their brewers. Distinguish recipe targets from reported settings. Skip the comparison if the dials are missing, incompatible, or the same. Ask one question about body, sweetness or the finish. Wait for their answer before recommending a change.');
   }

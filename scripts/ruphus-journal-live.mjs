@@ -10,6 +10,7 @@ import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/technique
 import { brewLaunch, recipeWithGrind } from '../src/lib/brewJournal.js';
 import { journalEditTurn } from '../api/_lib/ruphusJournalEdit.js';
 import { resolveRuphusActionRequest } from '../src/lib/ruphusActionIdentity.js';
+import { coachingCup } from './fixtures/pour-coaching.mjs';
 
 // "If you used 6.2" is a valid condition. A claim that the user actually
 // dialed this setting must still fail, even alongside a correct recipe.
@@ -82,6 +83,139 @@ export async function runJournal({ account, post, read, command, test, version, 
   };
   const reviews = async () => (await account.collection('tastings').get()).docs.map(doc => doc.data());
   const get = sessionId => journal('get', { beanId: 'jar2', sessionId });
+  if (test.id === 'inspectbrew') {
+    const cup = coachingCup();
+    await journal('record', cup);
+    const before = await get(cup.event.sessionId);
+    const filter = { date: 'today', timeZone: 'America/Los_Angeles', jar: 2, dose: 15, brewer: 'v60', mode: 'hot' };
+    const inspect = overrides => journal('inspect', { filter: { ...filter, ...overrides } });
+    const lookup = await inspect({});
+    assert.equal(lookup.truncated, false);
+    assert.equal(lookup.matches.length, 1);
+    assert.equal(lookup.matches[0].pourPractice.halfwayG, 188);
+    assert.equal(lookup.matches[0].liftTap.atSec, 103);
+    assert.doesNotMatch(JSON.stringify(lookup), /"(?:snapshot|beanId|sessionId|uid|curve|scaleSummary)":/);
+    for (const change of [{ brewer: 'switch' }, { dose: 20 }, { jar: 1 }, { mode: 'iced' }, { date: 'yesterday' }]) {
+      assert.deepEqual((await inspect(change)).matches, []);
+    }
+    await assert.rejects(inspect({ uid: 'another-account' }), { status: 400 });
+    await assert.rejects(journal('inspect', { ownerId: 'another-account', filter }), { status: 400 });
+    assert.deepEqual(await get(cup.event.sessionId), before);
+    return;
+  }
+  if (test.id === 'pourclock') {
+    const cup = coachingCup();
+    const s = cup.event.scaleSummary;
+    s.curve[78] = 224;
+    s.perStep.at(-1).reachedAtSec = 78;
+    await journal('record', cup);
+    launch(cup);
+    const answer = await say('What was my wait from the final weight alert to lift, and separately from the weight leveling off to lift?', true);
+    assert.match(answer.text, /\b25\s*(?:s|sec|seconds?)\b|0:25/i);
+    assert.match(answer.text, /\b24\s*(?:s|sec|seconds?)\b|0:24/i);
+    assert.match(answer.text, /estimat|about|around|roughly|approximately|approx\.|~|near/i);
+    assert.ok(!answer.cards.length && !answer.appAction);
+    return;
+  }
+  if (test.id === 'pourday') {
+    const cup = coachingCup({ createdAt: yesterday.event.createdAt });
+    const moreRecent = coachingCup({ sessionId: 'today-same-method' });
+    moreRecent.event.actualElapsedMs = 93100;
+    moreRecent.event.scaleSummary.curve.length = 94;
+    moreRecent.event.scaleSummary.finalWaterG = moreRecent.event.scaleSummary.perStep.at(-1).actualG = 226;
+    await journal('record', moreRecent);
+    launch(null);
+    const otherDay = await say('For jar 2 yesterday, my 15 gram V60, how long after I hit pour 3 did I lift?');
+    assert.match(otherDay.text, /yesterday.*today/i);
+    assert.deepEqual(otherDay.brewMatches.map(b => b.sessionId), [moreRecent.event.sessionId]);
+    assert.doesNotMatch(otherDay.text, /1:33|1:43|\d+ seconds/);
+    assert.ok(!otherDay.appAction && !otherDay.cards.length);
+    await journal('record', cup);
+    launch(null);
+    const before = await get(cup.event.sessionId);
+    const answer = await say('For jar 2 yesterday, my 15 gram V60, how long after I hit pour 3 did I lift?', true);
+    assert.match(answer.text, /\b24\s*(?:s|sec|seconds?)\b|0:24/i);
+    assert.doesNotMatch(answer.text, /\b14\s*(?:s|sec|seconds?)\b|0:14|1:33/i);
+    const follow = await say('Was I too slow on that last pour? What should I practice?', true);
+    assert.match(follow.text, /fast|quicker|ease|rush/i);
+    assert.match(follow.text, /188\s*(?:g|grams)/i);
+    assert.ok(!answer.cards.length && !follow.cards.length && !answer.appAction && !follow.appAction);
+    launch(null);
+    const current = await say('For jar 2 today, my 15 gram V60, how long after I hit pour 3 did I lift?', true);
+    assert.match(current.text, /\b14\s*(?:s|sec|seconds?)\b|0:14/i);
+    assert.match(current.text, /today/i);
+    const corrected = await say('No, I did the shot yesterday.', true);
+    assert.match(corrected.text, /\b24\s*(?:s|sec|seconds?)\b|0:24/i);
+    assert.match(corrected.text, /yesterday/i);
+    assert.doesNotMatch(corrected.text, /\b14[\s-]*(?:s|sec|seconds?)\b|0:14|1:33/i);
+    assert.doesNotMatch(current.text + ' ' + corrected.text, /\b(?:correction|wrong|mistake|incorrect|sorry)\b/i);
+    assert.ok(!corrected.appAction && !corrected.tastingId && !corrected.cards.length);
+    const afterCorrection = await say('How long after that last pour alert did I lift again?', true);
+    assert.match(afterCorrection.text, /\b24\s*(?:s|sec|seconds?)\b|0:24/i);
+    assert.doesNotMatch(afterCorrection.text, /\b14[\s-]*(?:s|sec|seconds?)\b|0:14|1:33/i);
+    assert.ok(!afterCorrection.appAction && !afterCorrection.tastingId && !afterCorrection.cards.length);
+    const missing = await say('How long after pour 3 did I lift on the 20 g V60 for jar 2 yesterday?');
+    assert.match(missing.text, /couldn.t find a matching saved/i);
+    const sameDay = coachingCup({ sessionId: 'second-on-same-day', createdAt: yesterday.event.createdAt });
+    await journal('record', sameDay);
+    const ambiguous = await say('How long after pour 3 did I lift on the 15 g V60 for jar 2 yesterday?');
+    assert.match(ambiguous.text, /Which cup/i);
+    assert.deepEqual(ambiguous.brewMatches.map(b => b.sessionId).sort(), [cup.event.sessionId, sameDay.event.sessionId].sort());
+    assert.doesNotMatch(ambiguous.text + missing.text, /1:43|1:33|24 seconds/);
+    assert.deepEqual(await get(cup.event.sessionId), before);
+    return;
+  }
+  if (test.id === 'pourpattern') {
+    const now = Date.now();
+    const cups = [0, 1, 2, 3].map(i => coachingCup({ sessionId: 'brew' + i, createdAt: now - 86400000 * i, interrupted: i === 1 }));
+    const steady = cups.at(-1).event.scaleSummary;
+    for (let t = 71; t <= 81; t++) steady.curve[t] = 152 + 7.4 * (t - 71);
+    steady.perStep.at(-1).reachedAtSec = 81;
+    for (const cup of cups) await journal('record', cup);
+    launch(cups[0]);
+    const reply = await say('Do I keep rushing the last pour? How many comparable cups ran fast, including this one?', true);
+    assert.match(reply.text, /(?:2|two) (?:of|out of|in) (?:the )?(?:last |recent )?(?:3|three)|2\/3/i);
+    assert.match(reply.text, /fast|quick|rush|brisk|pace/i);
+    assert.doesNotMatch(reply.text, /\bat 0:0?5\b/i);
+    assert.ok(!reply.cards.length && !reply.appAction);
+    return;
+  }
+  if (test.id === 'pourcoach' || test.id === 'pouruncertain') {
+    const good = test.id === 'pourcoach';
+    const cup = coachingCup({ confirmed: good, interrupted: !good });
+    await journal('record', cup);
+    launch(cup);
+    const before = await get(cup.event.sessionId);
+    const tip = await say('Coach my pours on this brew. What went well and what should I practice next time?', true);
+    const lift = await say('How long after I hit the last weight target did I lift?', true);
+    for (const answer of [tip, lift]) {
+      assert.equal(answer.cards.length, 0);
+      assert.ok(!answer.tastingId && !answer.appAction);
+    }
+    if (good) {
+      assert.match(tip.text, /(?:last|final|third|pour 3)/i);
+      assert.match(tip.text, /(?:slow|ease|gentl|stead|fast|quicker|lighter|7\.5|10\s*s)/i);
+      assert.match(lift.text, /\b24\s*(?:s|sec|seconds?)\b|0:24/i);
+      assert.match(tip.text, /188\s*(?:g|grams)/i);
+      assert.match(tip.text, /1:15|75 seconds/i);
+      assert.doesNotMatch(tip.text, /\bat 0:0?5\b/i);
+      const follow = await say('So I took too long on the last pour?', true);
+      assert.match(follow.text, /faster|quicker|fast|quick|shorter|slow down|rush/i);
+      assert.doesNotMatch(follow.text, /roughly on the planned|on (the )?planned pace|took (?:about )?9 seconds/i);
+      const peak = await say('Did I really pour 232 grams or did the scale jump?', true);
+      assert.match(peak.text, /226\s*(?:g|grams)/i);
+      assert.match(peak.text, /brief|moment|peak|settle|steady|spike|jump|bump/i);
+    } else {
+      assert.doesNotMatch(tip.text, /\byou (?:started|poured|took) (?:at |for )?\d+\s*(?:g\/s|seconds|s\b)/i);
+      assert.match(tip.text, /pace|speed|flow|rate|fast|slow|timing/i);
+      assert.match(tip.text, /unknown|unreliable|unclear|missing|uncertain|no |not |cannot|can.t|isn.t|don.t|couldn.t|doesn.t|didn.t/i);
+      assert.match(lift.text, /(?:can.t|couldn.t|don.t|doesn.t|isn.t|no |unknown|didn.t|unrecorded|not |can only|wasn.t)/i);
+      assert.doesNotMatch(lift.text, /\byou lifted (?:at |after )?\d|\byour lift (?:was|happened) (?:at )?\d/i);
+      assert.doesNotMatch(lift.text, /(?:settled|leveled off|stabilized) at 1:19/i);
+    }
+    assert.deepEqual(await get(cup.event.sessionId), before);
+    return;
+  }
   if (test.id === 'grindmatrix') {
     // All timer brewers use the historical dial, including brewers without
     // a saved recipe slot. Vary the dial to catch cross-cup contamination.
@@ -642,6 +776,10 @@ export async function runJournal({ account, post, read, command, test, version, 
     assert.equal(match.brewMatches[0].grind, '7.6');
     const latest = await say('Show me my latest Kalita brew for jar 2.');
     assert.equal(latest.brewMatches[0].sessionId, today.event.sessionId);
+    const exact = await say('Show me yesterday’s 15 g Kalita brew for jar 2.');
+    assert.equal(exact.brewMatches[0].sessionId, yesterday.event.sessionId);
+    const absent = await say('Show me yesterday’s 23.3 g Kalita brew for jar 2.');
+    assert.ok(!absent.brewMatches?.length && absent.text.includes('matching brew'));
     assert.equal((await reviews()).length, 1);
     launch(today);
     await say('Log a review. Equally sweet. 4/5.');

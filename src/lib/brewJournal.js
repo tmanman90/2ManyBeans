@@ -1,5 +1,6 @@
 import { LEARNING_COMPLETION_KINDS, matchingTimingEvents, normalizeTimingHistory, timingContextFromRecipe } from './brewTimingMemory.js';
 import { buildTimerSteps, recipeEndsWithPull } from './brewTimerSteps.js';
+import { confirmedLift, pourPractice, reviewScale, sameScaleClock } from './scale/pourReview.js';
 import { SLOTLESS_DEVICES, slotDevice, slotForRecipe } from './brewSlots.js';
 import { createRecipePreview } from './ruphus/recipePreview.js';
 import { descriptorForMicrons, formatGrinderSetting, grinderSettingToMicrons, isOdeStep } from './brewMethods.js';
@@ -179,17 +180,76 @@ export function brewLaunch(event) {
     launchItem: { kind: 'brew', ref: event.sessionId, ...(method ? { method } : {}) } };
 }
 
+// Match only this cup's recorded targets. The step duration often includes
+// a rest, so only a separate pouring time can establish a pace.
+function recordedSteps(event, scale) {
+  if (!event.liftSchedule && !scale?.perStep?.length) return {};
+  try {
+    const schedule = event.liftSchedule ? JSON.parse(event.liftSchedule) : null;
+    const recipe = !schedule && event.snapshot ? JSON.parse(event.snapshot) : null;
+    const rows = schedule || (recipe && buildTimerSteps(recipe)?.map(({ startSeconds, step }) =>
+      [startSeconds, null, step.waterTotal, step.pourSeconds ?? (step.kind === 'pour' ? step.durationSeconds : null)]));
+    if (!Array.isArray(rows) || !rows.length || rows.length > 60 || !rows.every((row, i) =>
+      Array.isArray(row) && Number.isFinite(row[0]) && row[0] >= 0 && row[0] <= 86400 &&
+      (!i || row[0] >= rows[i - 1][0]))) return {};
+    const planned = {};
+    // The displayed guide can be a range or a bed check. This is the
+    // original schedule, not a claim about when a live alert fired.
+    const [fromSec, width] = rows.at(-1);
+    const toSec = fromSec + (width ?? 0);
+    if (schedule && rows.length >= 2 && fromSec > 0 && Number.isFinite(toSec) &&
+      toSec >= fromSec && toSec * 1000 === event.targetMs) {
+      planned.liftGuide = { fromSec, toSec, checkBed: rows.at(-2)[4] != null };
+    }
+    if (!scale?.perStep?.length || scale.perStep.length > 20) return planned;
+    const pours = [];
+    let previous = 0;
+    for (const [startSec, , targetG, seconds] of rows) {
+      if (!Number.isFinite(targetG) || targetG <= previous) continue;
+      const step = scale.perStep[pours.length];
+      if (!step || targetG !== step.targetG || step.dueSec !== startSec) return planned;
+      const grams = targetG - previous;
+      const timed = Number.isFinite(seconds) && seconds > 0 && seconds <= 300;
+      pours.push({ startSec, targetG, ...(timed ? { pourSec: seconds,
+        aimGps: Math.round(10 * grams / seconds) / 10 } : {}) });
+      previous = targetG;
+    }
+    if (pours.length === scale.perStep.length) planned.pours = pours;
+    return planned;
+  } catch {
+    return {};
+  }
+}
+
 // A scale reading is water added. It is never the beverage yield.
 export function cupFacts(event) {
-  const scale = event.scaleSummary;
+  const scale = reviewScale(event.scaleSummary, event.doseGrams);
+  const liftTap = confirmedLift(event);
+  const aligned = sameScaleClock(scale, event.actualElapsedMs);
+  const settledAt = scale?.perStep?.at(-1)?.settledAtSec;
+  if (liftTap && aligned && Number.isInteger(settledAt) && settledAt <= liftTap.atSec) {
+    liftTap.afterSettledSec = liftTap.atSec - settledAt;
+  }
+  const steps = recordedSteps(event, scale);
+  const practice = pourPractice(scale, steps.pours, event.actualElapsedMs);
+  const planned = event.plan || steps.pours || steps.liftGuide ? { ...event.plan, ...steps } : null;
   return {
     brewer: brewerName(event), doseGrams: event.doseGrams,
     ...(Number.isFinite(event.createdAt) ? { brewedAt: new Date(event.createdAt).toISOString() } : {}),
     ...(Number.isFinite(event.actualElapsedMs) ? { elapsedSeconds: Math.round(event.actualElapsedMs / 1000) } : {}),
-    ...(event.plan ? { planned: event.plan } : {}),
+    ...(planned ? { planned } : {}),
+    ...(liftTap ? { liftTap } : {}),
+    ...(practice ? { pourPractice: practice } : {}),
     ...(event.actualGrind ? { reportedGrind: event.actualGrind } : {}),
     ...(scale ? { pouredGrams: scale.finalWaterG, bloomSeconds: scale.bloomSec,
-      pours: scale.perStep.map(({ targetG, actualG, reachedAtSec }) => ({ targetG, actualG, reachedAtSec })),
+      ...(scale.peakWaterG ? { peakWaterG: scale.peakWaterG,
+        ...(scale.briefPeakAtSec != null ? { briefPeakAtSec: scale.briefPeakAtSec } : {}),
+        waterBasis: scale.finalWaterG == null ? 'final weight unknown' : 'estimated settled weight' } : {}),
+      pours: scale.perStep.map(({ targetG, actualG, reachedAtSec, settledG, settledAtSec, middleFlowGps }) => ({
+        targetG, reachedAtSec: Number.isInteger(reachedAtSec) && reachedAtSec >= 0 ? reachedAtSec : null,
+        ...(settledG != null ? { settledG } : { actualG }),
+        ...(aligned && middleFlowGps != null ? { settledAtSec, middleFlowGps } : {}),
+      })),
       peakFlowGps: scale.peakFlowGps, avgFlowGps: scale.avgFlowGps } : {}),
   };
 }

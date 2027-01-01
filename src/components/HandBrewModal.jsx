@@ -27,7 +27,7 @@ import { kalitaDoseBounds } from '../data/kalitaConfiguration';
 import { KASUYA_HYBRID, KASUYA_OPEN_BLOOM } from '../lib/v60SwitchAdapter';
 import { V60_DOSE_BOUNDS } from '../data/v60Configuration';
 import { V60_SWITCH_DOSE_BOUNDS } from '../data/v60SwitchConfiguration';
-import { formatTimingMs, selectTimingMemory, timingContextFromRecipe } from '../lib/brewTimingMemory';
+import { formatCompletedTime, formatTimingMs, selectTimingMemory, timingContextFromRecipe } from '../lib/brewTimingMemory';
 import { buildTimerSteps, drainsUntilDone, liftsOnBed, normalizeRecipePhases, pullWindowSeconds } from '../lib/brewTimerSteps';
 import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
 import { buildRecipeLaunchContext, handBrewQuestion, handBrewRevisionReady } from '../lib/ruphus/launch.js';
@@ -74,7 +74,7 @@ const TimingMemoryHint = ({ memory, tastings }) => {
     <div role="note" aria-label="Prior brew" style={{ background: C.amberBg, borderRadius: radius.lg, padding: '12px 16px', marginBottom: 14, border: `1px solid ${C.accentLight}` }}>
       <SectionLabel style={{ color: C.accent, marginBottom: 5 }}>Prior brew · {brewerName(event)} · {previous.dose} g</SectionLabel>
       <div style={{ ...type.body, color: C.text, lineHeight: 1.5 }}>
-        {previous.confirmed ? 'Lifted' : 'Finished'} at <strong>{formatTimingMs(previous.elapsedMs)}</strong>
+        {previous.confirmed ? 'Lifted' : 'Finished'} at <strong>{formatCompletedTime(previous.elapsedMs)}</strong>
         {previous.rating != null && <strong> · {previous.rating}/5</strong>}
       </div>
       {memory.range && (

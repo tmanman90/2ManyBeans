@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateV60RecipeForTechnique } from '../src/lib/v60Adapter.js';
 import { generateManualSourceTechniqueOption } from '../src/lib/ruphus/techniqueOptions.js';
-import { buildTimingEvent, mergeTimingEvent, selectTimingMemory } from '../src/lib/brewTimingMemory.js';
-import { liftReference, liftSchedule, matchingLiftEvent, timerHistoryContext } from '../src/lib/brewJournal.js';
+import { buildTimingEvent, formatCompletedTime, mergeTimingEvent, selectTimingMemory } from '../src/lib/brewTimingMemory.js';
+import { cupFacts, liftReference, liftSchedule, matchingLiftEvent, timerHistoryContext } from '../src/lib/brewJournal.js';
+import { comparePace, confirmedLift, reviewScale } from '../src/lib/scale/pourReview.js';
+import { buildScaleSummary, pourTargets, TARGET_REACHED_G } from '../src/lib/scale/scaleSession.js';
+import { coachingCup } from './fixtures/pour-coaching.mjs';
 import { buildTimerSteps, liftCue, liftsOnBed, pullWindowSeconds, recipeEndsWithPull } from '../src/lib/brewTimerSteps.js';
 
 const classic = (name, dose) => generateV60RecipeForTechnique(name, {}, { dose });
@@ -62,6 +65,8 @@ test('real timed recipes round-trip through saved history with their own lift po
     assert.equal(liftsOnBed(buildTimerSteps(recipe)), bed);
     const ctx = contextFor(recipe);
     const history = JSON.parse(JSON.stringify(mergeTimingEvent([], eventFor(ctx))));
+    assert.deepEqual(cupFacts(history[0]).planned.liftGuide, { fromSec: start, toSec: end, checkBed: bed });
+    assert.deepEqual(confirmedLift(history[0]), { atSec: 110 });
     assert.deepEqual(previousLiftBrew(history, ctx, [rated]), { ...prior, dose: ctx.doseGrams }, ctx.lineage.profile);
   }
   for (const recipe of [source('kasuya-switch-open-bloom-15', 20, 'v60'),
@@ -69,6 +74,146 @@ test('real timed recipes round-trip through saved history with their own lift po
     assert.equal(recipeEndsWithPull(recipe), false);
     assert.equal(contextFor(recipe).liftSchedule, undefined);
   }
+});
+
+test('A lift tap, the scale alert and the guide are independent. An ordinary finish cannot confirm a lift', () => {
+  const { event } = coachingCup();
+  assert.equal(formatCompletedTime(event.actualElapsedMs), '1:43');
+  assert.equal(formatCompletedTime(59990), '1:00');
+  assert.deepEqual(confirmedLift(event), { atSec: 103, afterTargetSec: 24, targetG: 225 });
+  assert.deepEqual(confirmedLift({ ...event, actualElapsedMs: 94000 }), { atSec: 94 });
+  assert.deepEqual(confirmedLift({ ...event, scaleSummary: undefined }), { atSec: 103 });
+  for (const change of [{ liftConfirmed: false }, { liftConfirmed: undefined }, { completionKind: 'manualEarly' },
+    { completionKind: 'skipped' }, { actualElapsedMs: 0 }, { actualElapsedMs: null }]) {
+    assert.equal(confirmedLift({ ...event, ...change }), null);
+  }
+  for (const time of [null, -1, 105, 75.5]) {
+    const copy = structuredClone(event);
+    copy.scaleSummary.perStep.at(-1).reachedAtSec = time;
+    assert.deepEqual(confirmedLift(copy), { atSec: 103 });
+    assert.equal(cupFacts(copy).pourPractice, undefined);
+  }
+});
+
+test('A saved schedule must agree with the scale before rating pace. An interruption or pause suppresses practice', () => {
+  const { event, recipe } = coachingCup();
+  for (const change of [{ liftSchedule: undefined }, { liftSchedule: 'not json' }, { actualElapsedMs: 100000 },
+    { liftSchedule: JSON.stringify([[0, 10, 75, 10]]) }, { liftSchedule: event.liftSchedule.replace('150', '155') },
+    { liftSchedule: event.liftSchedule.replace('35,35', '34,35') }]) {
+    assert.equal(cupFacts({ ...event, ...change }).pourPractice, undefined);
+  }
+  assert.equal(cupFacts({ ...event, liftSchedule: undefined, snapshot: JSON.stringify(recipe) }).pourPractice.pour, 3);
+  const broken = cupFacts(coachingCup({ interrupted: true }).event);
+  assert.equal(broken.pourPractice, undefined);
+  assert.ok(broken.pours.every(p => p.middleFlowGps === undefined));
+  assert.equal(broken.pouredGrams, 226);
+  for (const fault of [trace => trace.splice(40, 2, 0, 0), trace => trace.splice(42, 3, 149, 149, 149),
+    trace => { trace[44] = null; }, trace => trace.splice(78)]) {
+    const copy = structuredClone(event);
+    fault(copy.scaleSummary.curve);
+    assert.ok(cupFacts(copy).pours.every(p => p.middleFlowGps === undefined));
+  }
+});
+
+test('One late peak needs a verified return to the plateau, a sustained addition or a lift off the scale stays raw', () => {
+  const { event } = coachingCup();
+  const original = structuredClone(event);
+  const scale = reviewScale(event.scaleSummary, 15);
+  assert.equal(scale.finalWaterG, 226);
+  assert.equal(scale.peakWaterG, 232);
+  assert.equal(scale.ratio, 15.1);
+  assert.deepEqual(event, original);
+  for (const change of [s => s.curve.fill(232, 98), s => s.curve.fill(0, 99), s => s.curve.splice(100),
+    s => { s.curve[99] = 232; }, s => { s.perStep.at(-1).reachedAtSec = null; }]) {
+    const s = structuredClone(event.scaleSummary);
+    change(s);
+    const reviewed = reviewScale(s, 15);
+    assert.equal(reviewed.finalWaterG, 232);
+    assert.equal(reviewed.peakWaterG, undefined);
+  }
+});
+
+test('A maximum between retained samples has no timestamp. Only report weight with enough independent supporting readings', () => {
+  const { event } = coachingCup();
+  const raw = event.scaleSummary;
+  raw.curve[98] = 226;
+  const facts = cupFacts(event);
+  assert.equal(raw.finalWaterG, 232);
+  assert.equal(raw.peakWaterG, undefined);
+  assert.equal(facts.peakWaterG, 232);
+  assert.equal(facts.briefPeakAtSec, undefined);
+  assert.equal(facts.pouredGrams, 226);
+  assert.equal(facts.pours.at(-1).settledG, 226);
+  raw.curve[102] = 228.5;
+  const uncertain = cupFacts(event);
+  assert.equal(uncertain.peakWaterG, 232);
+  assert.equal(uncertain.waterBasis, 'final weight unknown');
+  assert.equal(uncertain.pouredGrams, null);
+  assert.equal(uncertain.pours.at(-1).actualG, null);
+  assert.equal(uncertain.pourPractice, undefined);
+  assert.equal(reviewScale(raw, 15).ratio, null);
+  assert.equal(raw.perStep.at(-1).actualG, 232);
+});
+
+test('A taper can settle on the next sample. Borderline pace gets no correction and late pours use a relative cue', () => {
+  assert.equal(comparePace(9.2, 7.5), 'near');
+  assert.equal(comparePace(9.3, 7.5), 'faster');
+  assert.equal(comparePace(5.8, 7.5), 'near');
+  assert.equal(comparePace(5.7, 7.5), 'slower');
+  assert.equal(comparePace(7, undefined), null);
+  const { event } = coachingCup();
+  event.scaleSummary.curve[12] = 74.2;
+  assert.equal(cupFacts(event).pours[0].settledAtSec, 13);
+  const late = coachingCup().event;
+  const { curve, perStep } = late.scaleSummary;
+  curve.splice(70, 0, 152, 152, 152);
+  curve.splice(92, 3);
+  perStep.at(-1).reachedAtSec += 3;
+  const practice = cupFacts(late).pourPractice;
+  assert.equal(practice.secondsIntoPour, 5);
+  assert.equal(practice.halfwaySec, undefined);
+  assert.equal(practice.scaleGAtHalfway, undefined);
+});
+
+test('Replay sampled pours at 10 Hz with four start offsets. Compare the thinned trace with known rates', t => {
+  let checked = 0;
+  let maxError = 0;
+  for (const dose of [12, 15, 20]) {
+    const recipe = classic('mameya-three-pour', dose);
+    const steps = buildTimerSteps(recipe);
+    const targets = pourTargets(steps);
+    const times = targets.map(({ stepIndex }) => steps[stepIndex].step.pourSeconds);
+    for (const offset of [0, 0.25, 0.5, 0.75]) {
+      for (const speed of [0.7, 1, 1.3]) {
+        const rates = times.map((time, i) => (targets[i].targetG - (targets[i - 1]?.targetG ?? 0)) / time * (i === 2 ? speed : 1));
+        const samples = [];
+        const reachedAtMs = {};
+        const origin = 3000;
+        const finishAtMs = origin + 111200;
+        for (let atMs = origin; atMs <= finishAtMs; atMs += 100) {
+          let grams = 0;
+          for (const [i, target] of targets.entries()) {
+            const seconds = (atMs - origin) / 1000 - target.startSeconds - offset;
+            grams = Math.min(target.targetG, grams + Math.max(0, seconds) * rates[i]);
+            if (grams >= target.targetG - TARGET_REACHED_G) reachedAtMs[target.stepIndex] ??= atMs;
+          }
+          samples.push({ atMs, grams: Math.max(0, grams + 0.1 * Math.sin(atMs / 348)) });
+        }
+        const scaleSummary = buildScaleSummary({ firstWaterAtMs: origin, finishAtMs, samples, targets, reachedAtMs,
+          model: 'Test scale', protocol: 'fake', doseGrams: dose });
+        const facts = cupFacts(eventFor(contextFor(recipe), { scaleSummary, actualElapsedMs: finishAtMs - origin }));
+        for (const [i, pour] of facts.pours.entries()) {
+          const error = Math.abs(pour.middleFlowGps - rates[i]) / rates[i];
+          assert.ok(error < 0.08, JSON.stringify({ dose, offset, speed, i, pour, rates }));
+          maxError = Math.max(maxError, error);
+          checked++;
+        }
+        assert.equal(facts.pourPractice?.pace, speed === 1 ? undefined : speed > 1 ? 'faster' : 'slower');
+        if (speed !== 1) assert.equal(facts.pourPractice.pour, 3);
+      }
+    }
+  }
+  t.diagnostic(checked + ' synthetic pours, max relative error ' + (maxError * 100).toFixed(2) + '%');
 });
 
 test('only the newest matching completed brew contributes a time and its own rating', () => {

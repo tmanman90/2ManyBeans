@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewRequest, sensoryFromText } from '../api/_lib/ruphusReview.js';
-import { historyRequest, localDate } from '../api/_lib/ruphusHistory.js';
+import { datedPourTurn, historyRequest, localDate, pourDayFilter } from '../api/_lib/ruphusHistory.js';
 import { completedTrial, correctedGrind, journalRow, validKey } from '../api/_lib/brewJournal.js';
 import { cupGrindReport, grindRequest, reportedGrind, reviewCorrection, requestsLoggedGrind } from '../api/_lib/ruphusJournalIntent.js';
 import { priorJournalTurn, sameBrewRequest } from '../api/_lib/ruphusJournalTarget.js';
@@ -14,6 +14,203 @@ import { brewGrind, brewLaunch, brewerName, cupFacts, dialValue, grindLabel, gri
   matchingRecipe, recipePlan, recipeWithGrind, reviewForBrew, validGrind } from '../src/lib/brewJournal.js';
 import { moveOdeClicks } from '../src/lib/brewMethods.js';
 import { buildTimingEvent, timingContextFromRecipe } from '../src/lib/brewTimingMemory.js';
+import { coachingCup } from './fixtures/pour-coaching.mjs';
+import { inspectBrews, lookupWindow } from '../api/_lib/brewLookup.js';
+import { cupFeedbackCorrection } from '../api/_lib/ruphusSensoryAnswer.js';
+
+test('Prompt for a missing checkpoint or an unsupported pace before sending coaching', () => {
+  const cup = cupFacts(coachingCup().event);
+  const incomplete = cupFacts(coachingCup({ interrupted: true }).event);
+  const check = (context, answer, userText = 'Coach my pours on this brew.') => cupFeedbackCorrection({ userText, ...context }, answer, []);
+  assert.match(check({ selectedBrew: cup }, 'Ease up on pour three.'), /188 g total at 1:15/);
+  assert.match(check({ pourForDay: { cup } }, '188 g at 0:05.'), /1:15/);
+  assert.match(check({ selectedBrew: cup }, 'Ease up on pour three. Aim for 188 g at 1:15.'), /ran faster/);
+  assert.equal(check({ selectedBrew: cup }, 'Pour three ran fast. Aim for 188 g at 1:15.'), '');
+  assert.match(check({ selectedBrew: incomplete }, 'Your pour was quick.'), /cannot establish pour speed/);
+  assert.equal(check({ selectedBrew: incomplete }, 'I can’t tell the pace from this log.'), '');
+  assert.equal(check({ selectedBrew: incomplete }, 'You finished at 1:43.', 'When did I finish?'), '');
+  assert.match(check({ selectedBrew: incomplete }, 'It settled at 1:19.', 'When did I lift?'), /only final pour time/);
+  assert.match(check({ selectedBrew: cup }, '24 seconds from the weight leveling off to lift.', 'What was my wait?'), /about 24 seconds/);
+  assert.equal(check({ pourForDay: { cup } }, 'About 24 seconds from when the weight leveled off.', 'How long until lift?'), '');
+  assert.equal(check({ selectedBrew: cup }, '24 seconds after the weight alert.', 'How long until lift?'), '');
+  const dated = { pourForDay: { relativeDay: 'yesterday', cup } };
+  assert.match(check(dated, 'Yesterday’s number was wrong.', 'No, yesterday.'), /separate cup/);
+  assert.match(check(dated, 'Today you waited 14 seconds.', 'No, yesterday.'), /separate cup/);
+  assert.equal(check(dated, 'Yesterday you waited 24 seconds.', 'No, yesterday.'), '');
+});
+
+test('Only distinct, earlier, pace-measured sessions for the same bean, brewer, dose and schedule count towards a pattern', () => {
+  const fixture = coachingCup();
+  const cup = cupFacts({ ...fixture.event, plan: recipePlan(fixture.recipe) });
+  const row = { completed: true, coffeeId: 'same', sessionId: 'now', cup };
+  const prior = (id, diff = {}) => ({ ...row, sessionId: id, cup: { ...cup, brewedAt: '2026-01-01T16:00:00Z', ...diff } });
+  const near = structuredClone(cup.pours);
+  near[2].middleFlowGps = 7.6;
+  const other = [
+    prior('dup'), prior('dup'), prior('different', { brewer: 'V60 Switch' }), prior('larger', { doseGrams: 20 }),
+    prior('other', { planned: { ...cup.planned, liftGuide: null } }), prior('missing', { pours: null }),
+    prior('otherPlan', { planned: { ...cup.planned, name: 'Other' } }),
+    { ...prior('anotherBean'), coffeeId: 'other' }, prior('future', { brewedAt: '2099-01-01T00:00:00Z' }),
+  ];
+  assert.equal(priorCupComparison(row, other).paceHistory, undefined);
+  assert.deepEqual(priorCupComparison(row, [...other, prior('third', { pours: near })]).paceHistory, {
+    pour: 3, samePlanBrewsIncludingThis: 3, faster: 2, slower: 0,
+  });
+  assert.equal(priorCupComparison(row, Array.from({ length: 10 }, (_, id) => prior(String(id)))).paceHistory.faster, 5);
+});
+
+test('Direct pour questions can narrow yesterday by dose, jar and brewer. A follow-up cannot silently switch cups', async () => {
+  const timeZone = 'America/Los_Angeles';
+  const request = 'For jar number one yesterday, my 15 gram V60, how long after I hit pour 3 did I lift?';
+  const match = { date: 'yesterday', timeZone, jar: 1, dose: 15, brewer: 'v60', mode: undefined };
+  assert.deepEqual(pourDayFilter(request, null, timeZone), match);
+  assert.deepEqual(pourDayFilter('No, I did the shot yesterday.', request.replace('yesterday', 'today'), timeZone), match);
+  assert.deepEqual(pourDayFilter('Yesterday!', request.replace(' yesterday', ''), timeZone), match);
+  assert.deepEqual(pourDayFilter('Actually, today', request, timeZone), { ...match, date: 'today' });
+  assert.equal(pourDayFilter('Yesterday', 'Change my pour times on the 15 g V60 for jar 1.', timeZone), null);
+  assert.equal(pourDayFilter('Yesterday', 'When did I lift today versus yesterday?', timeZone), null);
+  assert.equal(pourDayFilter('I bought a different coffee yesterday', request, timeZone), null);
+  const chain = [request.replace('yesterday', 'today'), 'No, I meant yesterday.', 'Was I too slow on that last pour?'];
+  assert.deepEqual(pourDayFilter('What should I practice?', chain, timeZone), match);
+  for (const intervening of ['I tried a new coffee.', 'And my other pour?', 'What about the 20 g pour?', 'How was my last pour on the Switch?']) {
+    assert.equal(pourDayFilter('What should I practice?', [...chain, intervening], timeZone), null);
+  }
+  assert.deepEqual(pourDayFilter('Was I slow on that last pour? What should I practice?', request, timeZone), match);
+  assert.deepEqual(pourDayFilter('Yesterday jar 2 iced V60 Switch 23.3g, pace on the last pour?', null, timeZone),
+    { ...match, jar: 2, brewer: 'switch', dose: 23.3, mode: 'iced' });
+  assert.deepEqual(pourDayFilter('When did I lift off today on my 20g hot Kalita 185 at 320g?', null, timeZone),
+    { ...match, date: 'today', jar: undefined, brewer: 'kalita-185', dose: 20, mode: 'hot' });
+  for (const text of ['What about that last pour on the 20g dose?', 'That last pour on jar two?', 'Practice on the other V60?',
+    'Yesterday jar 2, change the pour speed', 'Compare the pace today and yesterday', 'Lift today for jar 1 vs jar 2?',
+    'Yesterday V60 and Kalita, how fast was the pour?', 'Save the recipe from yesterday with a slower pour']) {
+    assert.equal(pourDayFilter(text, request, timeZone), null, text);
+  }
+  const context = {};
+  const input = { context, contextRef: { surface: 'direct' }, userText: request, timeZone,
+    db: { collection() { throw new Error('unavailable'); } } };
+  assert.match((await datedPourTurn(input)).text, /couldn’t check/);
+  assert.equal(context.pourForDay, undefined);
+  assert.equal(await datedPourTurn({ ...input, contextRef: { surface: 'brew_summary' } }), null);
+});
+
+test('An off-by-one-day request can offer one selectable match, never use it as yesterday’s evidence', async () => {
+  const timeZone = 'America/Los_Angeles';
+  const { event } = coachingCup();
+  const docs = [{ id: event.sessionId, data: () => event }];
+  const owner = {
+    collection(name) {
+      if (name === 'beans') return { doc: id => id };
+      return {
+        where(key, op, at) { if (op === '>=') this.start = at; return this; },
+        orderBy() { return this; }, limit() { return this; },
+        get() { return { docs: this.start === lookupWindow({ date: 'today', timeZone }).start ? docs : [] }; },
+      };
+    },
+    firestore: { getAll: () => [{ id: 'jar2', exists: true, data: () => ({ name: 'Test', jarSlot: 2 }) }] },
+  };
+  const context = {};
+  const lookup = userText => datedPourTurn({ userText, timeZone, context, contextRef: { surface: 'direct' },
+    uid: 'owner', db: { collection: () => ({ doc: () => owner }) } });
+  const request = 'When did I lift yesterday on jar 2, 15 g V60?';
+  const result = await lookup(request);
+  assert.match(result.text, /yesterday.*today/i);
+  assert.deepEqual(result.brewMatches.map(m => m.sessionId), [event.sessionId]);
+  assert.equal((await lookup('When did I lift yesterday on jar 2?')).brewMatches, undefined);
+  assert.equal((await lookup('When did I lift yesterday on jar 2, 20 g V60?')).brewMatches, undefined);
+  docs.push({ id: 'another', data: () => ({ ...event, sessionId: 'another' }) });
+  assert.equal((await lookup(request)).brewMatches, undefined);
+  assert.equal(context.pourForDay, undefined);
+});
+
+test('Inspect one owner day, including the short and long local days and both sides of New Year', () => {
+  const timeZone = 'America/Los_Angeles';
+  const now = Date.parse('2027-01-01T05:00:00.000Z');
+  const window = date => lookupWindow({ date, timeZone }, now);
+  assert.equal(window('today').day, '2026-12-31');
+  assert.equal(window('yesterday').day, '2026-12-30');
+  assert.equal(window('2027-01-01').start, Date.parse('2027-01-01T08:00:00Z'));
+  assert.equal(lookupWindow({ date: 'today', timeZone: 'Asia/Tokyo' }, now).day, '2027-01-01');
+  for (const [day, hours] of [['2026-03-08', 23], ['2026-11-01', 25], ['2027-01-01', 24]]) {
+    const { end, start } = window(day);
+    assert.equal(end - start, hours * 3600000);
+  }
+  for (const invalid of [{ date: '2026-02-29' }, { date: 'tomorrow' }, { timeZone: 'invalid' }, { jar: 0 },
+    { dose: '15' }, { dose: null }, { mode: 'bypass' }, { brewer: 'other' }, { ownerId: 'x' }, { uid: 'x' },
+    { raw: true }, { sessionId: 'x' }, { beanId: '../other' }]) {
+    assert.throws(() => lookupWindow({ date: 'today', timeZone, ...invalid }), { status: 400 });
+  }
+});
+
+test('Inspection is bounded, scoped to the supplied owner and returns all possible matches without raw data', async () => {
+  const input = { date: '2027-01-01', timeZone: 'Asia/Tokyo', dose: 15, mode: 'hot', jar: 1 };
+  const { start, end } = lookupWindow(input);
+  const { event } = coachingCup({ createdAt: start + 10000 });
+  const docs = [{}, {}, { v60Variant: 'switch' }, { device: 'kalita', kalitaSize: '155' },
+    { device: 'kalita', kalitaSize: '185' }, { mode: 'iced' }, { doseGrams: 20 }, { beanId: 'gone' },
+    { beanId: 'bad/key' }, { beanId: 'other-jar' }, { completionKind: 'skipped' }]
+    .map((overrides, i) => ({ id: 'c' + i, data: () => ({ ...event, sessionId: 'c' + i, ...overrides }) }));
+  const history = {
+    where(key, op, value) {
+      assert.equal(key, 'createdAt');
+      assert.equal(value, op === '>=' ? start : end);
+      return this;
+    },
+    orderBy(key, order) { assert.deepEqual([key, order], ['createdAt', 'desc']); return this; },
+    limit(n) { assert.equal(n, 51); return this; },
+    get() { return { docs }; },
+  };
+  const owner = {
+    collection(name) {
+      if (name === 'brewHistory') return history;
+      assert.equal(name, 'beans');
+      return { doc: id => { assert.ok(validKey(id)); return id; } };
+    },
+    firestore: {
+      getAll(...args) {
+        assert.deepEqual(args.pop(), { fieldMask: ['name', 'jarSlot'] });
+        return args.map(id => ({ id, exists: id !== 'gone', data: () => ({ name: 'Test', jarSlot: id === 'other-jar' ? 2 : 1 }) }));
+      },
+    },
+  };
+  for (const [brewer, n] of [['v60', 2], ['switch', 1], ['kalita', 2], ['kalita-155', 1], ['kalita-185', 1], ['chemex', 0]]) {
+    const result = await inspectBrews(owner, { ...input, brewer });
+    assert.equal(result.matches.length, n);
+    assert.equal(result.truncated, false);
+    assert.doesNotMatch(JSON.stringify(result), /"(?:curve|beanId|sessionId|snapshot|jarSlot|uid|ownerId|accessToken)":/i);
+  }
+  docs.push(...Array(50).fill(docs[0]));
+  const limited = await inspectBrews(owner, input);
+  assert.equal(limited.matches.length, 10);
+  assert.equal(limited.truncated, true);
+});
+
+test('The journal and Ruphus agree on the amount, the tap and the cue. Do not expose the raw trace', () => {
+  const { event } = coachingCup();
+  const facts = cupFacts(event);
+  const evidence = cupEvidence(facts);
+  assert.equal(journalRow(event).pouredGrams, 226);
+  assert.equal(evidence.observed.pouredGrams, 226);
+  assert.equal(evidence.observed.peakWaterG, 232);
+  assert.equal(evidence.observed.briefPeakAtSec, 98);
+  assert.equal(evidence.observed.pourPractice, undefined);
+  assert.deepEqual(evidence.planAtStart.liftGuide, { fromSec: 94, toSec: 94, checkBed: false });
+  assert.equal(evidence.observed.liftTap.atSec, 103);
+  assert.equal(evidence.observed.liftTap.afterTargetSec, 24);
+  assert.equal(evidence.observed.liftTap.afterSettledSec, 24);
+  const separate = structuredClone(event);
+  separate.scaleSummary.curve[78] = 224;
+  separate.scaleSummary.perStep.at(-1).reachedAtSec = 78;
+  assert.deepEqual(cupFacts(separate).liftTap, { targetG: 225, atSec: 103, afterTargetSec: 25, afterSettledSec: 24 });
+  assert.deepEqual(cupFacts({ ...separate, actualElapsedMs: 96000 }).liftTap, { atSec: 96 });
+  assert.deepEqual(evidence.observed.pours.map(p => p.middleFlowGps), [7.5, 6.4, 9.3]);
+  assert.equal(evidence.pourPractice.halfwayG, 188);
+  assert.equal(evidence.pourPractice.halfwaySec, 75);
+  assert.equal(evidence.pourPractice.scaleGAtHalfway, 189);
+  assert.equal(evidence.pourPractice.secondsIntoPour, undefined);
+  assert.equal(evidence.pourPractice.pace, 'faster');
+  assert.doesNotMatch(JSON.stringify(evidence), /curve|firstWaterAtMs|scaleSummary|sessionId|beanId|snapshot/);
+  assert.equal(cupFacts(coachingCup({ confirmed: false }).event).liftTap, undefined);
+});
 
 const grinder = 'fellow-ode-gen2';
 const recipe = {
@@ -438,6 +635,9 @@ test('Repeat brew requests never swallow a request to change the recipe or a fac
   assert.ok(match.best && match.repeat);
   assert.equal(match.size, '155');
   assert.equal(historyRequest('Show me yesterday’s V60 brew').when, 'yesterday');
+  assert.equal(historyRequest('Show me yesterday’s 15 g V60 brew for jar 1').dose, 15);
+  assert.equal(historyRequest('Pull up my latest 23.3-gram Switch brew').dose, 23.3);
+  assert.equal(historyRequest('Show my latest 15g brew with 225g of water'), null);
   for (const request of ['Take me to the manual tasting form for this cup', 'Open the guided tasting for this coffee',
     'Show reviews for this cup', 'Pull up the timer for this coffee']) assert.equal(historyRequest(request), null);
   for (const raw of ['Show me a different recipe', 'How does it taste?', 'What was my last grind on the V60?',

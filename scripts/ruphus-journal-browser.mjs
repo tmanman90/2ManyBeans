@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { cupFixture } from './ruphus-journal-live.mjs';
+import { coachingCup } from './fixtures/pour-coaching.mjs';
 import { recordBrew } from '../api/_lib/brewJournal.js';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -195,6 +196,79 @@ export async function journalBrowser({ test, page, button, input, account, read,
     await page.getByText(/Used 7.6/).waitFor();
     assert.ok(await page.getByRole('button', { name: /View review/ }).count());
     return { summary: true, chat: true, short: true, backlink: true };
+  }
+  if (id === 'uipourday') {
+    const noon = new Date();
+    noon.setDate(noon.getDate() - 1);
+    noon.setHours(12, 0, 0, 0);
+    const first = coachingCup({ createdAt: +noon });
+    const later = coachingCup({ sessionId: 'later', createdAt: +noon + 3600000, confirmed: false });
+    for (const cup of [first, later]) await recordBrew(getFirestore(), account, cup);
+    await button('Chat').click();
+    const choice = await send('When did I lift on the 15g V60 for jar 2 yesterday?');
+    assert.deepEqual(choice.brewMatches?.map(m => m.sessionId), [later.event.sessionId, first.event.sessionId]);
+    const options = page.getByRole('button', { name: /View brew/ });
+    await options.last().waitFor();
+    assert.equal(await options.count(), 2);
+    await screenshot('choices');
+    await options.last().click();
+    await page.getByRole('row', { name: /Lifted.*24s after 225 g alert.*1:43/ }).waitFor();
+    await page.getByText('Scale', { exact: true }).waitFor();
+    await screenshot('chosen');
+    assert.equal(await recordCount(), 2);
+    return { matchedDay: true };
+  }
+  if (id === 'uipourcoach' || id === 'uipourcompact') {
+    const compact = id === 'uipourcompact';
+    if (compact) await page.setViewportSize({ width: 320, height: 568 });
+    const cup = coachingCup();
+    await recordBrew(getFirestore(), account, cup);
+    const before = (await history.doc(cup.event.sessionId).get()).data();
+    await button('Tasting').click();
+    const item = page.getByRole('button', { name: /V60/ }).filter({ hasText: '1:43' });
+    await item.click();
+    const row = page.getByRole('row', { name: /Lifted/ });
+    await row.waitFor();
+    assert.deepEqual(await row.locator('th, td').allTextContents(), ['Lifted', '24s after 225 g alert', '1:43']);
+    await page.getByText(/briefly read 232 g/).scrollIntoViewIfNeeded();
+    await screenshot('lift');
+    const enlarged = await page.addStyleTag({ content: ':root { font-size: 34px !important; }' });
+    // Let WebKit reflow the modal and restore its scroll anchor at 200%.
+    await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('.brew-lift')).fontSize) >= 26);
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(400);
+    await page.waitForFunction(() => {
+      const row = document.querySelector('.brew-lift');
+      row.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const rect = row.getBoundingClientRect();
+      return row.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    });
+    await screenshot('large');
+    assert.ok(await row.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    }), 'Lift row must remain visible at enlarged text');
+    assert.ok(await row.evaluate(el => el.closest('table').scrollWidth <= el.closest('table').parentElement.clientWidth + 1));
+    await enlarged.evaluate(node => node.remove());
+    await button('Chat with Ruphus').click();
+    await button('Coach my pours').waitFor();
+    await button('Quick review').waitFor();
+    await screenshot('opening');
+    if (!compact) {
+      const reply = page.waitForResponse(res => res.url().endsWith('/api/ruphus-agent'), { timeout: 80000 });
+      await button('Coach my pours').click();
+      const response = await reply;
+      assert.equal(response.status(), 200);
+      const frames = agentBodies.get(response.request()).trim().split('\n').map(line => JSON.parse(line));
+      const answer = frames.find(f => f.type === 'turn_completed')?.text;
+      output({ test: id, answer });
+      assert.match(answer, /(?:third|last|final|pour 3)/i);
+      assert.ok(!frames.some(f => f.type === 'artifact_ready'));
+      await page.waitForFunction(() => !document.querySelector('textarea:disabled'));
+      await screenshot('answer');
+    }
+    assert.deepEqual((await history.doc(cup.event.sessionId).get()).data(), before);
+    return { coaching: true };
   }
   const yesterday = cupFixture(base, { createdAt: Date.now() - 86400000 });
   const today = cupFixture(base, { measured: false, duration: 121000, grind: '7.6' });

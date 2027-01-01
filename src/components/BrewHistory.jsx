@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react';
 import { C, cardBase, fonts, radius, type, brewSize } from '../styles/theme';
-import { formatMMSS } from '../hooks/useBrewTimer';
+import { formatCompletedTime } from '../lib/brewTimingMemory';
+import { reviewScale } from '../lib/scale/pourReview';
 import { brewKey, brewerName, journalEntries, localBrewDate, reviewForBrew } from '../lib/brewJournal';
 import { journalRequest } from '../lib/brewJournalClient';
 import { haptic } from '../lib/haptics';
@@ -24,7 +25,7 @@ function labelForDay(date) {
 }
 
 function BrewRow({ brew, bean, review, onSelect }) {
-  const poured = brew.scaleSummary?.finalWaterG ?? brew.pouredGrams;
+  const poured = brew.scaleSummary ? reviewScale(brew.scaleSummary, brew.doseGrams).finalWaterG : brew.pouredGrams;
   const grind = brew.actualGrind ?? brew.plan?.grind;
   const time = new Date(brew.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return <button type="button" onClick={onSelect} style={{ ...bare, display: 'flex', width: '100%', textAlign: 'left',
@@ -38,7 +39,7 @@ function BrewRow({ brew, bean, review, onSelect }) {
       {bean.roaster && <div style={{ ...muted, overflowWrap: 'anywhere', marginTop: 1 }}>{bean.roaster}</div>}
       <div style={{ ...muted, display: 'flex', gap: '3px 10px', flexWrap: 'wrap', marginTop: 5, alignItems: 'center' }}>
         <span>{brew.doseGrams} g{Number.isFinite(poured) ? ' / ' + Math.round(poured) + ' g' : ''}</span>
-        {Number.isFinite(brew.actualElapsedMs) && <span>{formatMMSS(brew.actualElapsedMs)}</span>}
+        {Number.isFinite(brew.actualElapsedMs) && <span>{formatCompletedTime(brew.actualElapsedMs)}</span>}
         {grind && <span>Grind {grind}{!brew.actualGrind && ' planned'}</span>}
         {review && <span style={{ color: C.greenText, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
           <Check size={14} aria-hidden />{review.rating > 0 ? review.rating + '/5' : 'Reviewed'}

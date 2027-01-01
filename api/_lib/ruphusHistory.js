@@ -1,5 +1,6 @@
-import { brewerName, journalEntries, journalSlot, reviewForBrew } from '../../src/lib/brewJournal.js';
+import { brewerName, cupFacts, journalEntries, journalSlot, reviewForBrew } from '../../src/lib/brewJournal.js';
 import { completedTrial, journalRow } from './brewJournal.js';
+import { findDayBrews } from './brewLookup.js';
 
 export function historyRequest(raw) {
   const text = raw.trim().toLowerCase().replace(/^(?:(?:could|can|would) you |please )+/i, '');
@@ -11,7 +12,11 @@ export function historyRequest(raw) {
   const repeat = /^(?:recreate|repeat|rebrew|re-brew|make again|make|brew)\b/.test(text);
   if (!repeat && !/^(?:show(?: me)?|open|bring up|pull up|find|take me to|which was|what was)\b/.test(text)) return null;
   if (!/\b(?:cup|brew|brews|one|pour over|coffee|kalita|v60|switch|wave|aeropress|chemex)\b/.test(text)
-      || /\b(?:change|adjust|instead|improve|finer|coarser|stronger|different|tomorrow|new|another|recipe for|week|month)\b|\d+\s*(?:g|grams)\b/.test(text)) return null;
+      || /\b(?:change|adjust|instead|improve|finer|coarser|stronger|different|tomorrow|new|another|recipe for|week|month)\b/.test(text)) return null;
+  // For a read, a dose can narrow the search. A repeat with a dose may
+  // instead be asking to resize the recipe, so leave that to the agent.
+  const doses = [...text.matchAll(/\b(\d+(?:\.\d+)?)\s*[- ]?\s*(?:g|grams?)\b/g)];
+  if (doses.length && (repeat || doses.length !== 1 || /\b(?:recipe|at|to|water)\b/.test(text))) return null;
   const best = /\b(?:best|highest[- ]rated|top[- ]rated)\b/.test(text);
   const when = /\byesterday/.test(text) ? 'yesterday' : /\btoday/.test(text) ? 'today' : null;
   const current = /\b(?:this|that|same) (?:brew|cup|one)\b/.test(text);
@@ -19,6 +24,7 @@ export function historyRequest(raw) {
   const device = /\b(?:kalita|wave)\b/.test(text) ? 'kalita' : /\b(?:v60|switch)\b/.test(text) ? 'v60'
     : text.match(/\b(?:sd1|chemex|aeropress)\b/)?.[0] || (/\bfrench press/.test(text) ? 'french-press' : null);
   return { best, when, repeat, current: current && !best && !when, device, many: /\bbrews\b/.test(text),
+    ...(doses.length ? { dose: Number(doses[0][1]) } : {}),
     variant: /\bswitch\b/.test(text) ? 'switch' : /\bclassic\b/.test(text) ? 'classic' : null,
     size: text.match(/\b(155|185)\b/)?.[1], mode: text.match(/\b(hot|iced)\b/)?.[1] };
 }
@@ -32,6 +38,85 @@ export function journalTarget(context) {
   const binding = context.turnBinding;
   const target = binding?.status === 'locked' ? binding.coffeeRef : context.launchCoffeeId;
   return { target, beanId: binding?.status === 'ambiguous' ? null : context.__ruphusRefs?.[target] || null };
+}
+
+// A question from ordinary chat can refer to a different day than the
+// newest cup. A date match supplies evidence only, never edit authority.
+function pourSubject(previous, text) {
+  if (typeof text !== 'string') return null;
+  const day = /\b(today|yesterday)\b/i;
+  const pour = /\b(?:pour(?:s|ed|ing)?|lift(?:ed)?|pace|flow|reached|halfway|practice|rush(?:ing|ed)?)\b/i;
+  const otherIntent = /\b(?:save|edit|update|change|log|instead|compare|versus|tomorrow|recipe|next time|new brew|different)\b/i;
+  // A spoken correction can be just the day. Inherit the last question
+  // only if the user supplied nothing that might change the cup or task.
+  const correction = text.trim().match(/^(?:(?:no|sorry|actually)[,.\s]+)?(?:(?:i meant|it was|i (?:did|brewed|made) (?:it|that|the (?:cup|brew|shot)))\s+)?(today|yesterday)[.!?]*$/i);
+  if (correction && previous && pour.test(previous) && !otherIntent.test(previous)) {
+    text = day.test(previous) ? previous.replace(day, correction[1]) : previous + ' ' + correction[1];
+  }
+  if (!pour.test(text) || otherIntent.test(text)) return null;
+  const sameCup = previous && !day.test(text) &&
+    !/\b(?:jar|latest|recent|other|another|v60|switch|kalita|wave|chemex|aeropress|sd1|french press|hot|iced|\d+\s*(?:g|grams?))\b/i.test(text) &&
+    /\b(?:that|it|last pour|those|halfway|practice|how long after|how long until)\b/i.test(text);
+  return sameCup ? previous : text;
+}
+
+export function pourDayFilter(text, previous, timeZone) {
+  if (!timeZone) return null;
+  // A short chain of corrections and follow-ups can share the requested
+  // day. Other topics and changed brew filters immediately reset it.
+  const prior = Array.isArray(previous) ? previous.slice(-3) : [previous];
+  const request = [...prior, text].reduce(pourSubject, null);
+  if (!request) return null;
+  const dates = request.match(/\b(today|yesterday)\b/gi);
+  if (dates?.length !== 1) return null;
+  const jars = [...request.matchAll(/\bjar\s*(?:#|number)?\s*(\d+|one|two|three)\b/gi)];
+  const jar = jars[0]?.[1]?.toLowerCase();
+  const doses = [...request.matchAll(/\b(\d+(?:\.\d+)?)\s*[- ]?\s*(?:g|grams?)\b/gi)]
+    .filter(match => Number(match[1]) <= 60 && !/^\s*(?:of )?water\b/i.test(request.slice(match.index + match[0].length)));
+  const size = request.match(/\b(155|185)\b/)?.[1];
+  const devices = [/\bswitch\b/i.test(request) ? 'switch' : /\bv60\b/i.test(request) && 'v60',
+    /\b(?:kalita|wave)\b/i.test(request) && (size ? 'kalita-' + size : 'kalita'),
+    request.match(/\b(sd1|chemex|aeropress|french[- ]press)\b/i)?.[1]?.toLowerCase().replace(' ', '-')].filter(Boolean);
+  if (jars.length > 1 || doses.length > 1 || devices.length > 1) return null;
+  return { date: dates[0].toLowerCase(), timeZone, brewer: devices[0],
+    mode: request.match(/\b(hot|iced)\b/i)?.[1]?.toLowerCase(),
+    jar: jar ? ({ one: 1, two: 2, three: 3 }[jar] || Number(jar)) : undefined,
+    dose: doses.length ? Number(doses[0][1]) : undefined };
+}
+
+export async function datedPourTurn({ db, uid, userText, context, contextRef, timeZone }) {
+  if (contextRef?.surface !== 'direct' || context.selectedBrew) return null;
+  const prior = context.conversation?.filter(turn => turn.role === 'user').map(turn => turn.content);
+  const filter = pourDayFilter(userText, prior, timeZone);
+  if (!filter) return null;
+  const { beanId } = journalTarget(context);
+  if (!beanId && !filter.jar) return null;
+  try {
+    const owner = db.collection('users').doc(uid);
+    const { date, matches, truncated } = await findDayBrews(owner, filter, beanId);
+    if (truncated || matches.length > 1) return {
+      text: truncated ? 'There are more entries to check. Which brewer and dose did you use?' : 'Which cup did you mean? Tap a brew to check the pours.',
+      brewMatches: matches.slice(0, 3).map(({ event, coffee }) => brewMatch(event, coffee)),
+    };
+    if (!matches.length) {
+      const miss = 'I couldn’t find a matching saved timer brew ' + filter.date + '.';
+      // A precise request can be off by a day. Offer a card, but never use
+      // the other day's measurements until the brewer selects that cup.
+      if (filter.date === 'yesterday' && filter.jar && filter.dose && filter.brewer) {
+        const today = await findDayBrews(owner, { ...filter, date: 'today' }, beanId);
+        if (!today.truncated && today.matches.length === 1) {
+          const [{ event, coffee }] = today.matches;
+          return { text: miss + ' I found one today. Tap it if that’s the cup you meant.',
+            brewMatches: [brewMatch(event, coffee)] };
+        }
+      }
+      return { text: miss + ' Was it a different day or dose?' };
+    }
+    context.pourForDay = { date, relativeDay: filter.date, cup: cupFacts(matches[0].event) };
+    return null;
+  } catch {
+    return { text: 'I couldn’t check the brew log for that day. Try opening the cup in Tasting under Brews.' };
+  }
 }
 
 export function brewMatch(brew, name, rating = 0, repeat = false) {
@@ -83,6 +168,7 @@ export async function historyTurn({ db, uid, userText, context, contextRef, time
     (!method || method === journalSlot(brew)) &&
     (!method || !context.selectedBrew || brewerName(brew) === context.selectedBrew.brewer) &&
     (!request.device || brew.device === request.device) &&
+    (request.dose == null || request.dose === brew.doseGrams) &&
     (!request.mode || brew.mode === request.mode) &&
     (!request.variant || brew.v60Variant === request.variant) &&
     (!request.size || String(brew.kalitaSize) === request.size) &&
