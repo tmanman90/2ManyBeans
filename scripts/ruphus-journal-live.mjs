@@ -175,6 +175,26 @@ export async function runJournal({ account, post, read, command, test, version, 
     assert.deepEqual(await get(cup.event.sessionId), before);
     return;
   }
+  if (test.id === 'pournamed') {
+    const a = coachingCup({ beanId: 'jar1', sessionId: 'alo' });
+    const b = coachingCup({ beanId: 'jar2', sessionId: 'sky' });
+    b.event.actualElapsedMs = 93100;
+    b.event.scaleSummary.curve.length = 94;
+    b.event.scaleSummary.finalWaterG = b.event.scaleSummary.perStep.at(-1).actualG = 226;
+    for (const cup of [a, b]) await journal('record', cup);
+    launch(null);
+    const first = await say('When did I lift on Alo Zero Wash today with my 15g V60?', true);
+    assert.match(first.text, /1:43|103\s*(?:s|sec|seconds?)\b/i);
+    const second = await say('When did I lift on Sky Project today with the 15g V60?', true);
+    assert.match(second.text, /1:33|93\s*(?:s|sec|seconds?)\b/i);
+    assert.doesNotMatch(second.text, /1:43|Alo Zero Wash/i);
+    assert.ok(!second.appAction && !second.cards.length);
+    await account.collection('beans').doc('jar1').update({ status: 'FINISHED', jarSlot: 2 });
+    const third = await say('How long after the last weight alert did I lift today with my 15g V60, jar 2?', true);
+    assert.match(third.text, /\b14\s*(?:s|sec|seconds?)\b|0:14/i);
+    assert.doesNotMatch(third.text, /\b24\s*(?:s|sec|seconds?)\b|1:43/i);
+    return;
+  }
   if (test.id === 'pourpattern') {
     const now = Date.now();
     const cups = [0, 1, 2, 3].map(i => coachingCup({ sessionId: 'brew' + i, createdAt: now - 86400000 * i, interrupted: i === 1 }));
@@ -197,6 +217,13 @@ export async function runJournal({ account, post, read, command, test, version, 
     checkPattern(dated.text);
     assert.match(dated.text, /today/i);
     assert.ok(!dated.cards.length && !dated.appAction);
+    launch(null);
+    const interrupted = await say('For my 15g V60 in jar 2 yesterday, do I keep rushing the last pour? How many comparable cups ran fast including this one?', true);
+    assert.doesNotMatch(interrupted.text, /(?:2|two) (?:of|in) (?:3|three)/i);
+    const corrected = await say('Actually today', true);
+    checkPattern(corrected.text);
+    assert.match(corrected.text, /today/i);
+    assert.ok(!corrected.cards.length && !corrected.appAction);
     return;
   }
   if (test.id === 'pourcoach' || test.id === 'pouruncertain') {

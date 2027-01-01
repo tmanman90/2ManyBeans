@@ -750,6 +750,7 @@ const tests = [
   { id: 'journal', journal: true, size: '155', dose: 15 },
   { id: 'pourcoach', journal: true, size: '155', dose: 15 },
   { id: 'pourpattern', journal: true, size: '155', dose: 15 },
+  { id: 'pournamed', journal: true, size: '155', dose: 15 },
   { id: 'pourday', journal: true, size: '155', dose: 15 },
   { id: 'pourclock', journal: true, size: '155', dose: 15 },
   { id: 'pouruncertain', journal: true, size: '155', dose: 15 },

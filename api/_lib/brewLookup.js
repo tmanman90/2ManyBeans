@@ -48,9 +48,14 @@ export function matchesBrewer(event, brewer) {
   return event.device === brewer;
 }
 
-// A resolved chat bean narrows the owner's query. Only the native picker
-// needs references. The public inspection never returns those identifiers.
-export async function findDayBrews(user, input, resolvedBeanId = null) {
+export function currentJar(bean) {
+  const slot = Number(bean?.jarSlot);
+  return bean?.status === 'ACTIVE' && Number.isSafeInteger(slot) && slot > 0 ? slot : null;
+}
+
+// Gather the day before applying any conversational reference. An older
+// chat target cannot rule out a coffee the user just named.
+export async function findDayBrews(user, input) {
   const { day, start, end } = lookupWindow(input);
   const { timeZone, jar, dose, brewer, mode } = input;
   const page = await user.collection('brewHistory').where('createdAt', '>=', start).where('createdAt', '<', end)
@@ -58,22 +63,21 @@ export async function findDayBrews(user, input, resolvedBeanId = null) {
   const candidates = page.docs.slice(0, 50).flatMap(doc => {
     const event = doc.data();
     return isBrewed(event) && validKey(event.beanId) && event.sessionId === doc.id &&
-      (!resolvedBeanId || event.beanId === resolvedBeanId) &&
       (dose === undefined || event.doseGrams === dose) && (!mode || event.mode === mode) &&
       matchesBrewer(event, brewer) ? [event] : [];
   });
   const refs = [...new Set(candidates.map(event => event.beanId))].map(id => user.collection('beans').doc(id));
   const beans = new Map();
   if (refs.length) {
-    const docs = await user.firestore.getAll(...refs, { fieldMask: ['name', 'jarSlot'] });
+    const docs = await user.firestore.getAll(...refs, { fieldMask: ['name', 'jarSlot', 'status'] });
     for (const doc of docs) if (doc.exists) beans.set(doc.id, doc.data());
   }
   const matches = [];
   for (const event of candidates) {
     const bean = beans.get(event.beanId);
-    if (!bean || (jar !== undefined && Number(bean.jarSlot) !== jar)) continue;
+    if (!bean || (jar !== undefined && currentJar(bean) !== jar)) continue;
     matches.push({ coffee: String(bean.name || 'Unnamed coffee').slice(0, 120),
-      currentJar: Number(bean.jarSlot) || null, event });
+      currentJar: currentJar(bean), event });
   }
   return { date: day, timeZone, truncated: page.docs.length > 50 || matches.length > 10, matches: matches.slice(0, 10) };
 }

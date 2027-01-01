@@ -110,7 +110,7 @@ test('An off-by-one-day request can offer one selectable match, never use it as 
         get() { return { docs: this.start === lookupWindow({ date: 'today', timeZone }).start ? docs : [] }; },
       };
     },
-    firestore: { getAll: () => [{ id: 'jar2', exists: true, data: () => ({ name: 'Test', jarSlot: 2 }) }] },
+    firestore: { getAll: () => [{ id: 'jar2', exists: true, data: () => ({ name: 'Test', jarSlot: 2, status: 'ACTIVE' }) }] },
   };
   const context = {};
   const lookup = userText => datedPourTurn({ userText, timeZone, context, contextRef: { surface: 'direct' },
@@ -153,6 +153,52 @@ test('An off-by-one-day request can offer one selectable match, never use it as 
   docs.push({ id: 'another', data: () => ({ ...event, sessionId: 'another' }) });
   assert.equal((await lookup(request)).brewMatches, undefined);
   assert.equal(context.pourForDay, undefined);
+});
+
+test('A named coffee beats stale chat context. Correcting the day preserves comparisons and never changes the target for edits', async () => {
+  const timeZone = 'America/Los_Angeles';
+  const beans = { previous: 'Indonesia', requested: 'Kenya Kágumo', third: 'Kenya Chania' };
+  const context = { turnBinding: { status: 'locked', coffeeRef: 'old' },
+    __ruphusRefs: { old: 'previous', new: 'requested' },
+    rotationSnapshot: { coffees: [{ refKey: 'old', name: beans.previous }, { refKey: 'new', name: beans.requested }] } };
+  function doc(beanId, sessionId) {
+    const createdAt = Date.now() - (sessionId.startsWith('prior') ? 86400000 : 0);
+    const { event, recipe } = coachingCup({ beanId, sessionId, createdAt });
+    return { id: sessionId, data: () => ({ ...event, plan: recipePlan(recipe) }) };
+  }
+  const daily = [doc('previous', 'old-cup'), doc('requested', 'new-cup')];
+  const earlier = [doc('requested', 'prior1'), doc('requested', 'prior2'), doc('previous', 'unrelated')];
+  const user = {
+    collection(name) {
+      if (name === 'beans') return { doc: id => id };
+      return { where() { return this; }, orderBy() { return this; },
+        limit(n) { return { get: () => ({ docs: n === 30 ? earlier : daily }) }; } };
+    },
+    firestore: { getAll: (...args) => args.slice(0, -1).map(id => ({ id, exists: true, data: () => ({ name: beans[id] }) })) },
+  };
+  async function lookup(userText) {
+    delete context.pourForDay;
+    return datedPourTurn({ userText, timeZone, context, contextRef: { surface: 'direct' },
+      uid: 'owner', db: { collection: () => ({ doc: () => user }) } });
+  }
+  const request = 'Yesterday, did I keep rushing the last pour on my Kenya V60?';
+  assert.equal(await lookup(request), null);
+  assert.equal(context.pourForDay.coffee, beans.requested);
+  context.conversation = [{ role: 'user', content: request }];
+  assert.equal(await lookup('Actually today'), null);
+  assert.equal(context.pourForDay.relativeDay, 'today');
+  assert.equal(context.pourForDay.coffee, beans.requested);
+  assert.equal(context.pourForDay.paceHistory.samePlanBrewsIncludingThis, 3);
+  assert.equal(context.pourForDay.paceHistory.faster, 3);
+  daily.push(doc('third', 'ambiguous'));
+  assert.deepEqual((await lookup(request)).brewMatches.map(b => b.beanId), ['requested', 'third']);
+  assert.equal(context.pourForDay, undefined);
+  assert.equal(await lookup('When did I lift on Kenya Kagumo today?'), null);
+  assert.equal(context.pourForDay.coffee, beans.requested);
+  daily.splice(1);
+  assert.match((await lookup(request)).text, /couldn’t find/);
+  assert.equal(context.pourForDay, undefined);
+  assert.equal(context.turnBinding.coffeeRef, 'old');
 });
 
 test('Inspect one owner day, including the short and long local days and both sides of New Year', () => {
@@ -200,8 +246,9 @@ test('Inspection is bounded, scoped to the supplied owner and returns all possib
     },
     firestore: {
       getAll(...args) {
-        assert.deepEqual(args.pop(), { fieldMask: ['name', 'jarSlot'] });
-        return args.map(id => ({ id, exists: id !== 'gone', data: () => ({ name: 'Test', jarSlot: id === 'other-jar' ? 2 : 1 }) }));
+        assert.deepEqual(args.pop(), { fieldMask: ['name', 'jarSlot', 'status'] });
+        return args.map(id => ({ id, exists: id !== 'gone', data: () => ({ name: id, jarSlot: id === 'other-jar' ? 2 : 1,
+          status: id === 'retired' ? 'FINISHED' : id === 'spare' ? 'SEALED' : 'ACTIVE' }) }));
       },
     },
   };
@@ -210,6 +257,13 @@ test('Inspection is bounded, scoped to the supplied owner and returns all possib
     assert.equal(result.matches.length, n);
     assert.equal(result.truncated, false);
     assert.doesNotMatch(JSON.stringify(result), /"(?:curve|beanId|sessionId|snapshot|jarSlot|uid|ownerId|accessToken)":/i);
+  }
+  for (const beanId of ['retired', 'spare']) {
+    docs.push({ id: beanId, data: () => ({ ...event, beanId, sessionId: beanId }) });
+    const scoped = await inspectBrews(owner, { ...input, brewer: 'v60' });
+    assert.equal(scoped.matches.length, 2);
+    const all = await inspectBrews(owner, { ...input, jar: undefined });
+    assert.equal(all.matches.find(m => m.coffee === beanId).currentJar, null);
   }
   docs.push(...Array(50).fill(docs[0]));
   const limited = await inspectBrews(owner, input);

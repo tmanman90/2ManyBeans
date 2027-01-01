@@ -1,6 +1,6 @@
 import { FieldPath } from 'firebase-admin/firestore';
 import { completedTrial, readBrew, validKey } from '../brewJournal.js';
-import { lookupWindow, matchesBrewer } from '../brewLookup.js';
+import { currentJar as jar, lookupWindow, matchesBrewer } from '../brewLookup.js';
 import { comparisonBefore } from '../ruphusBrewEvidence.js';
 import { brewerName, cupFacts, isBrewed, reviewForBrew } from '../../../src/lib/brewJournal.js';
 import { formatTimingMs, normalizeTimingHistory } from '../../../src/lib/brewTimingMemory.js';
@@ -12,8 +12,6 @@ const fields = ['name', 'status', 'jarSlot', 'roaster', 'origin', 'roastLevel', 
 const pageSize = 8;
 const inputKey = (kind, query) => kind + digest(JSON.stringify(query));
 const byId = query => query.orderBy(FieldPath.documentId());
-const jar = bean => bean?.status === 'ACTIVE' && Number.isSafeInteger(Number(bean.jarSlot)) && Number(bean.jarSlot) > 0
-  ? Number(bean.jarSlot) : null;
 
 function publicBean(ctx, doc) {
   const bean = doc.data();
