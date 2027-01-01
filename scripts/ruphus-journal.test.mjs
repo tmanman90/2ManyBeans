@@ -143,6 +143,11 @@ test('An off-by-one-day request can offer one selectable match, never use it as 
   assert.equal(await lookup('Actually today'), null);
   assert.equal(context.pourForDay.currentJar, 2);
   assert.equal(context.pourForDay.coffee, 'Test');
+  context.rotationSnapshot = { coffees: [{ refKey: 'old', name: 'La Sirena' }] };
+  const mismatch = await lookup('When did I lift La Sirena today in jar 2?');
+  assert.match(mismatch.text, /couldn’t identify/);
+  assert.doesNotMatch(mismatch.text, /1:43/);
+  assert.equal(await lookup('When did I lift today in jar 2?'), null);
   const text = buildDynamicEvidenceBlock({ ...context, methodBinding: { status: 'locked', slot: 'espresso', displayName: 'Old machine' },
     rotationSnapshot: { coffees: [{ name: 'Stale coffee' }] }, userText: 'When did I lift?' });
   assert.match(text, /BREW_ON_REQUESTED_DAY[^]+Test[^]+1:43/);

@@ -1,6 +1,6 @@
 import { brewerName, cupFacts, journalEntries, journalSlot, reviewForBrew } from '../../src/lib/brewJournal.js';
 import { completedTrial, journalRow } from './brewJournal.js';
-import { findDayBrews } from './brewLookup.js';
+import { currentJar, findDayBrews } from './brewLookup.js';
 import { comparisonBefore } from './ruphusBrewEvidence.js';
 
 // "Show my pour-over" opens history. "Show my last pour" needs the
@@ -114,10 +114,10 @@ function dayFilter(request, timeZone) {
 
 // A full name or a distinctive part of a name can resolve a different
 // coffee, including one that has left rotation. Preserve ties for the picker.
-function coffeeForDay(request, context, matches, requireName = false) {
+function coffeeForDay(request, context, matches, requireName = false, jar = null) {
   const terms = words(request);
   const text = ' ' + terms.join(' ') + ' ';
-  const identifiers = terms.filter(possibleName);
+  const identifiers = terms.filter(w => possibleName(w) && (!jar || !['jar','number','one','two','three'].includes(w)));
   const coffees = new Map();
   for (const c of context.rotationSnapshot?.coffees || []) {
     const id = context.__ruphusRefs?.[c.refKey];
@@ -129,12 +129,14 @@ function coffeeForDay(request, context, matches, requireName = false) {
   for (const [id, name] of coffees) {
     const tokens = words(name);
     // A shared origin alone cannot match a differently named farm.
-    if (identifiers.some(w => !tokens.includes(w))) continue;
+    if (!jar && identifiers.some(w => !tokens.includes(w))) continue;
     if (tokens.length && text.includes(' ' + tokens.join(' ') + ' ')) named.add(id);
-    else if (tokens.some(w => w.length >= 3 && possibleName(w) && !/^(filter|roast|light|dark|washed|natural|blend|black)$/.test(w)
-      && text.includes(' ' + w + ' '))) partial.add(id);
+    else if (tokens.some(w => w.length >= 3 && identifiers.includes(w) && !/^(filter|roast|light|dark|washed|natural|blend|black)$/.test(w))) partial.add(id);
   }
   const ids = named.size ? named : partial;
+  // Jar is explicit, so never narrow it using yesterday's chat binding.
+  // A conflicting known name needs clarification before quoting a number.
+  if (jar) return ids.size && matches.some(m => !ids.has(m.event.beanId)) ? null : matches;
   if (!ids.size && (requireName || identifiers.length)) return null;
   const bound = journalTarget(context).beanId;
   if (!ids.size && bound) ids.add(bound);
@@ -158,7 +160,7 @@ export async function datedPourTurn({ db, uid, userText, context, contextRef, ti
   try {
     const owner = db.collection('users').doc(uid);
     const { date, matches: all, truncated } = await findDayBrews(owner, filter);
-    const matches = filter.jar ? all : coffeeForDay(request, context, all, switched);
+    const matches = coffeeForDay(request, context, all, switched, filter.jar);
     if (!matches) return {
       text: 'I couldn’t identify that coffee for ' + filter.date + '. ' +
         (all.length ? 'Which cup did you mean?' : 'Can you check the date or brewer?'),
@@ -174,7 +176,7 @@ export async function datedPourTurn({ db, uid, userText, context, contextRef, ti
       // the other day's measurements until the brewer selects that cup.
       if (filter.date === 'yesterday' && filter.jar && filter.dose && filter.brewer) {
         const today = await findDayBrews(owner, { ...filter, date: 'today' });
-        if (!today.truncated && today.matches.length === 1) {
+        if (!today.truncated && today.matches.length === 1 && coffeeForDay(request, context, today.matches, false, filter.jar)) {
           const [{ event, coffee }] = today.matches;
           return { text: miss + ' I found one today. Tap it if that’s the cup you meant.',
             brewMatches: [brewMatch(event, coffee)] };
@@ -234,7 +236,7 @@ export async function historyTurn({ db, uid, userText, context, contextRef, time
     return { text: 'Which coffee should I look up? Tell me the jar or bean name.' };
   }
   const { beans, reviews, entries } = await readBrewJournal({ db, uid }, beanId);
-  if (jar && (beans.length !== 1 || Number(beans[0].jarSlot) !== Number(jar[1]))) {
+  if (jar && (beans.length !== 1 || currentJar(beans[0]) !== Number(jar[1]))) {
     return { text: 'I couldn’t match that jar. Which coffee did you mean?' };
   }
   const today = localDate(Date.now(), timeZone);

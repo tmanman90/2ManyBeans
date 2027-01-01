@@ -194,6 +194,9 @@ export async function runJournal({ account, post, read, command, test, version, 
     assert.doesNotMatch(back.text, /1:33|Sky Project/i);
     const changed = await say('When did I lift on Sky today with my 15g V60?', true);
     assert.match(changed.text, /1:33|93\s*(?:s|sec|seconds?)\b/i);
+    const mismatch = await say('When did I lift on Alo Zero Wash today in jar 2?');
+    assert.match(mismatch.text, /couldn’t identify/);
+    assert.doesNotMatch(mismatch.text, /1:33|1:43/);
     await account.collection('beans').doc('jar1').update({ status: 'FINISHED', jarSlot: 2 });
     const retired = await say('When did I lift on Alo Zero Wash yesterday with the V60?');
     assert.match(retired.text, /couldn’t (?:identify|find)/i);
