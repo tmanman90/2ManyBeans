@@ -12,23 +12,13 @@ import { useEffect, useState } from 'react';
 
 const cache = new Map();
 
-// PREVIEW ONLY: until live bag-stripping is enabled for real accounts (Storage
-// CORS or the ship-day reprocess), render specific known bags from a pre-stripped
-// local image so they float on the card. Matched by roaster + name.
-const LOCAL_BAG_OVERRIDES = [
-  { test: (b) => /stereoscope/i.test(b?.roaster || '') && /(el diviso|ombligon)/i.test(b?.name || ''), src: '/images/demo/bags/stereoscope-card-v3.png' },
-];
-
-export function bagPhotoFor(bean) {
-  for (const o of LOCAL_BAG_OVERRIDES) { if (o.test(bean)) return o.src; }
-  return bean?.photoUrl || null;
-}
-
 export function useStrippedBag(src) {
   const [out, setOut] = useState(() => (src && cache.get(src)) || src || null);
 
   useEffect(() => {
     if (!src) { setOut(null); return; }
+    // Approved cutouts already have an alpha channel and a contact shadow.
+    if (/\.webp(?:\?|$)/i.test(src) || src.startsWith('data:image/webp;')) { setOut(src); return; }
     if (cache.has(src)) { setOut(cache.get(src)); return; }
     setOut(src);
     let cancelled = false;
@@ -116,5 +106,6 @@ export function useStrippedBag(src) {
     return () => { cancelled = true; };
   }, [src]);
 
-  return out;
+  // Never show the previous bean's image during a source change.
+  return src && cache.get(src) === out ? out : src || null;
 }

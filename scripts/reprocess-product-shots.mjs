@@ -11,6 +11,7 @@ import { getApps, initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { normalizeProductShotBg } from '../api/_lib/productShotBg.js';
+import { activeLegacyPhoto } from '../src/lib/beanPhotoPaths.js';
 
 import { readFileSync } from 'node:fs';
 
@@ -41,7 +42,8 @@ let done = 0, skipped = 0, failed = 0;
 for (const doc of beans.docs) {
   const bean = doc.data();
   const uid = doc.ref.parent.parent.id;
-  const path = `users/${uid}/bean-photos/${doc.id}.jpg`;
+  const path = activeLegacyPhoto(uid, doc.id, bean.photoUrl);
+  if (!path) { skipped += 1; continue; }
   const file = bucket.file(path);
   const label = `${bean.name || doc.id} (${doc.id.slice(0, 6)}…)`;
 
@@ -51,13 +53,14 @@ for (const doc of beans.docs) {
 
     if (DRY) { console.log(`DRY  would reprocess ${label}`); done += 1; continue; }
 
+    const [meta] = await file.getMetadata();
     const [buf] = await file.download();
     const normalized = await normalizeProductShotBg(buf);
     const jpeg = await sharp(normalized).jpeg({ quality: 88 }).toBuffer();
     // Preserve the existing download token so stored photoUrls keep working.
-    const [meta] = await file.getMetadata();
     const token = meta?.metadata?.firebaseStorageDownloadTokens;
     await file.save(jpeg, {
+      preconditionOpts: { ifGenerationMatch: meta.generation },
       contentType: 'image/jpeg',
       metadata: { metadata: token ? { firebaseStorageDownloadTokens: token } : {} },
     });

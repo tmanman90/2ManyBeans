@@ -22,7 +22,7 @@ import { summarizeSourceInsights } from '../lib/sourceInsights';
 import { getBrewMethod, hasSavedBrewProfile, latestHandBrewRecipe } from '../lib/brewMethods';
 import { usePreferences } from '../hooks/useUserProfile';
 import { tastingIcon, tastingIconImage } from '../lib/tastingIcons';
-import { useStrippedBag, bagPhotoFor } from '../lib/stripBg';
+import { useStrippedBag } from '../lib/stripBg';
 import { RecipeProvenanceStrip } from './RecipeProvenanceStrip';
 import { slotForRecipe } from '../lib/brewSlots';
 
@@ -343,7 +343,7 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
     };
   }, []);
   const pullStart = useRef(null);
-  const bagSrc = useStrippedBag(bagPhotoFor(bean));
+  const bagSrc = useStrippedBag(bean?.photoUrl);
 
   // Lock the page behind the card so a downward swipe-to-dismiss on the front is never
   // stolen by the background scroll (the culprit behind the "buggy on Archive's long

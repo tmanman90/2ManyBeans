@@ -8,13 +8,13 @@ import { ChevronRight } from 'lucide-react';
 import { C, fonts, type, radius, shadows, cardBase } from '../styles/theme';
 import { m, cardPress } from '../lib/motion';
 import { getPeakStatus, lifePct } from '../lib/peakStatus';
-import { useStrippedBag, bagPhotoFor } from '../lib/stripBg';
+import { useStrippedBag } from '../lib/stripBg';
 import { PeakGauge } from './visual/PeakGauge';
 
 export function ShelfCard({ bean, actions, onOpenDetail }) {
   const ps = getPeakStatus(bean);
   const life = lifePct(bean);
-  const bagSrc = useStrippedBag(bagPhotoFor(bean));
+  const bagSrc = useStrippedBag(bean.photoUrl);
   const initial = (bean.name || bean.roaster || '?').trim().charAt(0).toUpperCase();
   const bagRef = useRef(null);
   // Hand the bag's on-screen rect to the parent so the detail card can fly the bag

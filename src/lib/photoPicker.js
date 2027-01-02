@@ -1,5 +1,10 @@
 import { SCAN_EDGE } from './scanImages';
 import { compressImage } from './claude';
+import { rememberShotSource } from './productShotSource';
+
+export async function prepareBagPhoto(file, edge = SCAN_EDGE, quality = 0.8) {
+  return rememberShotSource(await compressImage(file, edge, quality), file);
+}
 
 const PHOTO_PERMISSION_OK = new Set(['granted', 'limited']);
 
@@ -54,7 +59,7 @@ export async function galleryPhotosToScanPhotos(galleryPhotos, { limit = 3 } = {
     const fileLike = typeof File === 'function'
       ? new File([blob], `selected-photo-${idx + 1}.jpg`, { type })
       : new Blob([blob], { type });
-    return compressImage(fileLike, SCAN_EDGE);
+    return prepareBagPhoto(fileLike);
   }));
   return converted;
 }

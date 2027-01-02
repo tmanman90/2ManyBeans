@@ -242,16 +242,18 @@ export async function searchWeb(query) {
 }
 
 // A completed preview is metered. It stays in this device's memory until approved.
-export async function generateProductShot(photo, beanId) {
+export async function generateProductShot(photo, beanId, signal) {
   const data = await fetchWithRetry({
     url: ruphusApiUrl('/api/product-shot'),
-    body: { action: 'preview', photo: { base64: photo.base64, mimeType: photo.mediaType }, beanId },
+    body: { action: 'preview', previewFormat: 'webp', photo: { base64: photo.base64, mimeType: photo.mediaType }, beanId },
     serviceName: 'Product Shot',
+    signal,
     retries: 0,
     timeout: 90000, // server has 90s maxDuration
   });
 
-  if (!data.preview?.base64 || data.preview.mediaType !== 'image/jpeg') throw new Error('No preview returned');
+  // An old server may return a generative JPEG. Never present it as a cutout.
+  if (!data.preview?.base64 || data.preview.mediaType !== 'image/webp') throw new Error('No cutout returned');
   return data.preview;
 }
 

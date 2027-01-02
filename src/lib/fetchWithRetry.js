@@ -115,7 +115,7 @@ export function parseTypedError(data, status) {
 
 // 60s accommodates Claude tool-use + long context windows. Short callers
 // can still override via the `timeout` arg.
-export async function fetchWithRetry({ url, body, retries = 2, timeout = 60000, serviceName = 'AI' }) {
+export async function fetchWithRetry({ url, body, retries = 2, timeout = 60000, serviceName = 'AI', signal }) {
   // Get fresh Firebase ID token for auth
   const token = await getAuthToken();
 
@@ -129,6 +129,9 @@ export async function fetchWithRetry({ url, body, retries = 2, timeout = 60000, 
     }
 
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    signal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => controller.abort(), timeout);
 
     try {
@@ -199,10 +202,12 @@ export async function fetchWithRetry({ url, body, retries = 2, timeout = 60000, 
       throw new Error(serverData?.error || `${serviceName} API error: ${response.status}`);
     } catch (e) {
       clearTimeout(timer);
-      if (e.name === 'AbortError') {
+      if (e.name === 'AbortError' && !signal?.aborted) {
         throw new Error('Request timed out. Please try again.');
       }
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', cancel);
     }
   }
 

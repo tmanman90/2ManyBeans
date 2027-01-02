@@ -2,6 +2,13 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2027-01-01 Keep the photographed coffee label in Product Shot
+
+Fruit Cake became a different coffee even when the image prompt said to preserve every letter.
+Use the model for the outline only. Fill holes in the outline so a pale label stays opaque.
+Compare the entire printed panel against the source after approval and download.
+Test the front and roast stamp in both orders, a failed replacement and an older JPEG client.
+
 ## 2027-01-01 Keep the roast stamp separate from the holiday edition
 
 An R/D stamp can omit the year. Offer the last plausible date for confirmation. Keep harvest, expiration and edition dates out of roast age.
