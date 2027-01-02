@@ -2,6 +2,14 @@
 
 Lessons learned during development. Review at the start of each session.
 
+## 2027-01-01 Keep the roast stamp separate from the holiday edition
+
+An R/D stamp can omit the year. Offer the last plausible date for confirmation. Keep harvest, expiration and edition dates out of roast age.
+Never use a brew dose as the bag weight. An unknown weight cannot qualify for a small-bag bonus.
+
+Run `npm run test:bean-autofill` with the stamp first and last. Check both lots, a conflicting edition and multiple bag sizes.
+Keep the real front photo until the user approves a replacement.
+
 ## 2027-01-01 Keep the Pearl alert, plateau and lift separate
 
 A Pearl alert can arrive before pouring ends. A scheduled pour start cannot tell us when the kettle moved.

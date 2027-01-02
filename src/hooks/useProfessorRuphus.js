@@ -1,8 +1,11 @@
 // Shared hook for Professor Ruphus Learn flow — used across Rotation, Inventory, Archive tabs
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { useSubscription } from '../contexts/SubscriptionContext';
+import { usePaywall } from './usePaywall';
+import { handlePaywallError } from '../lib/paywallHelpers';
 import { generateRuphusStory } from '../lib/professorRuphus';
-import { researchBeanOnline, summarizeNotes } from '../lib/gemini';
-import { ENRICHABLE_FIELDS, isBagNotesEmpty } from '../lib/beanFields';
+import { researchBeanOnline } from '../lib/gemini';
+import { enrichmentPatch, sameCoffee } from '../lib/beanAutofill';
 import { buildSourceContextHash, hasSourceInsights } from '../lib/sourceInsights';
 
 // Module-level set of bean IDs currently being enriched. Prevents a
@@ -14,12 +17,11 @@ const ENRICHMENT_TIMEOUT = 15000;
 const ROASTER_CONTEXT_FIELDS = ['roasterLocation', 'roasterDescription', 'roasterFounded', 'redditNotes'];
 
 function hasStoredRoasterContext(bean) {
-  return bean.enrichedAt && ROASTER_CONTEXT_FIELDS.some(f => bean[f]);
+  return bean.enrichedAt && (bean.webEvidence || ROASTER_CONTEXT_FIELDS.some(f => bean[f]));
 }
 
 function getStoredRoasterContext(bean) {
-  if (!bean.enrichedAt) return null;
-  if (!ROASTER_CONTEXT_FIELDS.some(f => bean[f])) return null;
+  if (!hasStoredRoasterContext(bean)) return null;
   return {
     roasterLocation: bean.roasterLocation,
     roasterDescription: bean.roasterDescription,
@@ -36,55 +38,33 @@ function storyIsFresh(bean) {
   return Boolean(currentHash && bean.storyContextHash === currentHash);
 }
 
-async function runEnrichment(bean, getBeanById, updateBean, { forceResearch = false } = {}) {
-  if (!updateBean || !getBeanById) return null;
-
-  const cached = getStoredRoasterContext(bean);
-
-  if (inflightEnrichmentIds.has(bean.id)) return cached;
-
-  if (!forceResearch && cached) return cached;
-
+async function runEnrichment(bean, getBeanById, updateBean) {
+  if (inflightEnrichmentIds.has(bean.id)) return null;
   inflightEnrichmentIds.add(bean.id);
+  const task = (async () => {
+    const research = await researchBeanOnline(bean);
+    if (!research) return null;
+    const current = await getBeanById(bean.id, { fresh: true });
+    if (!current) return null;
+    const updates = enrichmentPatch(current, research, { requested: bean });
+    if (!updates.enrichedAt) return null;
+    const written = await updateBean(bean.id, updates, { ifUnchanged: current });
+    return written === false ? null : updates;
+  })().finally(() => inflightEnrichmentIds.delete(bean.id));
+  let timer;
   try {
-    const enrichPromise = (async () => {
-      const research = await researchBeanOnline(bean, { metered: true });
-
-      const current = await getBeanById(bean.id);
-      if (current) {
-        const updates = {};
-        for (const field of ENRICHABLE_FIELDS) {
-          if (!current[field] && research[field]) {
-            updates[field] = research[field];
-          }
-        }
-
-        if (isBagNotesEmpty(current) && research.redditNotes) {
-          const summary = await summarizeNotes(research.redditNotes);
-          if (summary) updates.bagNotes = summary;
-        }
-
-        updates.enrichedAt = new Date().toISOString();
-        await updateBean(bean.id, updates);
-      }
-
-      return research;
-    })();
-
-    enrichPromise
-      .catch(err => console.log('Background enrichment failed:', err.message))
-      .finally(() => inflightEnrichmentIds.delete(bean.id));
-    const timeout = new Promise(r => setTimeout(() => r(null), ENRICHMENT_TIMEOUT));
-    const result = await Promise.race([enrichPromise, timeout]);
-    return result || cached;
-  } catch (err) {
-    console.log('Ruphus enrichment skipped:', err.message);
-    inflightEnrichmentIds.delete(bean.id);
-    return cached;
+    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), ENRICHMENT_TIMEOUT); });
+    return await Promise.race([task, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 export const useProfessorRuphus = (updateBean, tastings = [], getBeanById = null) => {
+  const { hasPro } = useSubscription();
+  const { openPaywall, requirePlan } = usePaywall();
+  const request = useRef(0);
+  useEffect(() => () => { request.current++; }, []);
   const [ruphusOpen, setRuphusOpen] = useState(false);
   const [ruphusBean, setRuphusBean] = useState(null);
   const [ruphusStory, setRuphusStory] = useState(null);
@@ -93,47 +73,73 @@ export const useProfessorRuphus = (updateBean, tastings = [], getBeanById = null
   const [ruphusError, setRuphusError] = useState(null);
 
   const enrichAndGenerate = useCallback(async (bean, { forceResearch = false } = {}) => {
+    const id = ++request.current;
+    const current = () => id === request.current;
     setRuphusLoading(true);
     setRuphusError(null);
-    const willResearch = forceResearch || !hasStoredRoasterContext(bean);
+    // A scan already attempted its included lookup. Lesson generation
+    // requires Pro. Neither generation nor refresh spends a free scan.
+    const willResearch = Boolean(bean.id && getBeanById && updateBean &&
+      (forceResearch || (!bean.scanEvidence && !bean.enrichedAt)));
     setRuphusResearching(willResearch);
     try {
-      const enrichment = await runEnrichment(bean, getBeanById, updateBean, { forceResearch });
-
-      // Re-read the bean to pick up any fields enrichment wrote
-      let enrichedBean = bean;
-      if (enrichment && getBeanById) {
-        enrichedBean = await getBeanById(bean.id) || bean;
+      if (!hasPro && !(await requirePlan({ feature: 'generic', promote: 'pro' }))) {
+        if (current()) setRuphusOpen(false);
+        return;
       }
-
-      // Step 2: generate story with enrichment context
-      const story = await generateRuphusStory(enrichedBean, {
-        useWebSearch: true,
-        enrichment,
-      });
+      if (!current()) return;
+      let enrichment = getStoredRoasterContext(bean);
+      if (willResearch) {
+        try {
+          enrichment = await runEnrichment(bean, getBeanById, updateBean) || enrichment;
+        } catch (err) {
+          if (current() && handlePaywallError(err, openPaywall, 'generic')) {
+            setRuphusOpen(false);
+            return;
+          }
+          // The lesson can still use the package when research is offline.
+        }
+        if (!current()) return;
+      }
+      let enrichedBean = bean;
+      if (getBeanById && bean.id) {
+        const latest = await getBeanById(bean.id);
+        if (!current()) return;
+        if (!latest || !(sameCoffee(latest, bean) || sameCoffee(latest, { ...bean, ...enrichment }))) {
+          setRuphusError('This coffee changed. Reopen it to get the latest details.');
+          return;
+        }
+        enrichedBean = latest;
+      }
+      setRuphusBean(enrichedBean);
+      setRuphusResearching(false);
+      const story = await generateRuphusStory(enrichedBean, { useWebSearch: true, enrichment });
+      if (!current()) return;
       const storyContextHash = buildSourceContextHash(enrichedBean);
       setRuphusStory(story);
       if (updateBean && bean.id) {
-        const storyUpdate = {
-          story,
-          storyStatus: 'ready',
+        await updateBean(bean.id, {
+          story, storyStatus: 'ready',
           storyGeneratedAt: story.generatedAt || new Date().toISOString(),
-          storyContextHash,
-          sourceContextHash: storyContextHash,
-          storyError: null,
-        };
-        if (!bean.enrichedAt && enrichment) storyUpdate.enrichedAt = new Date().toISOString();
-        await updateBean(bean.id, storyUpdate);
+          storyContextHash, sourceContextHash: storyContextHash, storyError: null,
+        }, { ifUnchanged: enrichedBean });
       }
     } catch (err) {
-      console.error('Professor Ruphus story generation failed:', err);
-      setRuphusError(err.message || "Couldn't generate the lesson");
+      if (current()) {
+        if (handlePaywallError(err, openPaywall, 'generic')) setRuphusOpen(false);
+        else setRuphusError(err.message || "Couldn't generate the lesson");
+      }
+    } finally {
+      if (current()) {
+        setRuphusResearching(false);
+        setRuphusLoading(false);
+      }
     }
-    setRuphusResearching(false);
-    setRuphusLoading(false);
-  }, [updateBean, getBeanById]);
+  }, [updateBean, getBeanById, hasPro, requirePlan, openPaywall]);
 
   const handleLearn = useCallback((bean) => {
+    request.current++;
+    setRuphusResearching(false);
     setRuphusBean(bean);
     setRuphusOpen(true);
     setRuphusError(null);
@@ -154,6 +160,7 @@ export const useProfessorRuphus = (updateBean, tastings = [], getBeanById = null
   }, [ruphusBean, enrichAndGenerate]);
 
   const closeRuphus = useCallback(() => {
+    request.current++;
     setRuphusOpen(false);
   }, []);
 

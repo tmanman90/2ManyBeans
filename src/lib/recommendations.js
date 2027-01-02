@@ -28,11 +28,13 @@ export const getRecommendations = (beans, count = 3, onboardingPalate = null) =>
     // Prefer beans past degassing
     if (ps.days >= b.degasMin) score += 10;
     // Prefer smaller bags
-    if (b.bagSize <= 100) score += 10;
-    if (b.bagSize <= 150) score += 5;
+    if (Number.isFinite(b.bagSize) && b.bagSize > 0) {
+      if (b.bagSize <= 100) score += 10;
+      if (b.bagSize <= 150) score += 5;
+    }
     // Variety bonus (different origin/process than active)
-    if (!activeOrigins.includes(b.origin)) score += 15;
-    if (!activeProcesses.includes(b.process)) score += 10;
+    if (b.origin && !activeOrigins.includes(b.origin)) score += 15;
+    if (b.process && !activeProcesses.includes(b.process)) score += 10;
     // Penalize if still degassing
     if (ps.days < b.degasMin) score -= 30;
     // Onboarding-palate tie-break (+/-0.1 max): natural-process bean + clean_funky

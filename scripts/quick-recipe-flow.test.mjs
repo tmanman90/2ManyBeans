@@ -10,11 +10,13 @@ import { chromium } from 'playwright';
 // Guards two regressions: Quick Recipe offering only Aiden/V60, and a quick
 // recipe leaving no record that the bean was ever brewed.
 const STUBS = {
+  '/contexts/SubscriptionContext.jsx': 'export const useSubscription = () => ({ hasPro: !window.__limited, freeUsage:{aiScans:99} });',
+  '/hooks/usePaywall.jsx': 'export const usePaywall = () => ({ requirePlan:async()=>{window.__paywall=true; return false;} });',
   '/lib/gemini.js': `
-    export const scanBeanLabel = async () => ({ roaster: 'Sample Roaster', name: 'Sample Bean', origin: 'Kenya', process: 'Washed', bagSize: 20 });
+    export const scanBeanLabel = async () => window.__label || ({ roaster: 'Sample Roaster', name: 'Sample Bean', origin: 'Kenya', process: 'Washed', bagSize: 20 });
     export const researchBeanOnline = async () => ({});`,
   '/lib/claude.js': `
-    export const compressImage = async () => ({ base64: 'x', mediaType: 'image/png', previewUrl: 'data:,' });`,
+    export const compressImage = async file => ({ base64: file.name, mediaType: 'image/png', previewUrl: 'data:,' });`,
   '/lib/recipeCommands.js': `
     export const executeRecipeCommand = async () => { throw new Error('not used'); };`,
   '/hooks/useUserProfile.jsx': `
@@ -83,7 +85,7 @@ test('Quick Recipe offers every brewer and keeps the bean in the Archive', async
     loader: { '.js': 'jsx' },
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
     plugins: [{ name: 'quick-recipe-stubs', setup(builder) {
-      builder.onLoad({ filter: /\/src\/(lib|hooks|components)\/[^/]+\.jsx?$/ }, (args) => {
+      builder.onLoad({ filter: /\/src\/(lib|hooks|components|contexts)\/[^/]+\.jsx?$/ }, (args) => {
         const key = Object.keys(STUBS).find(suffix => args.path.endsWith(suffix));
         return key ? { contents: STUBS[key], loader: 'jsx', resolveDir: root } : undefined;
       });
@@ -149,6 +151,38 @@ test('Quick Recipe offers every brewer and keeps the bean in the Archive', async
     assert.equal(saved.handBrewRecipes.kalita.title, 'kalita recipe');
     assert.equal(await page.evaluate(() => window.__added.length), 1);
 
+    // An unknown weight prompts before brewing. The yearless date is optional.
+    await page.reload();
+    await page.evaluate(() => {
+      window.__label = {
+        roaster: 'Dayglow', name: 'Fruit Cake', bagSize: null, process: '',
+        scanEvidence: {frontPhotoIndex: 1, date: {label: 'R/D', raw: '12.16', choices: ['2026-12-16'], photoIndex: 0}},
+      };
+    });
+    await page.locator('input[type=file]').setInputFiles(['back.png', 'front.png'].map(name=>({name, mimeType:'image/png', buffer: Buffer.from('x')})));
+    const grams = page.getByLabel('Bag weight in grams');
+    await grams.waitFor();
+    assert.equal(await grams.inputValue(), '');
+    assert.equal(await page.getByRole('button', {name:'Get Recipe'}).isDisabled(), true);
+    assert.deepEqual(await page.evaluate(() => window.__added), []);
+    await page.getByRole('button', {name:'Dec 16, 2026'}).click();
+    await grams.fill('250');
+    await page.getByRole('button', {name:'Get Recipe'}).click();
+    await page.waitForFunction(() => window.__added.length === 1);
+    const [confirmed] = await page.evaluate(() => window.__added);
+    assert.equal(confirmed.bagSize, 250);
+    assert.equal(confirmed.roastDate, '2026-12-16');
+    assert.equal(confirmed.process, '');
+    assert.deepEqual(confirmed.scanEvidence.date.choices, []);
+    await page.getByRole('button', {name:'Save to Inventory'}).click();
+    await page.waitForFunction(() => window.__saved.length === 1);
+    assert.equal(await page.evaluate(() => window.__saved[0][0].photo.base64), 'front.png');
+
+    await page.addInitScript(() => { window.__limited = true; });
+    await page.reload();
+    await page.locator('input[type=file]').setInputFiles({ name: 'bag.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+    await page.waitForFunction(() => window.__paywall === true);
+    assert.deepEqual(await page.evaluate(() => [window.__calls, window.__added]), [[], []]);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

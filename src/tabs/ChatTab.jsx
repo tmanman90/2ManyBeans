@@ -1814,12 +1814,15 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
   const buildScannedBeanData = () => (
     buildNewBeanData({
         name: scannedBean.name || 'Unknown',
-        roaster: scannedBean.roaster || 'Unknown',
+        roaster: scannedBean.roaster || '',
+        brand: scannedBean.brand || '',
+        edition: scannedBean.edition || '',
+        components: scannedBean.components,
         origin: scannedBean.origin || '',
         variety: scannedBean.variety || '',
         process: scannedBean.process || '',
         roastDate: scannedBean.roastDate || '',
-        bagSize: scannedBean.bagSize || 100,
+        bagSize: scannedBean.bagSize ?? null,
         bagNotes: scannedBean.bagNotes || '',
         producer: scannedBean.producer || '',
         region: scannedBean.region || '',
@@ -1853,10 +1856,10 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
     setGuidedSaving(true);
     try {
       const scanName = (scannedBean.name || '').trim().toLowerCase();
-      const scanRoaster = (scannedBean.roaster || '').trim().toLowerCase();
+      const scanRoaster = (scannedBean.roaster || scannedBean.brand || '').trim().toLowerCase();
       const existing = scanName && scanRoaster ? beans.find(bean =>
         (bean.name || '').trim().toLowerCase() === scanName &&
-        (bean.roaster || '').trim().toLowerCase() === scanRoaster
+        (bean.roaster || bean.brand || '').trim().toLowerCase() === scanRoaster
       ) : null;
       const beanId = existing?.id || await addBean(buildScannedBeanData());
       setScannedBean(null);
@@ -2082,7 +2085,7 @@ export const ChatTab = ({ onOpenRuphus, refetchBeans, beans, tastings, addBean, 
             <div style={{ minWidth: 0 }}>
               <div style={{ ...typeScale.label, color: C.textLight, marginBottom: 2 }}>Scanned bean</div>
               <div style={{ fontFamily: fonts.heading, fontSize: 16, fontWeight: 600, color: C.text, lineHeight: 1.18, letterSpacing: '-0.01em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{scannedBean.name || 'New bean'}</div>
-              {scannedBean.roaster && <div style={{ ...typeScale.caption, color: C.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{scannedBean.roaster}</div>}
+              {(scannedBean.brand || scannedBean.roaster) && <div style={{ ...typeScale.caption, color: C.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{scannedBean.brand || scannedBean.roaster}</div>}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

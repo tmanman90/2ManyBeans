@@ -10,6 +10,7 @@ import {
 
 // Order matters: more specific buckets first.
 const RULES = [
+  { icon: Croissant, color: '#B98142', words: ['pastry', 'croissant', 'brioche'] },
   { icon: Citrus, color: '#E0972F', words: ['citrus', 'lemon', 'lime', 'orange', 'grapefruit', 'yuzu', 'bergamot', 'pomelo', 'mandarin', 'tangerine', 'marmalade'] },
   { icon: Grape, color: '#8A5BA6', words: ['grape', 'muscat', 'wine', 'riesling', 'raisin', 'concord', 'fig'] },
   { icon: Cherry, color: '#CE4B39', words: ['cherry', 'berry', 'raspberry', 'strawberry', 'blueberry', 'blackcurrant', 'currant', 'cranberry', 'blackberry', 'pomegranate', 'rhubarb'] },
@@ -39,6 +40,7 @@ export function tastingIcon(note) {
 // /images/tasting-icons/. Falls back to the lucide line icon (tastingIcon) when
 // no illustration exists yet. The set grows as we generate more.
 const IMAGE_ICONS = {
+  'dried fruit': 'fig',
   // === compound / disambiguating keys FIRST (includes() matches in insertion order) ===
   'blue raspberry': 'blue-raspberry',
   'red berries': 'raspberry', 'red berry': 'raspberry', 'sweet berry wine': 'raspberry',
@@ -98,6 +100,7 @@ const IMAGE_ICONS = {
 
 export function tastingIconImage(note) {
   const n = (note || '').toLowerCase().trim();
+  if (/pastry|croissant|brioche/.test(n)) return null;
   if (IMAGE_ICONS[n]) return `/images/tasting-icons/${IMAGE_ICONS[n]}.webp`;
   for (const [k, f] of Object.entries(IMAGE_ICONS)) {
     if (n.includes(k)) return `/images/tasting-icons/${f}.webp`;

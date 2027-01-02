@@ -283,11 +283,19 @@ export const App = ({ uid, beans, tastings, addBean, updateBean, saveHandBrewTim
         }
         // Cross-instance/second-device belt: if an identical onboarding bean
         // already exists (another mount won the race), skip creation.
-        const dupe = beansRef.current.some(b => b.name === pendingScanBean.name && b.roaster === pendingScanBean.roaster);
+        const dupe = beansRef.current.some(b => b.name === pendingScanBean.name
+          && (b.roaster || b.brand) === (pendingScanBean.roaster || pendingScanBean.brand));
         if (dupe) { setTab('inventory'); return; }
         try {
           const beanData = buildNewBeanData({
             roaster: pendingScanBean.roaster,
+            brand: pendingScanBean.brand,
+            edition: pendingScanBean.edition,
+            roastLevel: pendingScanBean.roastLevel,
+            bagSize: pendingScanBean.bagSize,
+            components: pendingScanBean.components,
+            scanEvidence: pendingScanBean.scanEvidence,
+            drinkingWindow: pendingScanBean.drinkingWindow,
             name: pendingScanBean.name,
             origin: pendingScanBean.origin,
             variety: pendingScanBean.variety,

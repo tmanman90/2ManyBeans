@@ -4,6 +4,7 @@
 //
 // Actions:
 //   (default)        -- Generate AI product shot (free quota or Pro required)
+//   preview          -- Metered generation. Return JPEG bytes without publishing a photo.
 //   upload-original  -- Upload user's original photo (any authenticated user)
 //   delete           -- Clean up orphaned Storage files
 import OpenAI, { toFile } from 'openai';
@@ -41,7 +42,7 @@ SCENE:
 - No props, no table, no reflections, no text overlays, no watermarks
 
 BAG APPEARANCE:
-- Recreate the bag's actual design, colors, branding, and label text as faithfully as possible
+- Preserve the exact packaging shape, print, colors, branding, lettering and label. Never substitute a different coffee or invent text. Keep rigid boxes as boxes.
 - The bag should look like a real premium coffee bag standing upright
 - Clean, minimal Japandi aesthetic
 
@@ -220,7 +221,10 @@ async function handleUploadOriginal(req, res, uid) {
     const jpegBuffer = await normalizeUserPhoto(photo.base64);
 
     const bucket = getStorageBucket();
-    const file = bucket.file(originalPhotoPath(uid, beanId));
+    // Approval uploads already generated pixels. Keep the real package in
+    // its own slot. This path never invokes an image model.
+    const path = req.body.approvedShot === true ? generatedPhotoPath : originalPhotoPath;
+    const file = bucket.file(path(uid, beanId));
     await file.save(jpegBuffer, { metadata: { contentType: 'image/jpeg' } });
     const photoUrl = await adminGetDownloadURL(file);
 
@@ -259,8 +263,8 @@ export default withCorsAuth(async (req, res, decodedToken) => {
   if (!uid) return res.status(401).json({ error: 'Authentication required' });
 
   const { action } = req.body;
-  const isGenerateAction = !action || action === 'generate';
-  if (action && !['generate', 'upload-original', 'delete', 'reprocess'].includes(action)) {
+  const isGenerateAction = !action || action === 'generate' || action === 'preview';
+  if (action && !['generate', 'preview', 'upload-original', 'delete', 'reprocess'].includes(action)) {
     return res.status(400).json({ error: 'Unsupported product-shot action' });
   }
 
@@ -398,6 +402,12 @@ export default withCorsAuth(async (req, res, decodedToken) => {
     const pngBuffer = Buffer.from(imageBase64, 'base64');
     const normalizedPng = await normalizeProductShotBg(pngBuffer);
     const jpegBuffer = await sharp(normalizedPng).jpeg({ quality: 80 }).toBuffer();
+
+    if (action === 'preview') {
+      await finalizeFreeProductShot(uid, quotaReservationId);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.status(200).json({ preview: { base64: jpegBuffer.toString('base64'), mediaType: 'image/jpeg' } });
+    }
 
     // Step 3: Upload to Firebase Storage via Admin SDK
     const bucket = getStorageBucket();

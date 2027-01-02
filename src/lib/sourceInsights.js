@@ -23,6 +23,8 @@ const AXIS_ALIASES = {
 
 const CONTEXT_FIELDS = [
   'roaster',
+  'brand',
+  'edition',
   'name',
   'origin',
   'region',
@@ -214,6 +216,7 @@ export function buildSourceContextHash(bean = {}) {
     const val = sanitizeSourceText(bean[key], key === 'bagNotes' || key === 'brewingRec' ? 250 : 100);
     if (val) relevant[key] = val;
   }
+  if (bean.components?.length) relevant.components = bean.components;
   if (sourceInsights) relevant.sourceInsights = sourceInsights;
   if (bean.beanResearch && typeof bean.beanResearch === 'object' && !Array.isArray(bean.beanResearch)) {
     const research = {};
@@ -225,6 +228,14 @@ export function buildSourceContextHash(bean = {}) {
   }
   if (!Object.keys(relevant).length) return null;
   return `${sourceInsights?.version >= 2 ? 'source-v2' : 'source-v1'}:${hashString(stableStringify(relevant))}`;
+}
+
+// A slow lookup must not overwrite an edit between the initial read and
+// the write. A user may also have cleared a value that was already blank.
+export function canApplyBackgroundUpdate(before, current, changes) {
+  if (!current || buildSourceContextHash(before) !== buildSourceContextHash(current)) return false;
+  const keys = [...Object.keys(changes), 'clearedFields'];
+  return keys.every(key => stableStringify(before[key] ?? null) === stableStringify(current[key] ?? null));
 }
 
 export function formatSourceInsightsForPrompt(beanOrSource, { maxChars = 1200 } = {}) {

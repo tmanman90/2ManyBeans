@@ -22,6 +22,7 @@ import { m, spring } from '../../../lib/motion';
 import { useOnboarding } from '../OnboardingContext';
 import { MascotStage, NoteBubble, OnboardingTopBar, onboardingBg } from './OnboardingPrimitives';
 import { SCAN_TIMEOUT_MS } from '../onboardingConstants';
+import { SCAN_EDGE } from '../../../lib/scanImages';
 import { scanBeanLabel } from '../../../lib/gemini';
 import { compressImage } from '../../../lib/claude';
 import { isPhotoPickerCancel } from '../../../lib/photoPicker';
@@ -252,6 +253,13 @@ export default function R10Demo() {
       const result = {
         name: parsed.name || '',
         roaster: parsed.roaster || '',
+        brand: parsed.brand || '',
+        edition: parsed.edition || '',
+        roastLevel: parsed.roastLevel || '',
+        bagSize: parsed.bagSize ?? null,
+        components: parsed.components || [],
+        scanEvidence: parsed.scanEvidence || null,
+        drinkingWindow: parsed.drinkingWindow || null,
         origin: parsed.origin || '',
         process: parsed.process || '',
         roastDate: parsed.roastDate || '',
@@ -308,8 +316,8 @@ export default function R10Demo() {
         promptLabelHeader: 'Scan your bag',
         promptLabelPhoto: 'Choose from library',
         promptLabelPicture: 'Take photo',
-        width: 1200,
-        height: 1200,
+        width: SCAN_EDGE,
+        height: SCAN_EDGE,
       });
       const mediaType = 'image/jpeg';
       const base64 = image.dataUrl.split(',')[1];
@@ -348,7 +356,7 @@ export default function R10Demo() {
     if (fileRef.current) fileRef.current.value = '';
     if (!file) return;
     try {
-      const photo = await compressImage(file);
+      const photo = await compressImage(file, SCAN_EDGE);
       await runScan(photo);
     } catch (err) {
       console.error('R10 photo processing error:', err);
@@ -420,7 +428,7 @@ export default function R10Demo() {
         {phase === 'result' && scanResult && (
           <>
             <ScanResultCard
-              roaster={scanResult.roaster}
+              roaster={scanResult.brand || scanResult.roaster}
               name={scanResult.name}
               line={resultLine}
               chips={scanResult.notes}

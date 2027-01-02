@@ -11,7 +11,7 @@ import { getAuth } from 'firebase/auth';
 
 // Upload the user's original bean photo (no AI product shot).
 // Server-side: normalizes EXIF, compresses to progressive mozjpeg, uploads to Storage.
-export async function uploadOriginalPhoto(beanId, photo, { skipFirestoreWrite = false, writeMode = 'replace' } = {}) {
+export async function uploadOriginalPhoto(beanId, photo, { skipFirestoreWrite = false, writeMode = 'replace', approvedShot = false } = {}) {
   const baseUrl = Capacitor.isNativePlatform()
     ? 'https://2manybeans.vercel.app'
     : '';
@@ -28,6 +28,7 @@ export async function uploadOriginalPhoto(beanId, photo, { skipFirestoreWrite = 
       photo: { base64: photo.base64, mimeType: photo.mediaType || 'image/jpeg' },
       skipFirestoreWrite,
       writeMode,
+      approvedShot,
     }),
   });
   if (!res.ok) {

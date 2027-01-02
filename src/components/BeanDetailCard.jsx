@@ -10,6 +10,7 @@
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { X, ArrowRight, RotateCcw, Pencil, Snowflake, Undo2, BookOpen, Flame, Leaf, Container, Coffee, Mountain, Check, Trash2, ChevronRight, Settings2, MessageCircle } from 'lucide-react';
+import { lotFields, normalizeComponents } from '../lib/beanAutofill';
 import { splitTastingNotes } from '../lib/tastingHero';
 import { AnimatePresence, useDragControls, useMotionValue, useTransform, useMotionTemplate, animate as fmAnimate, useReducedMotion } from 'framer-motion';
 import { m, spring } from '../lib/motion';
@@ -248,15 +249,16 @@ const GridCell = ({ label, value }) => (
   </div>
 );
 
+const roastDots = { light: 2, 'medium-light': 3, medium: 4, 'medium-dark': 5, dark: 6 };
 const StatBarItem = ({ icon, label, value, meter }) => (
   <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 9, padding: '0 9px', minWidth: 0 }}>
     <span style={{ flexShrink: 0 }}>{icon}</span>
     <div style={{ minWidth: 0, flex: 1 }}>
       <div style={{ ...lbl, fontSize: 9, marginBottom: 1 }}>{label}</div>
       <FitText max={13} min={8} style={{ fontFamily: G, fontWeight: 700, color: INK, textTransform: 'uppercase', letterSpacing: '0.02em' }}>{value}</FitText>
-      {meter && (
+      {Boolean(meter) && (
         <div style={{ display: 'flex', gap: 3, marginTop: 3 }}>
-          {[0, 1, 2, 3, 4, 5].map(i => <div key={i} style={{ width: 5, height: 5, borderRadius: '50%', background: i <= 1 ? BLUE : '#DEDAD2' }} />)}
+          {[0, 1, 2, 3, 4, 5].map(i => <div key={i} style={{ width: 5, height: 5, borderRadius: '50%', background: i < meter ? BLUE : '#DEDAD2' }} />)}
         </div>
       )}
     </div>
@@ -534,8 +536,8 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
   const canExpandInsight = !!insightFull && insightFull.length > (insightShort?.length || 0);
   let grindText = null;
   try { grindText = getBrewMethod(preferences?.brewMethod)?.grindLabel?.(bean, preferences) || null; } catch { /* noop */ }
-  const roaster = bean.roaster || 'COFFEE';
-  const originParts = [bean.origin, bean.process].filter(Boolean).map(s => s.toUpperCase());
+  const roaster = bean.brand || bean.roaster || 'COFFEE';
+  const originParts = [bean.origin, bean.components?.length > 1 ? 'Blend' : bean.process].filter(Boolean).map(s => s.toUpperCase());
 
   // Stat sheet rows — only render the ones that actually have data (no empty "—" rows).
   const daysPost = daysSinceRoast(bean.roastDate, bean);
@@ -544,16 +546,22 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
   const daysOwned = (isFinished && bean.finishDate && bean.roastDate)
     ? Math.max(0, Math.round((new Date(bean.finishDate + 'T00:00:00') - new Date(bean.roastDate + 'T00:00:00')) / 86400000))
     : null;
+  const lots = normalizeComponents(bean.components);
+  const paired = lotFields(lots);
+  const extra = key => bean[key] !== paired[key] ? bean[key] : null;
   const stats = [
+    ['Brand', bean.brand],
     ['Roaster', bean.roaster],
+    ['Edition', bean.edition],
+    ...lots.map((lot, i) => [`Lot ${i + 1}`, [lot.farm, lot.variety, lot.process, lot.producer, lot.region, lot.origin !== bean.origin && lot.origin].filter(Boolean).join(' · ')]),
     ['Coffee Name', bean.name],
     ['Origin', bean.origin],
-    ['Region', bean.region],
+    ['Region', extra('region')],
     ['Altitude', bean.altitude],
-    ['Process', bean.process],
-    ['Variety', bean.variety],
-    ['Farm', bean.farm],
-    ['Producer', bean.producer],
+    ['Process', extra('process')],
+    ['Variety', extra('variety')],
+    ['Farm', extra('farm')],
+    ['Producer', extra('producer')],
     ['Accolades', bean.cupScore],
     ['Roast Level', bean.roastLevel],
     ['Sourced By', bean.sourcedBy],
@@ -661,9 +669,9 @@ export function BeanDetailCard({ bean, tastings = [], originRect, onOpen, onClos
                   {notes.length > 0 && <NoteRow notes={notes} fade={PAPER} />}
 
                   <div style={{ display: 'flex', alignItems: 'center', width: '100%', border: `1px solid ${HAIR}`, borderRadius: 14, padding: '10px 2px' }}>
-                    <StatBarItem icon={<Flame size={20} color={INK} />} label="Roast" value={(bean.roastLevel || 'Light')} meter />
+                    <StatBarItem icon={<Flame size={20} color={INK} />} label="Roast" value={bean.roastLevel || 'Unknown'} meter={roastDots[bean.roastLevel?.toLowerCase()]} />
                     <div style={{ width: 1, alignSelf: 'stretch', background: HAIR, margin: '2px 0' }} />
-                    <StatBarItem icon={<Leaf size={20} color={INK} />} label="Variety" value={bean.variety || '—'} />
+                    <StatBarItem icon={<Leaf size={20} color={INK} />} label="Variety" value={bean.components?.length > 1 && bean.variety?.length > 14 ? `${bean.components.length} lots` : bean.variety || '—'} />
                     <div style={{ width: 1, alignSelf: 'stretch', background: HAIR, margin: '2px 0' }} />
                     {bean.status === 'ACTIVE' && grindText
                       ? <StatBarItem icon={<Settings2 size={20} color={INK} />} label="Grind" value={grindText} />

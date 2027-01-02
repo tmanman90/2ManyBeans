@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch,
-  serverTimestamp, query, where, getDoc, getDocFromServer, getDocs, getDocsFromServer, deleteField
+  serverTimestamp, query, where, getDoc, getDocFromServer, runTransaction, getDocs, getDocsFromServer, deleteField
 } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import { db } from '../firebase';
 import { today } from '../lib/peakStatus';
+import { canApplyBackgroundUpdate } from '../lib/sourceInsights';
 import { deleteBeanPhoto } from '../lib/storage';
 import { cacheRead, cacheWrite } from '../lib/offlineCache';
 import { confirmWrite } from '../lib/confirmWrite';
@@ -220,7 +221,7 @@ export const useAppData = (uid) => {
     return beanRef.id;
   }, [uid, refetch]);
 
-  const updateBean = useCallback(async (beanId, updates) => {
+  const updateBean = useCallback(async (beanId, updates, { ifUnchanged } = {}) => {
     if (!uid) return;
     const bean = beansStateRef.current.find((item) => item.id === beanId);
     const directUpdate = slotlessRecipeUpdate(bean, updates) || recipelessGrindUpdate(bean, updates);
@@ -262,7 +263,20 @@ export const useAppData = (uid) => {
       await refetch();
       return;
     }
-    await writeFields(directUpdate || updates);
+    if (ifUnchanged && !directUpdate) {
+      const wrote = await confirmWrite(() => runTransaction(db, async transaction => {
+        const latest = await transaction.get(beanRef);
+        if (!latest.exists() || !canApplyBackgroundUpdate(ifUnchanged, latest.data(), updates)) return false;
+        transaction.update(beanRef, {
+          ...updates, clientVersion: ruphusClientVersion(),
+          clientVersionUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        });
+        return true;
+      }));
+      if (!wrote) return false;
+    } else {
+      await writeFields(directUpdate || updates);
+    }
     await refetch();
   }, [uid, refetch]);
 

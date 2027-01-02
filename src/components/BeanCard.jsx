@@ -144,9 +144,9 @@ export const BeanCard = ({ bean, actions, compact = false, updateBean, deleteBea
         {/* Header row: bean name + icon cluster */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6, gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            {bean.roaster && (
+            {(bean.brand || bean.roaster) && (
               <div style={eyebrowStyle}>
-                {bean.roaster}
+                {bean.brand || bean.roaster}
               </div>
             )}
             <div style={{

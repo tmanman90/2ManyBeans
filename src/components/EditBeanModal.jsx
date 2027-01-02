@@ -5,13 +5,13 @@ import { Save, Camera, Trash2, X, Search } from 'lucide-react';
 import { C, fonts, type, shadows, radius, glass, motion } from '../styles/theme';
 // motion variants available for future animation enhancements (m, fadeUp, popIn, spring)
 
-import { getPeakStatus, daysSinceRoast, parseShelfLifeDays, effectivePeakEnd } from '../lib/peakStatus';
+import { getPeakStatus, daysSinceRoast, parseShelfLifeDays } from '../lib/peakStatus';
 import { compressImage } from '../lib/claude';
 import { generateProductShot, researchBeanOnline, summarizeNotes } from '../lib/gemini';
 import { uploadOriginalPhoto } from '../lib/storage';
-import { generateRuphusStory } from '../lib/professorRuphus';
+import { bagGrams, enrichmentPatch, FILL_FIELDS, sameCoffee } from '../lib/beanAutofill';
+import { RoastDateCheck } from './RoastDateCheck';
 import { handlePaywallError } from '../lib/paywallHelpers';
-import { ENRICHABLE_FIELDS } from '../lib/beanFields';
 import { buildSourceContextHash, summarizeSourceInsights } from '../lib/sourceInsights';
 import { Modal } from './Modal';
 import { Btn } from './Btn';
@@ -122,7 +122,7 @@ const PeakTimeline = ({ bean }) => {
 
 export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid, isNewBean = false }) => {
   const formId = useId();
-  const { hasPro, freeUsage } = useSubscription();
+  const { hasPro, freeUsage, planKnown } = useSubscription();
   const { openPaywall, requirePlan } = usePaywall();
   const { preferences } = usePreferences();
   const [f, setF] = useState({});
@@ -133,25 +133,53 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   const { errorMsg, showError, hideError } = useErrorToast();
   const [photoGenerating, setPhotoGenerating] = useState(false);
   const [photoError, setPhotoError] = useState(false);
+  const roastDateInput = useRef(null);
   const [pendingPhoto, setPendingPhoto] = useState(null);
+  const [shotPreview, setShotPreview] = useState(null);
+  const photoSession = useRef(0);
   const [displayPhotoUrl, setDisplayPhotoUrl] = useState('');
   const [aiFilling, setAiFilling] = useState(false);
   const fileRef = useRef(null);
   const photoInFlight = useRef(false);
   const savedRef = useRef(false);
-  const wasOpen = useRef(false);
+  const editing = useRef(null);
+  const latestBean = useRef(null);
+  const fillRequest = useRef(0);
   const [enrichedOpen, setEnrichedOpen] = useState(false);
   const [grindOpen, setGrindOpen] = useState(false);
 
+  useEffect(() => () => {
+    fillRequest.current++;
+    photoSession.current++;
+    photoInFlight.current = false;
+  }, [open, bean?.id]);
+
   useEffect(() => {
-    if (open && !wasOpen.current && bean) {
+    latestBean.current = open ? bean : null;
+    if (open && bean && (!editing.current || editing.current.id !== bean.id)) {
+      editing.current = bean;
       setF({
+        clearedFields: bean.clearedFields || [],
+        brand: bean.brand || '',
+        edition: bean.edition || '',
+        components: bean.components,
+        webEvidence: bean.webEvidence,
+        scanEvidence: bean.scanEvidence,
+        drinkingWindow: bean.drinkingWindow,
+        peakStart: bean.peakStart,
+        peakEnd: bean.peakEnd,
+        degasMin: bean.degasMin,
+        degasMax: bean.degasMax,
+        roastedIn: bean.roastedIn || '',
+        roasterLocation: bean.roasterLocation || '',
+        roasterDescription: bean.roasterDescription || '',
+        roasterFounded: bean.roasterFounded || '',
         roaster: bean.roaster || '',
         name: bean.name || '',
         origin: bean.origin || '',
         variety: bean.variety || '',
-        process: bean.process || 'Washed',
-        bagSize: bean.bagSize || 100,
+        process: bean.process || '',
+        bagSize: bean.bagSize ?? '',
         roastDate: bean.roastDate || '',
         producer: bean.producer || '',
         bagNotes: bean.bagNotes || '',
@@ -168,10 +196,11 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         roasterStyle: bean.roasterStyle || '',
         sourceInsights: bean.sourceInsights || null,
       });
+      setShotPreview(null);
       if (!photoInFlight.current) {
         setPhotoGenerating(false);
         setPhotoError(false);
-        setPendingPhoto(isNewBean && bean._scanPhotos?.length > 0 ? bean._scanPhotos[0] : null);
+        setPendingPhoto(isNewBean && bean._scanPhotos?.length > 0 ? bean._scanPhotos[bean.scanEvidence?.frontPhotoIndex ?? 0] : null);
       }
       setDisplayPhotoUrl(bean.photoUrl || '');
       setSaveError(null);
@@ -182,7 +211,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
       setAiFilling(false);
       savedRef.current = false;
     }
-    wasOpen.current = open;
+    if (!open || !bean) editing.current = null;
   }, [bean, isNewBean, open]);
 
   useEffect(() => {
@@ -193,6 +222,9 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
 
   if (!bean) return null;
 
+  const hasIdentity = Boolean((f.roaster?.trim() || f.brand?.trim()) && f.name?.trim());
+  const canSearch = hasIdentity || (f.name?.trim() && f.bagNotes?.split(/[,/|;]+/).filter(part => part.trim()).length >= 2);
+  const needsPhotoChoice = Boolean(shotPreview || (pendingPhoto && !bean._scanPhotos?.includes(pendingPhoto)));
   const pendingPhotoDataUrl = pendingPhoto?.base64
     ? `data:${pendingPhoto.mediaType || 'image/jpeg'};base64,${pendingPhoto.base64}`
     : '';
@@ -202,17 +234,36 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
       : pendingPhotoDataUrl || pendingPhoto.previewUrl)
     : '';
 
+  const changeField = (key, value) => {
+    setF(prev => {
+      const next = { ...prev, [key]: value };
+      if (FILL_FIELDS.includes(key)) {
+        const cleared = new Set(prev.clearedFields || []);
+        if (String(value).trim()) cleared.delete(key);
+        else cleared.add(key);
+        next.clearedFields = [...cleared];
+        if (prev.webEvidence?.appliedFields?.includes(key)) {
+          const appliedFields = prev.webEvidence.appliedFields.filter(field => field !== key);
+          next.webEvidence = appliedFields.length ? { ...prev.webEvidence, appliedFields } : null;
+        }
+      }
+      return next;
+    });
+  };
+
   const NOTE_CHIPS = ['Floral','Citrus','Stonefruit','Chocolate','Nutty','Berry','Caramel','Spice'];
   const addChip = (chip) => {
     const notes = (f.bagNotes || '').trim();
-    if (!notes) setF(p => ({ ...p, bagNotes: chip }));
+    if (!notes) changeField('bagNotes', chip);
     else if (!notes.toLowerCase().includes(chip.toLowerCase())) {
-      setF(p => ({ ...p, bagNotes: notes + (notes.endsWith(',') ? ' ' : ', ') + chip.toLowerCase() }));
+      changeField('bagNotes', notes + (notes.endsWith(',') ? ' ' : ', ') + chip.toLowerCase());
     }
   };
 
   const handleDelete = async () => {
     if (!deleteBean || !bean.id) return;
+    fillRequest.current++;
+    photoSession.current++;
     photoInFlight.current = false;
     setPhotoGenerating(false);
     try {
@@ -225,9 +276,15 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   };
 
   const handleCancel = async () => {
+    fillRequest.current++;
+    photoSession.current++;
+    photoInFlight.current = false;
+    setPhotoGenerating(false);
+    setAiFilling(false);
     // After a failed discard the next tap closes, so nobody is stuck here.
     if (isNewBean && !savedRef.current && !discardFailed && deleteBean && bean.id) {
       try {
+        await bean._scanUpload;
         await deleteBean(bean.id);
       } catch (err) {
         console.error('Discard failed:', err?.message || err);
@@ -240,58 +297,57 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   };
 
   const handleAiFill = async () => {
-    if (aiFilling) return;
-    if (!hasPro && (freeUsage?.aiScans ?? 0) >= FREE_LIMITS.aiScans
-      && !(await requirePlan({ feature: 'scan_cap', promote: 'pro' }))) return;
+    if (aiFilling || saving) return;
+    const request = ++fillRequest.current;
     setAiFilling(true);
     try {
+      if (!hasPro && (freeUsage?.aiScans ?? 0) >= FREE_LIMITS.aiScans
+        && !(await requirePlan({ feature: 'scan_cap', promote: 'pro' }))) return;
+      if (request !== fillRequest.current) return;
       const research = await researchBeanOnline(f, { metered: true });
-      const merged = { ...f };
-      for (const field of ENRICHABLE_FIELDS) {
-        if (!merged[field] && research[field]) merged[field] = research[field];
-      }
-      merged.enrichedAt = new Date().toISOString();
-      setF(merged);
-      generateRuphusStory(merged, { enrichment: research })
-        .then(story => {
-          if (story && updateBean && bean.id) {
-            const storyContextHash = buildSourceContextHash({ ...bean, ...merged });
-            return updateBean(bean.id, {
-              story,
-              enrichedAt: merged.enrichedAt,
-              storyStatus: 'ready',
-              storyGeneratedAt: story.generatedAt || new Date().toISOString(),
-              storyContextHash,
-              sourceContextHash: storyContextHash,
-              storyError: null,
-            });
-          }
-        })
-        .catch(() => {});
+      if (request !== fillRequest.current) return;
+      const now = new Date().toISOString();
+      const synced = latestBean.current;
+      if (!synced || !sameCoffee(synced, bean)) return;
+      setF(prev => {
+        if (!sameCoffee(prev, f)) return { ...prev, fillStatus: 'Coffee changed. Search again to check this label.' };
+        const current = { ...prev };
+        for (const key of FILL_FIELDS) {
+          if (synced[key] && !current[key] && !current.clearedFields.includes(key)) current[key] = synced[key];
+        }
+        const updates = enrichmentPatch(current, research, { requested: f, now });
+        const fillStatus = updates.enrichedAt ? 'Filled from the product listing.'
+          : research ? 'No additional details confirmed.' : 'No matching listing confirmed. Your details are unchanged.';
+        return { ...current, ...updates, fillStatus };
+      });
     } catch (err) {
-      if (handlePaywallError(err, openPaywall, 'scan_cap')) {
-        setAiFilling(false);
-        return;
+      if (request === fillRequest.current && !handlePaywallError(err, openPaywall, 'scan_cap')) {
+        showError('Could not check the product listing. You can still edit and save.');
       }
-      console.log('AI Fill failed:', err.message);
+    } finally {
+      if (request === fillRequest.current) setAiFilling(false);
     }
-    setAiFilling(false);
   };
 
   // Capture a photo and hold it as pending. User then chooses "Use This Photo"
   // or "Generate Product Shot" before it's committed.
   const handlePhotoCapture = async (file) => {
+    const session = photoSession.current;
     try {
       const compressed = await compressImage(file);
+      if (compressed.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(compressed.previewUrl);
+      if (session !== photoSession.current) return;
       setPendingPhoto(compressed);
       setPhotoError(false);
     } catch (err) {
+      if (session !== photoSession.current) return;
       console.error('Image compression failed:', err);
       setPhotoError(true);
     }
   };
 
   const handleNativePhoto = async () => {
+    const session = photoSession.current;
     try {
       const { Camera: CapCamera, CameraResultType, CameraSource } = await import('@capacitor/camera');
       const perms = await CapCamera.checkPermissions();
@@ -306,6 +362,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         width: 1200,
         height: 1200,
       });
+      if (session !== photoSession.current) return;
       const base64 = image.dataUrl.split(',')[1];
       setPendingPhoto({ base64, mediaType: 'image/jpeg', previewUrl: image.dataUrl });
       setPhotoError(false);
@@ -316,115 +373,148 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
     }
   };
 
-  // Upload the user's original photo as the bean image (any user).
-  const handleUseOriginal = async () => {
-    if (!pendingPhoto || !bean.id || photoInFlight.current) return;
-    setPhotoGenerating(true);
-    setPhotoError(false);
-    try {
-      const result = await uploadOriginalPhoto(bean.id, pendingPhoto);
-      if (result?.photoUrl) {
-        setDisplayPhotoUrl(result.photoUrl);
-      }
-      if (result?.photoUrl && updateBean) {
-        await updateBean(bean.id, { photoUrl: result.photoUrl });
-      }
-      setPendingPhoto(null);
-    } catch (err) {
-      showError('Photo upload failed');
-      setPhotoError(true);
-    }
-    setPhotoGenerating(false);
-  };
-
-  // Generate an AI product shot from the pending photo.
-  // Safety: uploads the original photo first so it's in Firestore before
-  // generation starts. If the user saves/navigates away, the original is safe.
-  // Metered: free users get FREE_LIMITS.productShots completed generations, then paywall.
-  const handleProductShot = async () => {
-    if (!pendingPhoto || photoInFlight.current || !bean.id) return;
-    if (!hasPro && (freeUsage?.productShots ?? 0) >= FREE_LIMITS.productShots
-      && !(await requirePlan({ feature: 'product_shot', promote: 'pro' }))) return;
+  const savePhoto = async (photo, approvedShot = false) => {
+    if (!photo || !bean.id || photoInFlight.current) return;
+    const session = photoSession.current;
     photoInFlight.current = true;
     setPhotoGenerating(true);
     setPhotoError(false);
-    const capturedBeanId = bean.id;
-    const capturedPhoto = pendingPhoto;
-
-    uploadOriginalPhoto(capturedBeanId, capturedPhoto, { writeMode: 'if-empty' })
-      .catch(err => console.warn('Original photo upload failed:', err.message));
-
-    generateProductShot(capturedPhoto, capturedBeanId)
-      .then(photoUrl => {
-        if (!photoInFlight.current) return;
-        setPhotoGenerating(false);
-        setPendingPhoto(null);
-        setDisplayPhotoUrl(photoUrl);
-        if (updateBean) {
-          updateBean(capturedBeanId, { photoUrl })
-            .catch(err => console.warn('Photo link not saved:', err?.message || err))
-            .finally(() => { photoInFlight.current = false; });
-        } else {
-          photoInFlight.current = false;
-        }
-      })
-      .catch(err => {
-        if (!photoInFlight.current) return;
+    try {
+      const original = bean._scanPhotos?.includes(pendingPhoto) ? await bean._scanUpload : null;
+      if (session !== photoSession.current) return;
+      if (approvedShot && !original?.photoUrl) {
+        await uploadOriginalPhoto(bean.id, pendingPhoto, { skipFirestoreWrite: true });
+        if (session !== photoSession.current) return;
+      }
+      const result = !approvedShot && original?.photoUrl
+        ? original : await uploadOriginalPhoto(bean.id, photo, { approvedShot });
+      if (session !== photoSession.current) return;
+      if (!result?.photoUrl) throw new Error('Missing photo');
+      setDisplayPhotoUrl(result.photoUrl);
+      if (updateBean) await updateBean(bean.id, { photoUrl: result.photoUrl });
+      if (session !== photoSession.current) return;
+      setPendingPhoto(null);
+      setShotPreview(null);
+    } catch {
+      if (session === photoSession.current) {
+        showError('Photo upload failed');
+        setPhotoError(true);
+      }
+    } finally {
+      if (session === photoSession.current) {
         photoInFlight.current = false;
         setPhotoGenerating(false);
-        if (err?.code === 'subscription_required' || err?.code === 'free_tier_exhausted') {
-          openPaywall({ feature: 'product_shot', promote: 'pro' });
-          return;
-        }
-        showError('Photo generation failed');
-        setPhotoError(true);
-      });
+      }
+    }
+  };
+
+  const handleProductShot = async () => {
+    if (!pendingPhoto || photoInFlight.current || !bean.id) return;
+    const session = photoSession.current;
+    photoInFlight.current = true;
+    setPhotoGenerating(true);
+    setPhotoError(false);
+    try {
+      if (!hasPro && (freeUsage?.productShots ?? 0) >= FREE_LIMITS.productShots
+        && !(await requirePlan({ feature: 'product_shot', promote: 'pro' }))) return;
+      if (session !== photoSession.current) return;
+      const preview = await generateProductShot(pendingPhoto, bean.id);
+      if (session === photoSession.current) setShotPreview(preview);
+    } catch (err) {
+      if (session !== photoSession.current) return;
+      if (err?.code === 'subscription_required' || err?.code === 'free_tier_exhausted') {
+        openPaywall({ feature: 'product_shot', promote: 'pro' });
+        return;
+      }
+      showError('Photo generation failed');
+      setPhotoError(true);
+    } finally {
+      if (session === photoSession.current) {
+        photoInFlight.current = false;
+        setPhotoGenerating(false);
+      }
+    }
   };
 
   // Remove the current photo from the bean entirely.
   const handleRemovePhoto = async () => {
     if (!bean.id || !updateBean) return;
+    const session = ++photoSession.current;
     photoInFlight.current = false;
     setPhotoGenerating(true);
     try {
+      await bean._scanUpload;
+      if (session !== photoSession.current) return;
       await updateBean(bean.id, { photoUrl: null });
+      if (session !== photoSession.current) return;
       setDisplayPhotoUrl('');
       // Best-effort Storage cleanup (deleteBeanPhoto is already imported lazily in storage.js)
       const { deleteBeanPhoto } = await import('../lib/storage');
       deleteBeanPhoto(uid, bean.id).catch(() => {});
-    } catch (err) {
-      showError('Failed to remove photo');
+    } catch {
+      if (session === photoSession.current) showError('Failed to remove photo');
+    } finally {
+      if (session === photoSession.current) setPhotoGenerating(false);
     }
-    setPhotoGenerating(false);
   };
 
   const handleSave = async () => {
-    if (!f.roaster.trim() || !f.name.trim()) return;
+    if (!hasIdentity || needsPhotoChoice || photoGenerating || saving) return;
+    // Compare the form with what the user opened. A refresh may have
+    // delivered a date or weight while the user was editing another field.
+    const original = editing.current || bean;
+    if (!sameCoffee(bean, original)) {
+      setSaveError('The coffee name or brand changed. Reopen it to review the latest details.');
+      return;
+    }
+    if (f.bagSize !== '' && !bagGrams(f.bagSize)) {
+      setSaveError('Enter a weight of at least 1 gram or leave it blank.');
+      return;
+    }
+    fillRequest.current++;
+    setAiFilling(false);
     savedRef.current = true;
     setSaving(true);
     setSaveError(null);
 
     const changes = {};
-    if (f.roaster.trim() !== (bean.roaster || '')) changes.roaster = f.roaster.trim();
-    if (f.name.trim() !== (bean.name || '')) changes.name = f.name.trim();
-    if (f.origin.trim() !== (bean.origin || '')) changes.origin = f.origin.trim();
-    if (f.variety.trim() !== (bean.variety || '')) changes.variety = f.variety.trim();
-    if (f.process !== (bean.process || 'Washed')) changes.process = f.process;
-    if (Number(f.bagSize) !== (bean.bagSize || 100)) changes.bagSize = Number(f.bagSize) || 100;
-    if (f.roastDate !== (bean.roastDate || '')) changes.roastDate = f.roastDate;
-    if (f.producer.trim() !== (bean.producer || '')) changes.producer = f.producer.trim();
-    if (f.bagNotes.trim() !== (bean.bagNotes || '')) changes.bagNotes = f.bagNotes.trim();
+    for (const key of ['roaster', 'name', 'brand', 'origin', 'variety', 'process', 'roastDate',
+      'producer', 'bagNotes', 'region', 'altitude', 'farm', 'roastLevel', 'cupScore', 'brewingRec', 'sourcedBy']) {
+      const value = String(f[key] ?? '').trim();
+      if (value !== String(original[key] ?? '') && value !== String(bean[key] ?? '')) changes[key] = value;
+    }
+    if (bagGrams(f.bagSize) !== bagGrams(original.bagSize) && bagGrams(f.bagSize) !== bagGrams(bean.bagSize)) changes.bagSize = bagGrams(f.bagSize);
+    if (JSON.stringify(f.clearedFields) !== JSON.stringify(original.clearedFields || [])) changes.clearedFields = f.clearedFields;
+    if (f.webEvidence !== original.webEvidence && f.webEvidence !== undefined) changes.webEvidence = f.webEvidence;
+    if (f.components && f.components !== original.components) changes.components = f.components;
+    if (f.drinkingWindow && f.drinkingWindow !== original.drinkingWindow) {
+      for (const key of ['drinkingWindow', 'degasMin', 'degasMax', 'peakStart', 'peakEnd', 'guidance']) {
+        if (f[key] != null) changes[key] = f[key];
+      }
+    }
+    if (f.scanEvidence?.date?.choices?.length) {
+      changes.scanEvidence = { ...f.scanEvidence, date: { ...f.scanEvidence.date, choices: [] } };
+    }
+    if (f.roasterStyle !== (original.roasterStyle || '')) changes.roasterStyle = f.roasterStyle || null;
 
-    // Enriched fields
-    if (f.region.trim() !== (bean.region || '')) changes.region = f.region.trim();
-    if (f.altitude.trim() !== (bean.altitude || '')) changes.altitude = f.altitude.trim();
-    if (f.farm.trim() !== (bean.farm || '')) changes.farm = f.farm.trim();
-    if (f.roastLevel !== (bean.roastLevel || '')) changes.roastLevel = f.roastLevel;
-    if (f.cupScore.trim() !== (bean.cupScore || '')) changes.cupScore = f.cupScore.trim();
-    if (f.brewingRec.trim() !== (bean.brewingRec || '')) changes.brewingRec = f.brewingRec.trim();
-    if (f.sourcedBy.trim() !== (bean.sourcedBy || '')) changes.sourcedBy = f.sourcedBy.trim();
-    if (f.roasterStyle !== (bean.roasterStyle || '')) changes.roasterStyle = f.roasterStyle || null;
+    // Roaster context + enrichedAt (set by AI Fill, not user-editable)
+    for (const key of ['roasterLocation', 'roasterDescription', 'roasterFounded', 'roastedIn', 'enrichedAt']) {
+      if (f[key] && f[key] !== (original[key] || '')) changes[key] = f[key];
+    }
 
+    // Do not let AI Fill overwrite a value that synced during research.
+    // Explicit local edits already removed themselves from appliedFields.
+    if (f.webEvidence?.appliedFields && f.webEvidence !== original.webEvidence) {
+      const appliedFields = f.webEvidence.appliedFields.filter(key => {
+        if (!Object.hasOwn(changes, key) || (bean[key] === original[key] && !bean.clearedFields?.includes(key))) return true;
+        delete changes[key];
+        if (key === 'drinkingWindow') {
+          for (const field of ['degasMin', 'degasMax', 'peakStart', 'peakEnd', 'guidance']) delete changes[field];
+        }
+        return false;
+      });
+      changes.webEvidence = appliedFields.length ? { ...f.webEvidence, appliedFields } : (bean.webEvidence ?? null);
+    }
     const sourceHashBefore = buildSourceContextHash(bean);
     const sourceHashAfter = buildSourceContextHash({ ...bean, ...changes, sourceInsights: f.sourceInsights || bean.sourceInsights });
     if (sourceHashAfter && sourceHashAfter !== sourceHashBefore) {
@@ -432,14 +522,9 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
       if (bean.story?.intro) changes.storyStatus = 'stale';
     }
 
-    // Roaster context + enrichedAt (set by AI Fill, not user-editable)
-    for (const key of ['roasterLocation', 'roasterDescription', 'roasterFounded', 'redditNotes', 'enrichedAt']) {
-      if (f[key] && f[key] !== (bean[key] || '')) changes[key] = f[key];
-    }
-
     // Shelf-life override
     const newShelfDays = parseShelfLifeDays(f.shelfLifeOverride);
-    const oldShelfDays = bean.shelfLifeOverride ?? null;
+    const oldShelfDays = original.shelfLifeOverride ?? null;
     if (newShelfDays !== oldShelfDays) {
       changes.shelfLifeOverride = newShelfDays ?? null;
     }
@@ -449,8 +534,8 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
     const ss = f.ssGrind !== '' && !isNaN(ssNum) ? ssNum : null;
     const batchNum = Number(f.batchGrind);
     const batch = f.batchGrind !== '' && !isNaN(batchNum) ? batchNum : null;
-    const oldSs = bean.aidenGrind?.singleServe ?? null;
-    const oldBatch = bean.aidenGrind?.batch ?? null;
+    const oldSs = original.aidenGrind?.singleServe ?? null;
+    const oldBatch = original.aidenGrind?.batch ?? null;
 
     if (ss !== oldSs || batch !== oldBatch) {
       if (ss !== null || batch !== null) {
@@ -474,7 +559,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
 
     // Fire-and-forget: regenerate notesSummary if bagNotes changed
     const newBagNotes = f.bagNotes.trim();
-    const oldBagNotes = bean.bagNotes || '';
+    const oldBagNotes = original.bagNotes || '';
     if (newBagNotes !== oldBagNotes && newBagNotes && newBagNotes !== '(not logged)') {
       const capturedId = bean.id;
       summarizeNotes(newBagNotes)
@@ -513,7 +598,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           {isNewBean ? 'New Bean' : 'Edit Bean'}
         </div>
         <div style={{ ...type.label, color: C.textMuted, marginTop: 3 }}>
-          {bean.roaster} {'\u00B7'} {bean.name.length > 28 ? bean.name.slice(0,28) + '\u2026' : bean.name}
+          {bean.roaster || bean.brand} {'\u00B7'} {bean.name.length > 28 ? bean.name.slice(0,28) + '\u2026' : bean.name}
         </div>
       </div>
     } footer={
@@ -529,6 +614,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           </div>
           <span style={{ ...type.caption, color: C.textMuted }}>{filled}/{total} filled</span>
         </div>
+        {needsPhotoChoice && <p role="status" style={{ ...type.caption, color: C.textMuted, marginBottom: 8 }}>Choose a photo or cancel the preview before saving.</p>}
         {saveError && (
           <div role="alert" style={{ ...type.body, color: C.red, background: C.redBg, border: `1px solid ${C.red}30`, borderRadius: radius.md, padding: '10px 12px', marginBottom: 10, lineHeight: 1.45 }}>
             {saveError}
@@ -539,7 +625,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           <Btn
             variant="primary"
             onClick={handleSave}
-            disabled={saving || !f.roaster?.trim() || !f.name?.trim()}
+            disabled={saving || photoGenerating || needsPhotoChoice || !hasIdentity}
             style={{ flex: 1, justifyContent: 'center' }}
           >
             <Save size={14} /> {saving ? 'Saving...' : isNewBean ? 'Add Bean' : 'Save Changes'}
@@ -547,6 +633,13 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         </div>
       </div>
     }>
+      <RoastDateCheck bean={f} onChoose={date => changeField('roastDate', date)} photos={bean._scanPhotos} />
+      {isNewBean && f.scanEvidence && !f.roastDate && !f.scanEvidence.date?.choices?.length && (
+        <div style={{ ...type.caption, color: C.textMuted, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+          <span>We couldn’t confirm the roast date.</span>
+          <Btn variant="secondary" onClick={() => roastDateInput.current?.focus()} style={{ minHeight: 44 }}>Add date</Btn>
+        </div>
+      )}
       {/* Photo section */}
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ marginBottom: 20, ['--nb-i']: 0 }}>
         <input ref={fileRef} type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) handlePhotoCapture(e.target.files[0]); }} style={{ display: 'none' }} />
@@ -568,30 +661,37 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
                 }}
               />
             </div>
+            {shotPreview && (
+              <div style={{ textAlign: 'center', ...type.caption, color: C.text }}>
+                <img src={`data:image/jpeg;base64,${shotPreview.base64}`} alt="Product shot preview"
+                  style={{ display: 'block', width: '100%', maxHeight: 245, objectFit: 'contain' }} />
+                Check the lettering against your original above before choosing.
+              </div>
+            )}
             {photoGenerating ? (
               <div style={{ ...type.caption, color: C.textMuted, textAlign: 'center', marginTop: 10 }}>Processing...</div>
             ) : (
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                 <Btn
                   variant="primary"
-                  onClick={handleUseOriginal}
+                  onClick={() => savePhoto(pendingPhoto)}
                   style={{ flex: 1, justifyContent: 'center', fontSize: 13 }}
                 >
-                  Use This Photo
+                  {shotPreview ? 'Keep Original' : 'Use This Photo'}
                 </Btn>
                 <Btn
                   variant="secondary"
-                  onClick={handleProductShot}
+                  onClick={shotPreview ? () => savePhoto(shotPreview, true) : handleProductShot}
                   style={{ flex: 1, justifyContent: 'center', fontSize: 13 }}
                 >
-                  Product Shot
+                  {shotPreview ? 'Use Product Shot' : 'Product Shot'}
                 </Btn>
               </div>
             )}
             {!photoGenerating && (
               <Btn
                 variant="ghost"
-                onClick={() => setPendingPhoto(null)}
+                onClick={() => { setShotPreview(null); setPendingPhoto(null); }}
                 style={{ width: '100%', justifyContent: 'center', fontSize: 12, marginTop: 6 }}
               >
                 Cancel
@@ -686,21 +786,27 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         <ChapterHeader number="1" title="Identity" />
       </div>
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ ...rowStyle, ['--nb-i']: 2 }}>
-        <label htmlFor={formId + '-roaster'} style={labelStyle}>Roaster *</label>
-        <input id={formId + '-roaster'} value={f.roaster} onChange={e => setF(p => ({ ...p, roaster: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
+        {!f.roaster?.trim() && !f.brand?.trim() && <p style={{ ...type.caption, color: C.textMuted, marginBottom: 8 }}>Add a roaster or brand to save.</p>}
+        <label htmlFor={formId + '-roaster'} style={labelStyle}>Roaster</label>
+        <input id={formId + '-roaster'} value={f.roaster} onChange={e => changeField('roaster', e.target.value)} style={inputStyle} onFocus={scrollOnFocus} />
       </div>
 
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ ...rowStyle, ['--nb-i']: 2 }}>
         <label htmlFor={formId + '-coffee-name'} style={labelStyle}>Coffee Name *</label>
-        <input id={formId + '-coffee-name'} aria-label="Coffee name" value={f.name} onChange={e => setF(p => ({ ...p, name: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
+        <input id={formId + '-coffee-name'} aria-label="Coffee name" value={f.name} onChange={e => changeField('name', e.target.value)} style={inputStyle} onFocus={scrollOnFocus} />
       </div>
 
-      {f.roaster?.trim() && f.name?.trim() && (
+      <div style={rowStyle}>
+        <label htmlFor={formId + '-brand'} style={labelStyle}>Brand</label>
+        <input id={formId + '-brand'} value={f.brand || ''} onChange={e => changeField('brand', e.target.value)}
+          placeholder="Name on the label" style={inputStyle} onFocus={scrollOnFocus} />
+      </div>
+      {canSearch && (
         <div className={isNewBean ? 'nb-reveal' : undefined} style={{ ['--nb-i']: 2 }}>
           <Btn
             variant="ghost"
             onClick={handleAiFill}
-            disabled={aiFilling}
+            disabled={aiFilling || saving}
             style={{
               width: '100%', justifyContent: 'center', marginBottom: 14,
               fontSize: 13, fontWeight: 700,
@@ -711,27 +817,48 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           >
             <Search size={13} /> {aiFilling ? 'Researching...' : 'AI Fill'}
           </Btn>
+          {planKnown && !hasPro && <p style={{ ...type.caption, color: C.textMuted, marginBottom: 10 }}>
+            AI Fill uses one free scan to check the product listing.
+          </p>}
         </div>
       )}
 
+      {f.fillStatus && <p role="status" style={{ ...type.caption, color: C.textMuted }}>{f.fillStatus}</p>}
+      {f.webEvidence?.sourceUrl?.startsWith('https://') && (
+        <a href={f.webEvidence.sourceUrl} target="_blank" rel="noopener noreferrer"
+          style={{ ...type.caption, color: C.accentText, display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
+          View listing on {f.webEvidence.host}
+        </a>
+      )}
+      {f.components?.length > 1 && (
+        <div style={{ ...rowStyle, ...type.caption, color: C.text }}>
+          {f.components.map((lot, i) => (
+            <div key={i} style={{ padding: '8px 0', overflowWrap: 'anywhere' }}>
+              <strong>{lot.farm || `Lot ${i + 1}`}</strong>
+              <div>{[lot.variety, lot.process, lot.region, lot.producer].filter(Boolean).join(' · ')}</div>
+            </div>
+          ))}
+        </div>
+      )}
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ ['--nb-i']: 3 }}>
         <ChapterHeader number="2" title="Origin Story" subtitle="Where this coffee comes from" />
       </div>
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, ...rowStyle, ['--nb-i']: 4 }}>
         <div>
           <label htmlFor={formId + '-origin'} style={labelStyle}>Origin</label>
-          <input id={formId + '-origin'} value={f.origin} onChange={e => setF(p => ({ ...p, origin: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
+          <input id={formId + '-origin'} value={f.origin} onChange={e => changeField('origin', e.target.value)} style={inputStyle} onFocus={scrollOnFocus} />
         </div>
         <div>
           <label htmlFor={formId + '-variety'} style={labelStyle}>Variety</label>
-          <input id={formId + '-variety'} value={f.variety} onChange={e => setF(p => ({ ...p, variety: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus} />
+          <input id={formId + '-variety'} value={f.variety} onChange={e => changeField('variety', e.target.value)} style={inputStyle} onFocus={scrollOnFocus} />
         </div>
       </div>
 
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, ...rowStyle, ['--nb-i']: 4 }}>
         <div>
           <label htmlFor={formId + '-process'} style={labelStyle}>Process</label>
-          <select id={formId + '-process'} value={f.process} onChange={e => setF(p => ({ ...p, process: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus}>
+          <select id={formId + '-process'} value={f.process} onChange={e => changeField('process', e.target.value)} style={inputStyle} onFocus={scrollOnFocus}>
+            <option value="">Unknown</option>
             {f.process && !PROCESS_TYPES.includes(f.process) && (
               <option value={f.process}>{f.process}</option>
             )}
@@ -742,7 +869,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         </div>
         <div>
           <label htmlFor={formId + '-bag-size-g'} style={labelStyle}>Bag Size (g)</label>
-          <input id={formId + '-bag-size-g'} value={f.bagSize} onChange={e => setF(p => ({ ...p, bagSize: e.target.value }))} type="number" min={1} style={inputStyle} onFocus={scrollOnFocus} />
+          <input id={formId + '-bag-size-g'} placeholder="Unknown" value={f.bagSize} onChange={e => changeField('bagSize', e.target.value)} type="number" min={1} style={inputStyle} onFocus={scrollOnFocus} />
         </div>
       </div>
 
@@ -761,9 +888,9 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
               alignItems: 'center',
               background: C.bg,
             }}>
-              <input id={formId + '-roast-date'}
+              <input ref={roastDateInput} id={formId + '-roast-date'}
                 value={f.roastDate}
-                onChange={e => setF(p => ({ ...p, roastDate: e.target.value }))}
+                onChange={e => changeField('roastDate', e.target.value)}
                 type="date"
                 style={{
                   width: '100%', border: 'none', background: 'transparent',
@@ -776,12 +903,15 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           </div>
           <div style={{ minWidth: 0 }}>
             <label htmlFor={formId + '-producer'} style={labelStyle}>Producer</label>
-            <input id={formId + '-producer'} value={f.producer} onChange={e => setF(p => ({ ...p, producer: e.target.value }))} placeholder="Optional" style={{ ...inputStyle, minWidth: 0, textOverflow: 'ellipsis' }} onFocus={scrollOnFocus} />
+            <input id={formId + '-producer'} value={f.producer} onChange={e => changeField('producer', e.target.value)} placeholder="Optional" style={{ ...inputStyle, minWidth: 0, textOverflow: 'ellipsis' }} onFocus={scrollOnFocus} />
           </div>
         </div>
-        <PeakTimeline bean={{ ...bean, roastDate: f.roastDate,
+        {!f.roastDate && !f.scanEvidence?.date?.choices?.length && (
+          <p style={{ ...type.caption, color: C.textMuted }}>Add a roast date from the package to track freshness.</p>
+        )}
+        <PeakTimeline bean={{ ...bean, ...f, roastDate: f.roastDate,
           shelfLifeOverride: undefined,
-          peakEnd: parseShelfLifeDays(f.shelfLifeOverride) || bean.shelfLifeOverride || bean.peakEnd }} />
+          peakEnd: parseShelfLifeDays(f.shelfLifeOverride) || f.peakEnd }} />
       </div>
 
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ ['--nb-i']: 7 }}>
@@ -790,7 +920,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ marginBottom: 10, ['--nb-i']: 8 }}>
         <textarea
           value={f.bagNotes}
-          onChange={e => setF(p => ({ ...p, bagNotes: e.target.value }))}
+          onChange={e => changeField('bagNotes', e.target.value)}
           placeholder="e.g. nectarine, honeysuckle, lavender finish..."
           rows={3}
           style={{
@@ -851,21 +981,21 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <div>
               <label htmlFor={formId + '-region'} style={labelStyle}>Region</label>
-              <input id={formId + '-region'} value={f.region} onChange={e => setF(p => ({ ...p, region: e.target.value }))} placeholder="e.g. Huila" style={inputStyle} onFocus={scrollOnFocus} />
+              <input id={formId + '-region'} value={f.region} onChange={e => changeField('region', e.target.value)} placeholder="e.g. Huila" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
             <div>
               <label htmlFor={formId + '-farm'} style={labelStyle}>Farm</label>
-              <input id={formId + '-farm'} value={f.farm} onChange={e => setF(p => ({ ...p, farm: e.target.value }))} placeholder="e.g. Finca La Palma" style={inputStyle} onFocus={scrollOnFocus} />
+              <input id={formId + '-farm'} value={f.farm} onChange={e => changeField('farm', e.target.value)} placeholder="e.g. Finca La Palma" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <div>
               <label htmlFor={formId + '-altitude'} style={labelStyle}>Altitude</label>
-              <input id={formId + '-altitude'} value={f.altitude} onChange={e => setF(p => ({ ...p, altitude: e.target.value }))} placeholder="e.g. 1800 masl" style={inputStyle} onFocus={scrollOnFocus} />
+              <input id={formId + '-altitude'} value={f.altitude} onChange={e => changeField('altitude', e.target.value)} placeholder="e.g. 1800 masl" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
             <div>
               <label htmlFor={formId + '-roast-level'} style={labelStyle}>Roast Level</label>
-              <select id={formId + '-roast-level'} value={f.roastLevel} onChange={e => setF(p => ({ ...p, roastLevel: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus}>
+              <select id={formId + '-roast-level'} value={f.roastLevel} onChange={e => changeField('roastLevel', e.target.value)} style={inputStyle} onFocus={scrollOnFocus}>
                 <option value="">--</option>
                 {['light', 'medium-light', 'medium', 'medium-dark', 'dark'].map(l => (
                   <option key={l} value={l}>{l.charAt(0).toUpperCase() + l.slice(1)}</option>
@@ -876,26 +1006,26 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <div>
               <label htmlFor={formId + '-cup-score'} style={labelStyle}>Cup Score</label>
-              <input id={formId + '-cup-score'} value={f.cupScore} onChange={e => setF(p => ({ ...p, cupScore: e.target.value }))} placeholder="e.g. 87.5" style={inputStyle} onFocus={scrollOnFocus} />
+              <input id={formId + '-cup-score'} value={f.cupScore} onChange={e => changeField('cupScore', e.target.value)} placeholder="e.g. 87.5" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
             <div>
               <label htmlFor={formId + '-sourced-by'} style={labelStyle}>Sourced By</label>
-              <input id={formId + '-sourced-by'} value={f.sourcedBy} onChange={e => setF(p => ({ ...p, sourcedBy: e.target.value }))} placeholder="e.g. Dayglow" style={inputStyle} onFocus={scrollOnFocus} />
+              <input id={formId + '-sourced-by'} value={f.sourcedBy} onChange={e => changeField('sourcedBy', e.target.value)} placeholder="e.g. Dayglow" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <div>
               <label htmlFor={formId + '-brewing-rec'} style={labelStyle}>Brewing Rec</label>
-              <input id={formId + '-brewing-rec'} value={f.brewingRec} onChange={e => setF(p => ({ ...p, brewingRec: e.target.value }))} placeholder="From roaster" style={inputStyle} onFocus={scrollOnFocus} />
+              <input id={formId + '-brewing-rec'} value={f.brewingRec} onChange={e => changeField('brewingRec', e.target.value)} placeholder="From roaster" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
             <div>
               <label htmlFor={formId + '-shelf-life'} style={labelStyle}>Shelf Life</label>
-              <input id={formId + '-shelf-life'} value={f.shelfLifeOverride} onChange={e => setF(p => ({ ...p, shelfLifeOverride: e.target.value }))} placeholder="e.g. 60 days" style={inputStyle} onFocus={scrollOnFocus} />
+              <input id={formId + '-shelf-life'} value={f.shelfLifeOverride} onChange={e => changeField('shelfLifeOverride', e.target.value)} placeholder="e.g. 60 days" style={inputStyle} onFocus={scrollOnFocus} />
             </div>
           </div>
           <div style={{ marginBottom: 10 }}>
             <label htmlFor={formId + '-roast-style'} style={labelStyle}>Roast Style</label>
-            <select id={formId + '-roast-style'} value={f.roasterStyle} onChange={e => setF(p => ({ ...p, roasterStyle: e.target.value }))} style={inputStyle} onFocus={scrollOnFocus}>
+            <select id={formId + '-roast-style'} value={f.roasterStyle} onChange={e => changeField('roasterStyle', e.target.value)} style={inputStyle} onFocus={scrollOnFocus}>
               <option value="">Auto-detect</option>
               {Object.entries(ROAST_STYLE_CATEGORIES).map(([key, cat]) => (
                 <option key={key} value={key}>{cat.label}</option>
@@ -930,7 +1060,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
               <label htmlFor={formId + '-single-serve'} style={labelStyle}>Single Serve</label>
               <input id={formId + '-single-serve'}
                 value={f.ssGrind}
-                onChange={e => setF(p => ({ ...p, ssGrind: e.target.value }))}
+                onChange={e => changeField('ssGrind', e.target.value)}
                 type="number"
                 step={0.1}
                 min={0}
@@ -943,7 +1073,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
               <label htmlFor={formId + '-batch'} style={labelStyle}>Batch</label>
               <input id={formId + '-batch'}
                 value={f.batchGrind}
-                onChange={e => setF(p => ({ ...p, batchGrind: e.target.value }))}
+                onChange={e => changeField('batchGrind', e.target.value)}
                 type="number"
                 step={0.1}
                 min={0}
