@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import * as shots from '../api/_lib/productShot.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { packageOutline } from '../api/_lib/packageMask.js';
+import { studioPhotograph } from '../api/_lib/studio/photograph.js';
+import { studioPouch } from '../api/_lib/studio/pouch.js';
 import { cleanShotJpeg, rememberShotSource, productShotSource } from '../src/lib/productShotSource.js';
 import { build } from 'esbuild';
 import sharp from 'sharp';
@@ -194,7 +196,8 @@ test('completed, aborted and rejected photos leave only the other active reserva
 test('the worker serializes overlapping photos and recovers from a bad image',async()=>{
   const results=await Promise.allSettled([source,Buffer.from('invalid'),source,source].map(bytes=>shots.createProductShot(bytes)));
   assert.deepEqual(results.map(r=>r.status),['fulfilled','rejected','fulfilled','rejected']);
-  assert.ok(results[0].value.equals(results[2].value));
+  assert.equal(results[0].value.treatment, 'cutout');
+  assert.ok(results[0].value.bytes.equals(results[2].value.bytes));
   assert.equal(results[3].reason.statusCode,503);
 });
 
@@ -269,6 +272,7 @@ async function verifyApproval(input,rect,anchor) {
   assert.equal(res.code,200);
   const {preview}=res.data;
   assert.equal(preview.mediaType,'image/webp');
+  assert.equal(Object.hasOwn(preview,'treatment'),false,'older WebP clients keep their response shape');
   assert.ok(JSON.stringify(res.data).length < 4_200_000);
   assert.equal(state.uploads.length,1);
   assert.equal(documents['/users/customer/beans/coffee'].photoUrl,old);
@@ -293,6 +297,130 @@ async function verifyApproval(input,rect,anchor) {
   await verifyPrint(input,saved,rect,anchor);
 }
 
+// The sticker and its three irregular marks belong to this test. None of
+// the print comes from a template, an OCR string or the user's photos.
+async function pouchPhoto({ extra = '', paper = '#f4efe6', seal = true, shift = 0 } = {}) {
+  const svg=Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1000">
+    <rect width="720" height="1000" fill="#dbcead"/>
+    <path d="M160 108 Q159 100 170 100 L550 100 Q559 100 560 109 L535 880 Q360 910 185 880 Z" fill="#1e1f22"/>
+    ${seal?'<path stroke="#575658" fill="none" stroke-width="4" d="M165 156H555M165 185H555M165 196H555"/>':''}
+    <g transform="translate(${shift} 0)">
+    <path d="M250 346 L470 342 L457 751 Q360 765 263 755 Z" fill="${paper}"/>
+    <path d="M289 400 H431 M290 413 H376 M322 454 H406 M296 598 H384 M286 679 H364 M404 706 H430" stroke="#302f32" stroke-width="6"/>
+    <path fill="#953331" d="M280 481H300V509H280Z"/>
+    <path fill="#285290" d="M414 523H439V551H414Z"/>
+    <path fill="#2d783f" d="M316 630H336V650H316Z"/>
+    </g>${extra}
+  </svg>`);
+  return sharp(svg).jpeg({quality:96,chromaSubsampling:'4:4:4'}).toBuffer();
+}
+
+test('studio preview uses the photographed marks on a blank pouch and preserves the approved pixels',async()=>{
+  const {state,documents,call}=harness();
+  const original=await pouchPhoto();
+  const photo={mimeType:'image/jpeg',base64:original.toString('base64')};
+  const old=(await call('upload-original',{photo})).data.photoUrl;
+  const res=await call('preview',{previewFormat:'webp',previewStyle:'studio',photo});
+  assert.equal(res.code,200);
+  assert.equal(documents['/users/customer/beans/coffee'].photoUrl,old);
+  assert.equal(state.uploads.length,1);
+  const {preview}=res.data;
+  assert.equal(preview.treatment,'pouch');
+  assert.equal(preview.mediaType,'image/webp');
+  const bytes=Buffer.from(preview.base64,'base64');
+  const {data,info}=await sharp(bytes).raw().toBuffer({resolveWithObject:true});
+  assert.equal(info.channels,4);
+  assert.equal(info.width,info.height);
+  assert.ok(JSON.stringify(res.data).length<4_200_000);
+  const points=[[.424,.463],[.573,.507],[.46,.607]];
+  const count=[0,0,0];
+  for(let y=0,i=0;y<info.height;y++){
+    for(let x=0;x<info.width;x++,i+=4) {
+      const [r,g,b]=[data[i],data[i+1],data[i+2]];
+      const mark=r>Math.max(g,b)+23?0:b>Math.max(r,g)+23?1:g>Math.max(b,r)+23?2:-1;
+      if(mark<0 || data[i+3]<250) continue;
+      const [u,v]=points[mark];
+      assert.ok(Math.abs(x/info.width-u)<.032 && Math.abs(y/info.height-v)<.032,'stray coloured print');
+      count[mark]++;
+    }
+  }
+  assert.ok(count.every(n=>n>900),'lost a printed colour or clipped the sticker');
+  assert.ok(data[4*(Math.round(info.height*.36)*info.width+Math.floor(info.width/2))]>230,'paper received the black fabric treatment');
+  const approval=await call('upload-original',{photo:{base64:preview.base64,mimeType:preview.mediaType},approvedShot:true});
+  assert.equal(approval.code,200);
+  const saved=state.uploads[1][1];
+  assert.ok(data.equals(await sharp(saved).raw().toBuffer()));
+  assert.equal(state.generations,1);
+  assert.equal(documents['/users/customer'].subscription.freeUsage.productShots,1);
+});
+
+test('unmatched styles and marks outside the sticker keep their own package',async()=>{
+  const body={left:161,top:100,width:398,height:792};
+  const check=async (cfg,clip=false)=>{
+    const {data,info}=await sharp(await pouchPhoto(cfg)).raw().toBuffer({resolveWithObject:true});
+    const alpha=Buffer.alloc(info.width*info.height,255);
+    if(clip) for(let y=438;y<470;y++) alpha.fill(0,y*info.width,y*info.width+274);
+    return Boolean(await studioPouch(data,info,body,alpha));
+  };
+  assert.equal(await check({}),true);
+  assert.equal(await check({},true),false,'the edge of the foreground crosses the sticker');
+  for(const cfg of [
+    {seal:false}, {shift:68}, {paper:'#c93408'},
+    {extra:'<rect x="271" y="793" width="176" height="41" fill="white"/>'},
+    {extra:'<rect x="320" y="255" width="68" height="34" fill="#ff2333"/>'},
+    {extra:'<circle cx="300" cy="257" r="10" fill="#692533"/>'},
+    {extra:'<path d="M229 458 H287 V518 H229 Z" fill="#1e1f22"/>'},
+  ]) assert.equal(await check(cfg),false,JSON.stringify(cfg));
+  for (const [x,y] of [[300,285],[228,280],[356,236],[228,788],[300,805],[300,833],[300,860],
+    [188,738],[190,354],[490,350],[213,317],[298,313],[280,770]]) {
+    for (const size of [12,16,20]) {
+      const extra=`<text x="${x}" y="${y}" font-size="${size}" fill="white">12/16</text>`;
+      assert.equal(await check({extra}),false,extra);
+    }
+  }
+});
+
+test('straightening either direction of perspective keeps the top and bottom in frame',async()=>{
+  const width=360,height=520;
+  const data=Buffer.alloc(width*height*3,180);
+  for(const [top,bottom] of [[0,40],[24,0]]) {
+    const alpha=Buffer.alloc(width*height);
+    for(let y=0;y<height;y++){
+      const margin=Math.round(top+(bottom-top)*y/(height-1));
+      alpha.fill(255,y*width+margin,(y+1)*width-margin);
+    }
+    const frame=await studioPhotograph(data,{width,height,channels:3},{left:0,top:0,width,height},alpha);
+    assert.ok(frame,'straight package was rejected');
+    assert.ok(Math.abs(frame.info.height-height)<=2,'projected depth moved one end of the label');
+    assert.ok(Math.abs(frame.info.width-(width-top-bottom))<=3,'tapered edges stayed slanted');
+  }
+});
+
+test('a multi-label studio photo retains both outside badges and the marks on its sticker',async()=>{
+  const {state,call}=harness();
+  const original=await pouchPhoto({extra:`
+    <rect x="327" y="211" width="68" height="64" fill="#ff2333"/>
+    <rect x="327" y="791" width="68" height="64" fill="#aaaaee"/>`});
+  const photo={mimeType:'image/jpeg',base64:original.toString('base64')};
+  const res=await call('preview',{previewFormat:'webp',previewStyle:'studio',photo});
+  assert.equal(res.code,200);
+  const preview=res.data.preview;
+  assert.equal(preview.treatment,'studio');
+  const {data,info}=await sharp(Buffer.from(preview.base64,'base64')).raw().toBuffer({resolveWithObject:true});
+  assert.equal(info.channels,4);
+  const counts={top:0,red:0,green:0,blue:0,bottom:0};
+  for(let i=0;i<data.length;i+=4){
+    if(data[i+3]!==255) continue;
+    const r=data[i],g=data[i+1],b=data[i+2],row=i/data.length;
+    if(r>Math.max(g,b)+55) counts[row<.35?'top':'red']++;
+    if(g>Math.max(r,b)+30) counts.green++;
+    if(b>Math.max(r,g)+25) counts[row>.75?'bottom':'blue']++;
+  }
+  assert.ok(counts.top>3000 && counts.bottom>3000,'cropped an outside badge');
+  assert.ok(counts.red>280 && counts.blue>280 && counts.green>280,'lost a sticker mark');
+  assert.equal(state.uploads.length,0);
+});
+
 test('lossless approval keeps a dark box and all the print including a pale panel',async()=>{
   const svg=Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="820" height="780">
     <rect width="820" height="780" fill="#504639"/>
@@ -312,6 +440,7 @@ if (process.env.BEAN_QA_PHOTOS) {
   test('the close-up roast stamp is not a usable front',async()=>{
     const image=await readFile(join(process.env.BEAN_QA_PHOTOS,'2-Photo-2.jpg'));
     await assert.rejects(shots.createProductShot(image),{statusCode:422});
+    await assert.rejects(shots.createProductShot(image,{studio:true}),{statusCode:422});
   });
   test('Fruit Cake original preserves all 775,000 pixels around the foil label through approval',async()=>{
     const image=await readFile(join(process.env.BEAN_QA_PHOTOS,'3-Photo-3.jpg'));
@@ -399,6 +528,21 @@ if (process.env.BEAN_QA_EMULATOR === '1') {
     if(front) await verifyPrint(front,file,{left:535,top:2340,width:1550,height:500},{x:545,y:40});
     const raw=bytes=>sharp(bytes).ensureAlpha().raw().toBuffer();
     assert.ok((await raw(file)).equals(await raw(Buffer.from(payload.photo.base64,'base64'))));
+    const studio=await call('preview',{previewFormat:'webp',previewStyle:'studio',...input});
+    assert.equal(studio.code,200);
+    if(front)assert.equal(studio.data.preview.treatment,'studio');
+    const visible=studio.data.preview.base64;
+    const updated=await call('upload-original',{approvedShot:true,skipFirestoreWrite:true,
+      photo:{mimeType:'image/webp',base64:visible}});
+    assert.equal(updated.code,200);
+    assert.equal((await bean.get()).data().photoUrl,saved.photoUrl);
+    assert.ok(file.equals(await download(saved.photoUrl)));
+    await bean.update({photoUrl:updated.data.photoUrl});
+    const card=(await bean.get()).data();
+    assert.equal(card.roastDate,'2026-12-16');
+    assert.ok((await raw(await download(card.photoUrl))).equals(await raw(Buffer.from(visible,'base64'))));
+    assert.deepEqual((await usage.get()).data().reservations,{other});
+    assert.deepEqual((await user.get()).data().subscription.freeUsage,{aiScans:2,productShots:2});
     assert.equal((await call('delete')).code,200);
     const [remaining]=await state.bucket.getFiles({prefix:'users/'+state.uid+'/bean-photos/'});
     assert.equal(remaining.length,0);

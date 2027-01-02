@@ -18,7 +18,7 @@
     },
     "api/product-shot.js": {
       "maxDuration": 90,
-      "includeFiles": "{api/_lib/models/u2netp.onnx,node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs,node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm}"
+      "includeFiles": "{api/_lib/models/u2netp.onnx,api/_lib/studio/pouch.webp,node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs,node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm}"
     }
   }
 }

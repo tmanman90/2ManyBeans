@@ -53,10 +53,12 @@ const stubs = {
         if (window.badMask) throw new Error('photo_not_isolated');
         if (window.oldServer) return {preview:{base64:body.photo.base64,mediaType:'image/jpeg'}};
         if (body.previewFormat !== 'webp') throw new Error('Missing transparent preview request');
+        if (body.previewStyle !== 'studio') throw new Error('Missing studio preview request');
         if (!window.fullPhoto && window.views.length && body.photo.base64 !== window.views[window.label.frontPhotoIndex].split(',')[1]) {
           throw new Error('Wrong photo sent to Product Shot');
         }
-        return {preview:{base64:await window.cutout(body.photo.base64),mediaType:'image/webp'}};
+        const preview=await window.cutout(body.photo.base64);
+        return {preview:{...preview,mediaType:'image/webp',treatment:window.treatment || preview.treatment}};
       }
       return {text:'{}'};
     }`,
@@ -159,8 +161,9 @@ async function openApp(t, engine = chromium, width = 390, options = {}) {
       const original=await sharp(files[1]).rotate().raw().toBuffer();
       assert.ok(pixels.equals(original),'the picker sent a different image or a recompressed copy');
     }
-    const webp = photoFolder ? await createProductShot(input) : await readFile('public/images/demo/bags/cafen-bag-t.webp');
-    return webp.toString('base64');
+    const result = photoFolder ? await createProductShot(input, { studio: true })
+      : { bytes: await readFile('public/images/demo/bags/cafen-bag-t.webp'), treatment: 'cutout' };
+    return {base64:result.bytes.toString('base64'),treatment:result.treatment};
   });
   assert.equal(page.url(),url);
   assert.equal(await page.title(),'Bean scan');
@@ -253,6 +256,7 @@ for (const [engine, width, front] of [[chromium,390,1],[process.env.BEAN_QA_WEBK
     assert.deepEqual(await page.evaluate(()=>[window.saved.roastDate,window.saved.peakStart,window.saved.peakEnd]),['2026-12-16',21,42]);
     assert.deepEqual(await page.evaluate(()=>window.saved.scanEvidence.date.choices),[]);
     assert.match(await page.locator('body').innerText(),/resting/i);
+    if (!front) await capture(page,'studio-card-'+width);
     if (front) {
       await capture(page,'card-'+width);
       await page.getByRole('button',{name:/stat sheet/i}).first().click();
@@ -426,6 +430,18 @@ test('abandoning a preview or a staged upload never writes a photo URL',async t=
     else await page.evaluate(async()=>{window.finishUpload();await new Promise(requestAnimationFrame);});
     assert.deepEqual(await page.evaluate(()=>[!!window.saved.photoUrl,window.updates.length]),[false,0]);
   }
+});
+
+test('a studio pouch identifies its source and leaves the original available',async t=>{
+  const page=await openApp(t,chromium,320,{treatment:'pouch'});
+  await page.evaluate(()=>window.edit(window.label));
+  await page.locator('input[type=file]').setInputFiles(files[1]);
+  await page.getByRole('button',{name:'Product Shot',exact:true}).click();
+  await page.getByText(/Your label on a studio pouch/).waitFor();
+  const original=page.getByRole('button',{name:'Keep Original'});
+  await original.click();
+  assert.equal(await page.evaluate(()=>window.uploads.at(-1).approvedShot),false);
+  assert.equal(await page.getByAltText('Product shot preview').count(),0);
 });
 
 test('a failed approval leaves both choices and retries without another preview',async t=>{
