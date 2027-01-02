@@ -17,8 +17,7 @@ export const FREE_LIMITS = {
   // session don't burn additional credits.
   tasteTests: 1,
 
-  // AI product shots (Gemini image generation). Free users get 3 completed
-  // generations to match the free bean-scan allowance, then require Pro.
+  // Three completed package cutouts, then Pro. Rejected photos cost nothing.
   productShots: 3,
 };
 

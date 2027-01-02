@@ -1,7 +1,7 @@
 {
   "name": "coffee-hub",
   "private": true,
-  "version": "1.1.299",
+  "version": "1.1.300",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -71,6 +71,7 @@
     "idb-keyval": "^6.2.2",
     "lucide-react": "^0.575.0",
     "modern-screenshot": "4.6.8",
+    "onnxruntime-web": "1.31.1",
     "openai": "^6.37.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

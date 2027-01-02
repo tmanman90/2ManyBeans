@@ -4,9 +4,8 @@ import { Capacitor } from '@capacitor/core';
 import { X, Search, Camera, Image } from 'lucide-react';
 import { m, fadeUp, popIn } from '../lib/motion';
 import { C, fonts, type, shadows, radius, glass } from '../styles/theme';
-import { compressImage } from '../lib/claude';
 import { scanBeanLabel, researchBeanOnline } from '../lib/gemini';
-import { ensurePhotoLibraryAccess, galleryPhotosToScanPhotos, isPhotoPickerCancel } from '../lib/photoPicker';
+import { ensurePhotoLibraryAccess, galleryPhotosToScanPhotos, isPhotoPickerCancel, prepareBagPhoto } from '../lib/photoPicker';
 import { uploadOriginalPhoto } from '../lib/storage';
 import { generateRuphusStory } from '../lib/professorRuphus';
 import { buildNewBeanData } from '../lib/beanBuilder';
@@ -93,9 +92,9 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
         return;
       }
       const result = await Camera.pickImages({
-        quality: 85,
-        width: SCAN_EDGE,
-        height: SCAN_EDGE,
+        quality: 92,
+        width: 2560,
+        height: 2560,
         limit: remaining,
       });
       const converted = await galleryPhotosToScanPhotos(result.photos, { limit: remaining });
@@ -116,7 +115,7 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
     const files = Array.from(e.target.files || []).slice(0, remaining);
     if (files.length === 0) return;
     try {
-      const compressed = await Promise.all(files.map(file => compressImage(file, SCAN_EDGE)));
+      const compressed = await Promise.all(files.map(file => prepareBagPhoto(file)));
       setPhotos(prev => [...prev, ...compressed].slice(0, 3));
       setScanError(null);
     } catch (err) {

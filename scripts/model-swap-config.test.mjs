@@ -56,7 +56,9 @@ test('proxies accept the new models and forward the effort settings', () => {
   for (const m of ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol']) assert.ok(openai.includes(`'${m}'`), m);
   assert.match(openai, /reasoning_effort: reasoningEffort/);
   assert.match(openai, /feature: 'aiScans', freeLimit: 3/, 'free bag scans keep their 3-scan meter');
-  assert.match(read('../api/product-shot.js'), /model: IMAGE_MODEL/);
+  const shot = read('../api/product-shot.js');
+  assert.match(shot, /await createProductShot\(buffer/);
+  assert.doesNotMatch(shot, /images\.(edit|generate)|PRODUCT_SHOT_PROMPT|OPENAI_API_KEY/);
 });
 
 test('every new model has a price entry', () => {

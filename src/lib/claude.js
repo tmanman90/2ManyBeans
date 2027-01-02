@@ -58,7 +58,7 @@ export async function callClaude({ system, messages, maxTokens = 1000, model, to
 
 // --- Image compression utility ---
 
-export function compressImage(file, maxDimension = 1024) {
+export function compressImage(file, maxDimension = 1024, quality = 0.8) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -97,7 +97,7 @@ export function compressImage(file, maxDimension = 1024) {
           reader.readAsDataURL(blob);
         },
         'image/jpeg',
-        0.8,
+        quality,
       );
     };
 

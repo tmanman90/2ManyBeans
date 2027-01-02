@@ -1,12 +1,13 @@
 // Edit Bean Modal — edit any bean field + grind settings + enriched details + photo
-import { useState, useEffect, useRef, useId } from 'react';
+import { useState, useEffect, useRef, useId, useCallback } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Save, Camera, Trash2, X, Search } from 'lucide-react';
 import { C, fonts, type, shadows, radius, glass, motion } from '../styles/theme';
 // motion variants available for future animation enhancements (m, fadeUp, popIn, spring)
 
 import { getPeakStatus, daysSinceRoast, parseShelfLifeDays } from '../lib/peakStatus';
-import { compressImage } from '../lib/claude';
+import { prepareBagPhoto } from '../lib/photoPicker';
+import { productShotSource } from '../lib/productShotSource';
 import { generateProductShot, researchBeanOnline, summarizeNotes } from '../lib/gemini';
 import { uploadOriginalPhoto } from '../lib/storage';
 import { bagGrams, enrichmentPatch, FILL_FIELDS, sameCoffee } from '../lib/beanAutofill';
@@ -137,6 +138,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   const [pendingPhoto, setPendingPhoto] = useState(null);
   const [shotPreview, setShotPreview] = useState(null);
   const photoSession = useRef(0);
+  const previewRequest = useRef(null);
   const [displayPhotoUrl, setDisplayPhotoUrl] = useState('');
   const [aiFilling, setAiFilling] = useState(false);
   const fileRef = useRef(null);
@@ -148,11 +150,17 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   const [enrichedOpen, setEnrichedOpen] = useState(false);
   const [grindOpen, setGrindOpen] = useState(false);
 
-  useEffect(() => () => {
-    fillRequest.current++;
+  const invalidatePhoto = useCallback(() => {
+    previewRequest.current?.abort();
+    previewRequest.current = null;
     photoSession.current++;
     photoInFlight.current = false;
-  }, [open, bean?.id]);
+  }, []);
+
+  useEffect(() => () => {
+    fillRequest.current++;
+    invalidatePhoto();
+  }, [open, bean?.id, invalidatePhoto]);
 
   useEffect(() => {
     latestBean.current = open ? bean : null;
@@ -214,25 +222,21 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
     if (!open || !bean) editing.current = null;
   }, [bean, isNewBean, open]);
 
+  // Clearing the preview after approval must not restore the pre-save URL
+  // while the parent waits for the Firestore snapshot.
   useEffect(() => {
-    if (!pendingPhoto && bean?.photoUrl) {
-      setDisplayPhotoUrl(bean.photoUrl);
-    }
-  }, [bean?.photoUrl, pendingPhoto]);
+    setDisplayPhotoUrl(bean?.photoUrl || '');
+  }, [bean?.photoUrl]);
 
   if (!bean) return null;
 
   const hasIdentity = Boolean((f.roaster?.trim() || f.brand?.trim()) && f.name?.trim());
   const canSearch = hasIdentity || (f.name?.trim() && f.bagNotes?.split(/[,/|;]+/).filter(part => part.trim()).length >= 2);
   const needsPhotoChoice = Boolean(shotPreview || (pendingPhoto && !bean._scanPhotos?.includes(pendingPhoto)));
-  const pendingPhotoDataUrl = pendingPhoto?.base64
+  // ScanSheet owns and releases its object URLs when it closes.
+  const pendingPhotoPreviewSrc = pendingPhoto?.base64
     ? `data:${pendingPhoto.mediaType || 'image/jpeg'};base64,${pendingPhoto.base64}`
-    : '';
-  const pendingPhotoPreviewSrc = pendingPhoto
-    ? (pendingPhoto.previewUrl && !pendingPhoto.previewUrl.startsWith('blob:')
-      ? pendingPhoto.previewUrl
-      : pendingPhotoDataUrl || pendingPhoto.previewUrl)
-    : '';
+    : pendingPhoto?.previewUrl || '';
 
   const changeField = (key, value) => {
     setF(prev => {
@@ -263,8 +267,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   const handleDelete = async () => {
     if (!deleteBean || !bean.id) return;
     fillRequest.current++;
-    photoSession.current++;
-    photoInFlight.current = false;
+    invalidatePhoto();
     setPhotoGenerating(false);
     try {
       await deleteBean(bean.id);
@@ -277,14 +280,13 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
 
   const handleCancel = async () => {
     fillRequest.current++;
-    photoSession.current++;
-    photoInFlight.current = false;
+    invalidatePhoto();
     setPhotoGenerating(false);
     setAiFilling(false);
     // After a failed discard the next tap closes, so nobody is stuck here.
     if (isNewBean && !savedRef.current && !discardFailed && deleteBean && bean.id) {
       try {
-        await bean._scanUpload;
+        await bean._scanUpload?.catch(() => null);
         await deleteBean(bean.id);
       } catch (err) {
         console.error('Discard failed:', err?.message || err);
@@ -329,13 +331,23 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
     }
   };
 
-  // Capture a photo and hold it as pending. User then chooses "Use This Photo"
-  // or "Generate Product Shot" before it's committed.
+  // Each preview belongs to exactly one source, even if two picker
+  // operations finish in reverse order.
+  const startCapture = () => {
+    invalidatePhoto();
+    setShotPreview(null);
+    setPhotoGenerating(false);
+    return photoSession.current;
+  };
+
   const handlePhotoCapture = async (file) => {
-    const session = photoSession.current;
+    const session = startCapture();
     try {
-      const compressed = await compressImage(file);
-      if (compressed.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(compressed.previewUrl);
+      const compressed = await prepareBagPhoto(file, 1800, 0.92);
+      if (compressed.previewUrl && compressed.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(compressed.previewUrl);
+        delete compressed.previewUrl;
+      }
       if (session !== photoSession.current) return;
       setPendingPhoto(compressed);
       setPhotoError(false);
@@ -347,7 +359,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
   };
 
   const handleNativePhoto = async () => {
-    const session = photoSession.current;
+    const session = startCapture();
     try {
       const { Camera: CapCamera, CameraResultType, CameraSource } = await import('@capacitor/camera');
       const perms = await CapCamera.checkPermissions();
@@ -356,15 +368,15 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         if (requested.camera === 'denied') return;
       }
       const image = await CapCamera.getPhoto({
-        quality: 85,
+        quality: 92,
         resultType: CameraResultType.DataUrl,
         source: CameraSource.Prompt,
-        width: 1200,
-        height: 1200,
+        width: 1800,
+        height: 1800,
       });
       if (session !== photoSession.current) return;
       const base64 = image.dataUrl.split(',')[1];
-      setPendingPhoto({ base64, mediaType: 'image/jpeg', previewUrl: image.dataUrl });
+      setPendingPhoto({ base64, mediaType: 'image/jpeg' });
       setPhotoError(false);
     } catch (err) {
       if (err.message !== 'User cancelled photos app') {
@@ -380,19 +392,20 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
     setPhotoGenerating(true);
     setPhotoError(false);
     try {
-      const original = bean._scanPhotos?.includes(pendingPhoto) ? await bean._scanUpload : null;
+      const scan = await bean._scanUpload?.catch(() => null);
+      const original = bean._scanPhotos?.includes(pendingPhoto) ? scan : null;
       if (session !== photoSession.current) return;
       if (approvedShot && !original?.photoUrl) {
         await uploadOriginalPhoto(bean.id, pendingPhoto, { skipFirestoreWrite: true });
         if (session !== photoSession.current) return;
       }
       const result = !approvedShot && original?.photoUrl
-        ? original : await uploadOriginalPhoto(bean.id, photo, { approvedShot });
+        ? original : await uploadOriginalPhoto(bean.id, photo, { approvedShot, skipFirestoreWrite: Boolean(updateBean) });
       if (session !== photoSession.current) return;
       if (!result?.photoUrl) throw new Error('Missing photo');
-      setDisplayPhotoUrl(result.photoUrl);
       if (updateBean) await updateBean(bean.id, { photoUrl: result.photoUrl });
       if (session !== photoSession.current) return;
+      setDisplayPhotoUrl(result.photoUrl);
       setPendingPhoto(null);
       setShotPreview(null);
     } catch {
@@ -418,7 +431,10 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
       if (!hasPro && (freeUsage?.productShots ?? 0) >= FREE_LIMITS.productShots
         && !(await requirePlan({ feature: 'product_shot', promote: 'pro' }))) return;
       if (session !== photoSession.current) return;
-      const preview = await generateProductShot(pendingPhoto, bean.id);
+      const source = await productShotSource(pendingPhoto);
+      if (session !== photoSession.current) return;
+      previewRequest.current = new AbortController();
+      const preview = await generateProductShot(source, bean.id, previewRequest.current.signal);
       if (session === photoSession.current) setShotPreview(preview);
     } catch (err) {
       if (session !== photoSession.current) return;
@@ -426,10 +442,13 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
         openPaywall({ feature: 'product_shot', promote: 'pro' });
         return;
       }
-      showError('Photo generation failed');
+      showError(err?.message === 'photo_not_isolated'
+        ? 'Try one whole package with space around it. You can still use the original.'
+        : 'Product Shot failed. Your original photo is still available.');
       setPhotoError(true);
     } finally {
       if (session === photoSession.current) {
+        previewRequest.current = null;
         photoInFlight.current = false;
         setPhotoGenerating(false);
       }
@@ -438,23 +457,26 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
 
   // Remove the current photo from the bean entirely.
   const handleRemovePhoto = async () => {
-    if (!bean.id || !updateBean) return;
+    if (!bean.id || !updateBean || photoInFlight.current) return;
     const session = ++photoSession.current;
-    photoInFlight.current = false;
+    photoInFlight.current = true;
     setPhotoGenerating(true);
     try {
-      await bean._scanUpload;
+      await bean._scanUpload?.catch(() => null);
       if (session !== photoSession.current) return;
       await updateBean(bean.id, { photoUrl: null });
       if (session !== photoSession.current) return;
       setDisplayPhotoUrl('');
       // Best-effort Storage cleanup (deleteBeanPhoto is already imported lazily in storage.js)
       const { deleteBeanPhoto } = await import('../lib/storage');
-      deleteBeanPhoto(uid, bean.id).catch(() => {});
+      await deleteBeanPhoto(uid, bean.id).catch(() => {});
     } catch {
       if (session === photoSession.current) showError('Failed to remove photo');
     } finally {
-      if (session === photoSession.current) setPhotoGenerating(false);
+      if (session === photoSession.current) {
+        photoInFlight.current = false;
+        setPhotoGenerating(false);
+      }
     }
   };
 
@@ -642,7 +664,11 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
       )}
       {/* Photo section */}
       <div className={isNewBean ? 'nb-reveal' : undefined} style={{ marginBottom: 20, ['--nb-i']: 0 }}>
-        <input ref={fileRef} type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) handlePhotoCapture(e.target.files[0]); }} style={{ display: 'none' }} />
+        <input ref={fileRef} type="file" accept="image/*" disabled={photoGenerating} onChange={e => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) handlePhotoCapture(file);
+        }} style={{ display: 'none' }} />
 
         {/* Pending photo: show preview with choice buttons */}
         {pendingPhoto ? (
@@ -656,16 +682,16 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
                 src={pendingPhotoPreviewSrc}
                 alt="New photo"
                 style={{
-                  width: '100%', height: 200, objectFit: 'contain', objectPosition: 'center',
+                  width: '100%', height: shotPreview ? 'min(104px, 12dvh)' : 200, objectFit: 'contain', objectPosition: 'center',
                   display: 'block',
                 }}
               />
             </div>
             {shotPreview && (
               <div style={{ textAlign: 'center', ...type.caption, color: C.text }}>
-                <img src={`data:image/jpeg;base64,${shotPreview.base64}`} alt="Product shot preview"
-                  style={{ display: 'block', width: '100%', maxHeight: 245, objectFit: 'contain' }} />
-                Check the lettering against your original above before choosing.
+                <img src={`data:${shotPreview.mediaType};base64,${shotPreview.base64}`} alt="Product shot preview"
+                  style={{ display: 'block', width: '100%', height: 'min(245px, 27dvh)', objectFit: 'contain' }} />
+                Check that the whole package and label are visible.
               </div>
             )}
             {photoGenerating ? (
@@ -673,16 +699,16 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
             ) : (
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                 <Btn
-                  variant="primary"
+                  variant={shotPreview ? 'secondary' : 'primary'}
                   onClick={() => savePhoto(pendingPhoto)}
-                  style={{ flex: 1, justifyContent: 'center', fontSize: 13 }}
+                  style={{ flex: 1, justifyContent: 'center', fontSize: 13, minHeight: 44, paddingInline: 8 }}
                 >
                   {shotPreview ? 'Keep Original' : 'Use This Photo'}
                 </Btn>
                 <Btn
-                  variant="secondary"
+                  variant={shotPreview ? 'primary' : 'secondary'}
                   onClick={shotPreview ? () => savePhoto(shotPreview, true) : handleProductShot}
-                  style={{ flex: 1, justifyContent: 'center', fontSize: 13 }}
+                  style={{ flex: 1, justifyContent: 'center', fontSize: 13, minHeight: 44, paddingInline: 8 }}
                 >
                   {shotPreview ? 'Use Product Shot' : 'Product Shot'}
                 </Btn>
@@ -691,7 +717,7 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
             {!photoGenerating && (
               <Btn
                 variant="ghost"
-                onClick={() => { setShotPreview(null); setPendingPhoto(null); }}
+                onClick={() => { invalidatePhoto(); setShotPreview(null); setPendingPhoto(null); }}
                 style={{ width: '100%', justifyContent: 'center', fontSize: 12, marginTop: 6 }}
               >
                 Cancel

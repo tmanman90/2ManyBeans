@@ -4,6 +4,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { chromium, webkit } from 'playwright';
+import sharp from 'sharp';
+import { createProductShot } from '../api/_lib/productShot.js';
 import { label, providerResponse } from './bean-autofill-fixture.mjs';
 
 // Exercise the actual picker, compression, scan and grounding helpers, editor,
@@ -23,13 +25,15 @@ const stubs = {
     export const deleteBeanPhoto = async () => {};
     export const uploadOriginalPhoto = async (id,photo,opts) => {
       const index = window.views.indexOf('data:image/jpeg;base64,'+photo.base64);
-      window.uploads.push({id,index,...opts});
-      const photoUrl='data:image/jpeg;base64,'+photo.base64;
+      window.uploads.push({id,index,mediaType:photo.mediaType,...opts});
+      if (opts?.approvedShot && window.holdUpload) await new Promise(resolve=>window.finishUpload=resolve);
+      if (opts?.approvedShot && window.failUpload) throw new Error('Upload failed');
+      const photoUrl='data:'+photo.mediaType+';base64,'+photo.base64;
       if (!opts?.skipFirestoreWrite && !(opts?.writeMode==='if-empty' && window.saved.photoUrl)) window.saved.photoUrl=photoUrl;
       return {photoUrl};
     };`,
   '/lib/fetchWithRetry.js': `
-    export async function fetchWithRetry({body}) {
+    export async function fetchWithRetry({body,signal}) {
       if (body.feature === 'beanScan') {
         window.scanned.push({bytes: new TextEncoder().encode(JSON.stringify(body)).length, metered:body.metered});
         window.views = body.messages[0].content.filter(x=>x.image_url).map(x=>x.image_url.url);
@@ -43,7 +47,16 @@ const stubs = {
       }
       if (body.action === 'preview') {
         window.previews++;
-        return {preview:{base64:window.views?.[0]?.split(',')[1] || body.photo.base64,mediaType:'image/jpeg'}};
+        if (window.holdPreview) await new Promise((resolve,reject)=>{
+          signal.addEventListener('abort',()=>{window.aborted=true; reject(new Error('Cancelled'));},{once:true});
+        });
+        if (window.badMask) throw new Error('photo_not_isolated');
+        if (window.oldServer) return {preview:{base64:body.photo.base64,mediaType:'image/jpeg'}};
+        if (body.previewFormat !== 'webp') throw new Error('Missing transparent preview request');
+        if (!window.fullPhoto && window.views.length && body.photo.base64 !== window.views[window.label.frontPhotoIndex].split(',')[1]) {
+          throw new Error('Wrong photo sent to Product Shot');
+        }
+        return {preview:{base64:await window.cutout(body.photo.base64),mediaType:'image/webp'}};
       }
       return {text:'{}'};
     }`,
@@ -135,9 +148,23 @@ async function openApp(t, engine = chromium, width = 390, options = {}) {
     return route.fulfill({status:204});
   });
   await page.goto(url);
+  // The optional two-photo run compares the actual browser upload against
+  // every decoded pixel of the original front. Demo assets are transparent.
+  await page.exposeFunction('cutout', async base64 => {
+    const input=Buffer.from(base64,'base64');
+    if (photoFolder) {
+      const meta=await sharp(input).metadata();
+      assert.ok(!meta.exif && !meta.iptc && !meta.xmp);
+      const pixels=await sharp(input).rotate().raw().toBuffer();
+      const original=await sharp(files[1]).rotate().raw().toBuffer();
+      assert.ok(pixels.equals(original),'the picker sent a different image or a recompressed copy');
+    }
+    const webp = photoFolder ? await createProductShot(input) : await readFile('public/images/demo/bags/cafen-bag-t.webp');
+    return webp.toString('base64');
+  });
   assert.equal(page.url(),url);
   assert.equal(await page.title(),'Bean scan');
-  await page.evaluate(obj=>Object.assign(window,obj), {label,provider:providerResponse(),...options});
+  await page.evaluate(obj=>Object.assign(window,obj), {label,provider:providerResponse(),fullPhoto:!!photoFolder,...options});
   await page.addScriptTag({content:compiled.outputFiles[0].text});
   await page.getByRole('dialog').waitFor();
   return page;
@@ -198,6 +225,18 @@ for (const [engine, width, front] of [[chromium,390,1],[process.env.BEAN_QA_WEBK
     await page.getByText('Roast date selected').waitFor();
     await page.getByRole('button',{name:'Product Shot',exact:true}).click();
     await page.getByAltText('Product shot preview').waitFor();
+    const preview = page.getByAltText('Product shot preview');
+    assert.ok(await preview.evaluate(async img => {
+      await img.decode();
+      return img.naturalWidth > 0 && img.src.startsWith('data:image/webp;base64,');
+    }));
+    await capture(page,'cutout-'+width);
+    for (const name of ['Use Product Shot','Keep Original']) {
+      assert.ok(await page.getByRole('button',{name}).evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return r.height>=44 && el.contains(document.elementFromPoint(r.left + r.width/2, r.bottom-3));
+      }),name+' is fully visible above the footer');
+    }
     assert.deepEqual(await page.evaluate(()=>[window.previews,window.uploads.length]),[1,1]);
     assert.ok(await page.getByRole('button',{name:'Add Bean'}).isDisabled());
     if (front) {
@@ -328,6 +367,8 @@ test('an existing bean keeps its original until a new preview is explicitly appr
   const page = await openApp(t);
   await page.evaluate(()=>window.edit(window.label));
   await page.getByRole('button',{name:'Save Changes'}).waitFor();
+  await page.evaluate(()=>window.sync({photoUrl:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E'}));
+  await page.getByAltText('Fruit Cake bag').waitFor();
   await page.locator('input[type=file]').setInputFiles(files[1]);
   await page.getByAltText('New photo').waitFor();
   const save=page.getByRole('button',{name:'Save Changes'});
@@ -338,8 +379,86 @@ test('an existing bean keeps its original until a new preview is explicitly appr
   assert.deepEqual(await page.evaluate(()=>[window.previews,window.uploads.length,window.updates.length]),[1,0,0]);
   await page.getByRole('button',{name:'Use Product Shot'}).click();
   await page.getByAltText('Product shot preview').waitFor({state:'detached'});
-  assert.deepEqual(await page.evaluate(()=>window.uploads.map(p=>[!!p.approvedShot,!!p.skipFirestoreWrite])),[[false,true],[true,false]]);
+  assert.deepEqual(await page.evaluate(()=>window.uploads.map(p=>[!!p.approvedShot,!!p.skipFirestoreWrite])),[[false,true],[true,true]]);
+  assert.deepEqual(await page.evaluate(()=>window.updates.map(p=>p.keys)),[['photoUrl']]);
+  assert.ok(await page.getByAltText('Fruit Cake bag').evaluate(async img=>{
+    await img.decode();
+    return img.src===window.saved.photoUrl && img.src.startsWith('data:image/webp;');
+  }));
+  assert.equal(await page.evaluate(()=>window.uploads[1].mediaType),'image/webp');
   assert.ok(await save.isEnabled());
+  await save.click();
+  await page.getByAltText('Fruit Cake',{exact:true}).waitFor();
+  assert.ok(await page.getByAltText('Fruit Cake',{exact:true}).evaluate(img=>img.src===window.saved.photoUrl));
+});
+
+test('a coffee name matching demo artwork still displays the actual uploaded file',async t=>{
+  const page=await openApp(t);
+  const data=(await readFile('public/images/demo/bags/cafen-bag-t.webp')).toString('base64');
+  await page.evaluate(()=>window.edit({roaster:'Stereoscope',name:'El Diviso'}));
+  await page.getByRole('button',{name:'Save Changes'}).waitFor();
+  await page.evaluate(bytes=>window.sync({photoUrl:'data:image/webp;base64,'+bytes}),data);
+  await page.getByRole('button',{name:'Save Changes'}).click();
+  const image=page.getByAltText('El Diviso',{exact:true});
+  await image.waitFor();
+  assert.ok(await image.evaluate(img=>img.src===window.saved.photoUrl));
+});
+
+test('abandoning a preview or a staged upload never writes a photo URL',async t=>{
+  const page=await openApp(t);
+  for (const preview of [true,false]) {
+    await page.evaluate(hold=>{
+      window.edit(window.label);
+      window.holdPreview=hold;
+      window.holdUpload=!hold;
+    },preview);
+    await page.getByRole('button',{name:'Save Changes'}).waitFor();
+    await page.locator('input[type=file]').setInputFiles(files[1]);
+    await page.getByRole('button',{name:'Product Shot',exact:true}).click();
+    if(preview) await page.waitForFunction(()=>window.previews===1);
+    else {
+      await page.getByRole('button',{name:'Use Product Shot'}).click();
+      await page.waitForFunction(()=>!!window.finishUpload);
+    }
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await page.getByRole('button',{name:/stat sheet/i}).first().waitFor();
+    if(preview) assert.ok(await page.evaluate(()=>window.aborted));
+    else await page.evaluate(async()=>{window.finishUpload();await new Promise(requestAnimationFrame);});
+    assert.deepEqual(await page.evaluate(()=>[!!window.saved.photoUrl,window.updates.length]),[false,0]);
+  }
+});
+
+test('a failed approval leaves both choices and retries without another preview',async t=>{
+  const page=await openApp(t);
+  await page.evaluate(()=>{window.edit(window.label); window.failUpload=true;});
+  await page.locator('input[type=file]').setInputFiles(files[1]);
+  await page.getByRole('button',{name:'Product Shot',exact:true}).click();
+  const approve=page.getByRole('button',{name:'Use Product Shot'});
+  await approve.click();
+  await page.getByText('Photo upload failed',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Keep Original'}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>[!!window.saved.photoUrl,window.updates.length]),[false,0]);
+  await page.evaluate(()=>window.failUpload=false);
+  await approve.click();
+  await page.getByAltText('Fruit Cake bag').waitFor();
+  assert.deepEqual(await page.evaluate(()=>[window.previews,window.updates.length]),[1,1]);
+});
+
+test('a failed cutout and an old server JPEG never replace the original',async t=>{
+  const page=await openApp(t,chromium,1280);
+  await page.evaluate(()=>{window.edit(window.label);window.badMask=true;});
+  await page.locator('input[type=file]').setInputFiles(files[1]);
+  const make=page.getByRole('button',{name:'Product Shot',exact:true});
+  await make.click();
+  await page.waitForFunction(()=>window.previews===1);
+  await page.evaluate(()=>{window.badMask=false;window.oldServer=true;});
+  await make.click();
+  await page.waitForFunction(()=>window.previews===2);
+  assert.equal(await page.getByAltText('Product shot preview').count(),0);
+  assert.deepEqual(await page.evaluate(()=>[window.uploads.length,window.updates.length]),[0,0]);
+  await page.getByRole('button',{name:'Use This Photo'}).click();
+  await page.getByAltText('New photo').waitFor({state:'detached'});
+  assert.deepEqual(await page.evaluate(()=>window.uploads.map(p=>!!p.approvedShot)),[false]);
 });
 
 test('Learn avoids recharging scanned beans, gates refresh and ignores a late story from another bean', async t=>{

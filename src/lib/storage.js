@@ -8,9 +8,10 @@
 
 import { Capacitor } from '@capacitor/core';
 import { getAuth } from 'firebase/auth';
+import { beanPhotoPaths } from './beanPhotoPaths';
 
-// Upload the user's original bean photo (no AI product shot).
-// Server-side: normalizes EXIF, compresses to progressive mozjpeg, uploads to Storage.
+// Originals and approved product shots are stored separately. Always pass
+// the preview's actual media type so the server preserves its transparency.
 export async function uploadOriginalPhoto(beanId, photo, { skipFirestoreWrite = false, writeMode = 'replace', approvedShot = false } = {}) {
   const baseUrl = Capacitor.isNativePlatform()
     ? 'https://2manybeans.vercel.app'
@@ -45,10 +46,7 @@ export async function deleteBeanPhoto(uid, beanId) {
       import('../firebase'),
     ]);
     const storage = await getAppStorage();
-    const jpgRef = ref(storage, `users/${uid}/bean-photos/${beanId}.jpg`);
-    const originalJpgRef = ref(storage, `users/${uid}/bean-photos/${beanId}-original.jpg`);
-    const pngRef = ref(storage, `users/${uid}/bean-photos/${beanId}.png`);
-    await Promise.allSettled([deleteObject(jpgRef), deleteObject(originalJpgRef), deleteObject(pngRef)]);
+    await Promise.allSettled(beanPhotoPaths(uid, beanId).map(path => deleteObject(ref(storage, path))));
   } catch (err) {
     if (err.code !== 'storage/object-not-found') {
       console.error('Failed to delete bean photo:', err);

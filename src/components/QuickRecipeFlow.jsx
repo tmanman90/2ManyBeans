@@ -7,7 +7,6 @@ import { Camera as CameraIcon, X, Search, RotateCcw, Save, Coffee, Star, BookOpe
 import { C, fonts, type, shadows, radius } from '../styles/theme';
 import { m } from '../lib/motion';
 import { fadeUp, popIn, spring } from '../lib/motion';
-import { compressImage } from '../lib/claude';
 import { scanBeanLabel, researchBeanOnline } from '../lib/gemini';
 import { bagGrams, enrichmentPatch } from '../lib/beanAutofill';
 import { useSubscription } from '../contexts/SubscriptionContext';
@@ -16,7 +15,7 @@ import { FREE_LIMITS } from '../lib/subscriptionConfig';
 import { handlePaywallError } from '../lib/paywallHelpers';
 import { RoastDateCheck } from './RoastDateCheck';
 import { haptic } from '../lib/haptics';
-import { ensurePhotoLibraryAccess, galleryPhotosToScanPhotos, isPhotoPickerCancel } from '../lib/photoPicker';
+import { ensurePhotoLibraryAccess, galleryPhotosToScanPhotos, isPhotoPickerCancel, prepareBagPhoto } from '../lib/photoPicker';
 import { useAidenBrew } from '../hooks/useAidenBrew';
 import { useHandBrew } from '../hooks/useHandBrew';
 import { useEspressoBrew } from '../hooks/useEspressoBrew';
@@ -136,9 +135,9 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
         return;
       }
       const result = await Camera.pickImages({
-        quality: 85,
-        width: SCAN_EDGE,
-        height: SCAN_EDGE,
+        quality: 92,
+        width: 2560,
+        height: 2560,
         limit: 3,
       });
       const converted = await galleryPhotosToScanPhotos(result.photos, { limit: 3 });
@@ -156,7 +155,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
     const files = Array.from(e.target.files || []).slice(0, 3);
     if (files.length === 0) return;
     try {
-      const compressed = await Promise.all(files.map(file => compressImage(file, SCAN_EDGE)));
+      const compressed = await Promise.all(files.map(file => prepareBagPhoto(file)));
       handlePhotosReady(compressed);
     } catch (err) {
       setScanError('Failed to process photo. Try another.');

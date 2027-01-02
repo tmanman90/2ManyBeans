@@ -1,52 +1,21 @@
-// Vercel serverless endpoint: product shot generation + original photo upload.
-// All-in-one server-side pipeline. Client sends photo + beanId, receives photoUrl.
-// Bypasses CapacitorHttp XHR interception on iOS by keeping all Storage ops server-side.
-//
-// Actions:
-//   (default)        -- Generate AI product shot (free quota or Pro required)
-//   preview          -- Metered generation. Return JPEG bytes without publishing a photo.
-//   upload-original  -- Upload user's original photo (any authenticated user)
-//   delete           -- Clean up orphaned Storage files
-import OpenAI, { toFile } from 'openai';
+// Server-side product photography. Old clients receive JPEGs. Opted-in
+// previews keep transparent, lossless package pixels through approval.
+import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { normalizeProductShotBg } from './_lib/productShotBg.js';
 import { withCorsAuth, getStorageBucket, adminGetDownloadURL, getDb, enforceUserRateLimit } from './_lib/cors-auth.js';
 import { checkEntitlement } from './_lib/checkEntitlement.js';
-import { logApiUsage } from './_lib/costLogger.js';
+import { createProductShot, MAX_SHOT_BYTES, MAX_SHOT_SIDE } from './_lib/productShot.js';
+import { activeLegacyPhoto, beanPhotoPaths, nextPhotoPath } from '../src/lib/beanPhotoPaths.js';
 
 // Free users get 3 completed product shots. Keep in sync with src/lib/subscriptionConfig.js
 const FREE_PRODUCT_SHOTS = 3;
 const QUOTA_RESERVATION_TTL_MS = 10 * 60 * 1000;
+// Replace the whole reservations map. Deep merging retains completed IDs
+// whenever another preview is still pending.
+const USAGE_WRITE = { mergeFields: ['reservations', 'updatedAt'] };
 const PRODUCT_SHOT_RATE_LIMIT = { key: 'productShot', limit: 20, windowMs: 60 * 60 * 1000 };
 const PHOTO_UPLOAD_RATE_LIMIT = { key: 'photoUpload', limit: 60, windowMs: 60 * 60 * 1000 };
-
-// gpt-image-2.6-sunburst at medium quality won Tal's blind review of 30 shots
-// (2026-11-24): 0 of 6 rejected against 3 of 6 for the old Gemini preview.
-const IMAGE_MODEL = 'gpt-image-2.6-sunburst';
-let openai;
-function getClient() {
-  if (!openai) openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 2 });
-  return openai;
-}
-
-const PRODUCT_SHOT_PROMPT = `You are a product photography AI. Generate a NEW studio product photo of this coffee bag.
-
-IMPORTANT: Do NOT reproduce or collage the input photo. Instead, GENERATE a completely new image showing this coffee bag as if photographed in a professional studio.
-
-SCENE:
-- Show the full coffee bag standing upright on a seamless near-white background (#FBFAF7)
-- The bag fills 60-70% of the frame, centered with 15-20% padding on all sides
-- Camera angle: straight-on with a very slight angle for depth
-- Soft diffused studio lighting from upper-left
-- Gentle contact shadow beneath the bag
-- No props, no table, no reflections, no text overlays, no watermarks
-
-BAG APPEARANCE:
-- Preserve the exact packaging shape, print, colors, branding, lettering and label. Never substitute a different coffee or invent text. Keep rigid boxes as boxes.
-- The bag should look like a real premium coffee bag standing upright
-- Clean, minimal Japandi aesthetic
-
-OUTPUT: Square 1:1 composition, photorealistic studio product shot`;
 
 // Firestore doc IDs are URL-safe but we still want to forbid slashes,
 // dots, and anything that could mess with Storage object paths.
@@ -55,12 +24,18 @@ const BEAN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5MB decoded
 
-function generatedPhotoPath(uid, beanId) {
-  return `users/${uid}/bean-photos/${beanId}.jpg`;
+function beanDocument(uid, beanId) {
+  return getDb().collection('users').doc(uid).collection('beans').doc(beanId);
 }
 
-function originalPhotoPath(uid, beanId) {
-  return `users/${uid}/bean-photos/${beanId}-original.jpg`;
+async function savePhotoFile(uid, beanId, { kind, contentType, bytes }) {
+  const current = (await beanDocument(uid, beanId).get()).data()?.photoUrl;
+  const file = getStorageBucket().file(nextPhotoPath(uid, beanId, kind, current));
+  await file.save(bytes, { metadata: {
+    contentType,
+    metadata: { firebaseStorageDownloadTokens: randomUUID() },
+  } });
+  return adminGetDownloadURL(file);
 }
 
 function createReservationId() {
@@ -110,7 +85,7 @@ async function reserveFreeProductShot(uid) {
         [reservationId]: { createdAt: nowIso },
       },
       updatedAt: nowIso,
-    }, { merge: true });
+    }, USAGE_WRITE);
   });
 
   return reservationId;
@@ -142,7 +117,7 @@ async function finalizeFreeProductShot(uid, reservationId) {
     tx.set(usageRef, {
       reservations,
       updatedAt: nowIso,
-    }, { merge: true });
+    }, USAGE_WRITE);
   });
 }
 
@@ -158,44 +133,42 @@ async function releaseFreeProductShot(uid, reservationId) {
       tx.set(usageRef, {
         reservations,
         updatedAt: new Date().toISOString(),
-      }, { merge: true });
+      }, USAGE_WRITE);
     });
-  } catch (err) {
-    console.warn('[product-shot] Failed to release quota reservation:', err?.message || err);
+  } catch {
+    console.warn('[product-shot] Failed to release quota reservation');
   }
 }
 
-// Normalize a user-uploaded photo: EXIF auto-orient, resize, progressive mozjpeg.
-// Strips all metadata (GPS, camera info). Returns a clean JPEG buffer.
-async function normalizeUserPhoto(base64Input) {
-  const buffer = Buffer.from(base64Input, 'base64');
-
-  if (buffer.length > MAX_PHOTO_BYTES) {
-    const err = new Error('Photo exceeds 5MB limit');
-    err.statusCode = 413;
-    throw err;
+async function decodePhoto(photo) {
+  if (typeof photo.base64 !== 'string' || photo.base64.length > Math.ceil(MAX_PHOTO_BYTES / 3) * 4) {
+    throw Object.assign(new Error('Invalid photo size'), { statusCode: 413 });
   }
-
-  // Validate via sharp metadata (rejects non-image content)
-  const metadata = await sharp(buffer).metadata();
-  if (!['jpeg', 'png', 'webp', 'heif'].includes(metadata.format)) {
-    const err = new Error('Unsupported image format');
-    err.statusCode = 400;
-    throw err;
+  const buffer = Buffer.from(photo.base64, 'base64');
+  if (buffer.length > MAX_PHOTO_BYTES) throw Object.assign(new Error('Photo too large'), { statusCode: 413 });
+  const metadata = await sharp(buffer, { limitInputPixels: 54_000_000 }).metadata().catch(() => null);
+  if (!metadata || !['jpeg', 'png', 'webp', 'heif'].includes(metadata.format)) {
+    throw Object.assign(new Error('Unsupported image'), { statusCode: 400 });
   }
+  return { buffer, metadata };
+}
 
-  return sharp(buffer)
-    .rotate()                         // EXIF auto-orient (critical for phone photos)
-    .resize(1200, 1200, {
-      fit: 'inside',
-      withoutEnlargement: true,
-    })
-    .jpeg({
-      quality: 80,
-      progressive: true,
-      mozjpeg: true,
-    })
+async function normalizeUpload(photo, approvedShot) {
+  const { buffer, metadata } = await decodePhoto(photo);
+  if (approvedShot && photo.mimeType === 'image/webp') {
+    if (metadata.format !== 'webp' || !metadata.hasAlpha || (metadata.pages || 1) !== 1 ||
+        metadata.width !== metadata.height || metadata.width > MAX_SHOT_SIDE || buffer.length > MAX_SHOT_BYTES) {
+      throw Object.assign(new Error('Invalid cutout'), { statusCode: 400 });
+    }
+    // Never trust a client-supplied blob. Decode, strip metadata and preserve RGBA.
+    const bytes = await sharp(buffer).webp({ lossless: true, effort: 2 }).toBuffer();
+    return { bytes, kind: 'cutout', contentType: 'image/webp' };
+  }
+  const bytes = await sharp(buffer).rotate()
+    .resize(1800, 1800, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 92, chromaSubsampling: '4:4:4', progressive: true, mozjpeg: true })
     .toBuffer();
+  return { bytes, kind: approvedShot ? 'legacy' : 'original', contentType: 'image/jpeg' };
 }
 
 // Upload user's original photo. Any authenticated user (no Pro gate).
@@ -203,7 +176,7 @@ async function handleUploadOriginal(req, res, uid) {
   const { photo, beanId, skipFirestoreWrite, writeMode = 'replace' } = req.body;
 
   if (!beanId) return res.status(400).json({ error: 'beanId is required' });
-  if (!BEAN_ID_PATTERN.test(beanId)) {
+  if (typeof beanId !== 'string' || !BEAN_ID_PATTERN.test(beanId)) {
     return res.status(400).json({ error: 'Invalid beanId format' });
   }
   if (!photo?.base64 || !photo?.mimeType) {
@@ -218,25 +191,17 @@ async function handleUploadOriginal(req, res, uid) {
   }
 
   try {
-    const jpegBuffer = await normalizeUserPhoto(photo.base64);
-
-    const bucket = getStorageBucket();
-    // Approval uploads already generated pixels. Keep the real package in
-    // its own slot. This path never invokes an image model.
-    const path = req.body.approvedShot === true ? generatedPhotoPath : originalPhotoPath;
-    const file = bucket.file(path(uid, beanId));
-    await file.save(jpegBuffer, { metadata: { contentType: 'image/jpeg' } });
-    const photoUrl = await adminGetDownloadURL(file);
+    const upload = await normalizeUpload(photo, req.body.approvedShot === true);
+    const photoUrl = await savePhotoFile(uid, beanId, upload);
 
     if (resolvedWriteMode === 'replace') {
-      const db = getDb();
-      await db.collection('users').doc(uid).collection('beans').doc(beanId).update({
+      await beanDocument(uid, beanId).update({
         photoUrl,
         updatedAt: new Date(),
       });
     } else if (resolvedWriteMode === 'if-empty') {
       const db = getDb();
-      const beanRef = db.collection('users').doc(uid).collection('beans').doc(beanId);
+      const beanRef = beanDocument(uid, beanId);
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(beanRef);
         if (!snap.exists) return;
@@ -250,7 +215,7 @@ async function handleUploadOriginal(req, res, uid) {
 
     return res.status(200).json({ photoUrl });
   } catch (error) {
-    console.error('Photo upload error:', error);
+    console.error('[product-shot] Upload failed', error.statusCode || 500);
     const status = error.statusCode || 500;
     return res.status(status).json({ error: 'Photo upload failed' });
   }
@@ -279,7 +244,7 @@ export default withCorsAuth(async (req, res, decodedToken) => {
 
   // Validate paths and required payload before metering so malformed requests
   // cannot burn a free user's one product-shot credit.
-  if (beanId && !BEAN_ID_PATTERN.test(beanId)) {
+  if (beanId && (typeof beanId !== 'string' || !BEAN_ID_PATTERN.test(beanId))) {
     return res.status(400).json({ error: 'Invalid beanId format' });
   }
   if ((action === 'delete' || action === 'reprocess') && !beanId) {
@@ -297,8 +262,18 @@ export default withCorsAuth(async (req, res, decodedToken) => {
     }
   }
 
-  // All other actions (generate, delete) are metered: Pro users get unlimited,
-  // free users get FREE_PRODUCT_SHOTS before the paywall kicks in.
+  // Cleanup is owner-scoped and must keep working during entitlement outages.
+  if (action === 'delete') {
+    const bucket = getStorageBucket();
+    const results = await Promise.allSettled(beanPhotoPaths(uid, beanId)
+      .map(path => bucket.file(path).delete({ ignoreNotFound: true })));
+    if (results.some(result => result.status === 'rejected')) {
+      return res.status(500).json({ error: 'Could not remove all photos' });
+    }
+    return res.status(200).json({ ok: true });
+  }
+
+  // Only completed previews and legacy generations use a Product Shot credit.
   const result = await checkEntitlement(uid);
   if (result.unavailable) {
     return res.status(503).json({
@@ -307,10 +282,8 @@ export default withCorsAuth(async (req, res, decodedToken) => {
     });
   }
 
-  if (isGenerateAction) {
-    const limited = await enforceUserRateLimit(uid, PRODUCT_SHOT_RATE_LIMIT, res);
-    if (limited) return limited;
-  }
+  const limited = await enforceUserRateLimit(uid, PRODUCT_SHOT_RATE_LIMIT, res);
+  if (limited) return limited;
 
   let quotaReservationId = null;
   if (!result.pro && isGenerateAction) {
@@ -333,94 +306,60 @@ export default withCorsAuth(async (req, res, decodedToken) => {
           message: 'A product shot is already processing. Please wait for it to finish.',
         });
       }
-      console.error('[product-shot] Metering error:', err?.message || err);
+      console.error('[product-shot] Metering error');
       return res.status(500).json({ error: 'Failed to check usage quota' });
     }
   }
 
-  // Delete action: clean up orphaned Storage file (for cancel/rescan cleanup)
-  if (action === 'delete') {
-    try {
-      const bucket = getStorageBucket();
-      await Promise.allSettled([
-        bucket.file(generatedPhotoPath(uid, beanId)).delete(),
-        bucket.file(originalPhotoPath(uid, beanId)).delete(),
-        bucket.file(`users/${uid}/bean-photos/${beanId}.png`).delete(),
-      ]);
-    } catch { /* silent on not-found */ }
-    return res.status(200).json({ ok: true });
-  }
-
-  // Reprocess: download existing product shot, normalize background, re-upload.
-  // No image model call: just fixes the background color on existing photos.
+  // Older clients can clean up the background of a current legacy photo.
+  // Never republish a retired JPEG over an approved cutout or an original.
   if (action === 'reprocess') {
     try {
-      const bucket = getStorageBucket();
-      const file = bucket.file(generatedPhotoPath(uid, beanId));
-      const [exists] = await file.exists();
-      if (!exists) return res.status(404).json({ error: 'No photo found for this bean' });
-
+      const photoUrl = (await beanDocument(uid, beanId).get()).data()?.photoUrl;
+      const path = activeLegacyPhoto(uid, beanId, photoUrl);
+      if (!path) return res.status(409).json({ error: 'No active legacy photo' });
+      const file = getStorageBucket().file(path);
+      const [meta] = await file.getMetadata();
       const [imageBuffer] = await file.download();
       const pngBuffer = await sharp(imageBuffer).png().toBuffer();
       const normalized = await normalizeProductShotBg(pngBuffer);
       const jpegBuffer = await sharp(normalized).jpeg({ quality: 80 }).toBuffer();
 
-      await file.save(jpegBuffer, { metadata: { contentType: 'image/jpeg' } });
-      const photoUrl = await adminGetDownloadURL(file);
-
-      const db = getDb();
-      await db.collection('users').doc(uid).collection('beans').doc(beanId).update({
-        photoUrl,
-        updatedAt: new Date(),
+      await file.save(jpegBuffer, {
+        preconditionOpts: { ifGenerationMatch: meta.generation },
+        metadata: { contentType: 'image/jpeg', metadata: meta.metadata },
       });
 
       return res.status(200).json({ photoUrl });
     } catch (err) {
-      console.error('[product-shot] Reprocess error:', err);
+      if (err.code === 404) return res.status(404).json({ error: 'No photo found for this bean' });
+      if (err.code === 412) return res.status(409).json({ error: 'Photo changed' });
+      console.error('[product-shot] Reprocess failed');
       return res.status(500).json({ error: 'Reprocess failed' });
     }
   }
 
   try {
-    // Step 1: Generate product shot. The upload is re-encoded as JPEG first
-    // because the image model does not take HEIC.
-    const source = await normalizeUserPhoto(photo.base64);
-    const result = await getClient().images.edit({
-      model: IMAGE_MODEL,
-      image: await toFile(source, 'bag.jpg', { type: 'image/jpeg' }),
-      prompt: PRODUCT_SHOT_PROMPT,
-      size: '1024x1024',
-      quality: 'medium',
-    });
-
-    logApiUsage({ uid, provider: 'openai', model: IMAGE_MODEL, feature: 'productShot', endpoint: '/api/product-shot', usage: result.usage });
-
-    const imageBase64 = result.data?.[0]?.b64_json;
-    if (!imageBase64) throw new Error('No image generated');
-
-    // Step 2: Normalize background to card color, then convert to JPEG
-    const pngBuffer = Buffer.from(imageBase64, 'base64');
-    const normalizedPng = await normalizeProductShotBg(pngBuffer);
-    const jpegBuffer = await sharp(normalizedPng).jpeg({ quality: 80 }).toBuffer();
-
+    const { buffer } = await decodePhoto(photo);
+    const transparent = action === 'preview' && req.body.previewFormat === 'webp';
+    const bytes = await createProductShot(buffer, { transparent });
     if (action === 'preview') {
+      if (req.aborted || res.destroyed) {
+        await releaseFreeProductShot(uid, quotaReservationId);
+        return;
+      }
       await finalizeFreeProductShot(uid, quotaReservationId);
       res.setHeader('Cache-Control', 'private, no-store');
-      return res.status(200).json({ preview: { base64: jpegBuffer.toString('base64'), mediaType: 'image/jpeg' } });
+      return res.status(200).json({
+        preview: { base64: bytes.toString('base64'), mediaType: transparent ? 'image/webp' : 'image/jpeg' },
+      });
     }
 
-    // Step 3: Upload to Firebase Storage via Admin SDK
-    const bucket = getStorageBucket();
-    const file = bucket.file(generatedPhotoPath(uid, beanId));
-    await file.save(jpegBuffer, {
-      metadata: { contentType: 'image/jpeg' },
-    });
-    const photoUrl = await adminGetDownloadURL(file);
+    // Legacy clients published directly. Keep that contract and file format.
+    const photoUrl = await savePhotoFile(uid, beanId, { kind: 'legacy', bytes, contentType: 'image/jpeg' });
 
-    // Step 4: Write photoUrl to Firestore bean doc (skip for pre-generation, bean may not exist yet)
     if (!skipFirestoreWrite) {
-      const db = getDb();
-      await db.collection('users').doc(uid).collection('beans').doc(beanId).update({
+      await beanDocument(uid, beanId).update({
         photoUrl,
         updatedAt: new Date(),
       });
@@ -431,8 +370,8 @@ export default withCorsAuth(async (req, res, decodedToken) => {
     return res.status(200).json({ photoUrl });
   } catch (error) {
     await releaseFreeProductShot(uid, quotaReservationId);
-    console.error('Product shot error:', error);
-    const status = error.status || error.httpStatusCode || 500;
-    return res.status(status).json({ error: error.message || 'Product shot failed' });
+    const status = error.statusCode || 500;
+    if (status >= 500) console.error('[product-shot] Could not isolate package', status);
+    return res.status(status).json({ error: status === 422 ? 'photo_not_isolated' : 'Product shot failed' });
   }
 });

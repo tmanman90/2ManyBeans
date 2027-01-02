@@ -16,7 +16,7 @@ Personal specialty coffee inventory + tasting tracker. PWA hosted on Vercel with
   - Anthropic Claude Sonnet 5.5 — general chat and Professor Ruphus bean stories; Haiku 5.5 — Claude 429/529 fallback
   - OpenAI GPT-6.2 Sol — bean photo scanning; GPT-6.1 Terra — chat web search, recommendations, hand-brew recipes; GPT-6 Luna — tasting coach, bean research
   - OpenAI GPT-5.4 Mini — Aiden brew recipes, tasting score extraction, OpenAI fallback; GPT-6 Luna, effort medium, own prompt (`api/_lib/ruphusPromptGpt6Luna.js`) — Ruphus agent (owner-only; GPT-5.6 Luna kept as the rollback profile)
-  - OpenAI gpt-image-2.6-sunburst — product shots
+  - Product Shot uses U²-Net on the server for the package outline. Sharp keeps the original print and adds a contact shadow.
   - Google Gemini 4 Hydrogen — web search enrichment (with Reddit), chat image analysis; Gemini 2.5 Flash — note summaries
 - Firebase Auth (Google sign-in) + Firestore (real-time sync)
 - PWA with service worker for web, Capacitor for iOS native
