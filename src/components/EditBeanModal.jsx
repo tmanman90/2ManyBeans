@@ -691,7 +691,9 @@ export const EditBeanModal = ({ open, onClose, bean, updateBean, deleteBean, uid
               <div style={{ textAlign: 'center', ...type.caption, color: C.text }}>
                 <img src={`data:${shotPreview.mediaType};base64,${shotPreview.base64}`} alt="Product shot preview"
                   style={{ display: 'block', width: '100%', height: 'min(245px, 27dvh)', objectFit: 'contain' }} />
-                Check that the whole package and label are visible.
+                {shotPreview.treatment === 'pouch'
+                  ? 'Your label on a studio pouch. Check the print before saving.'
+                  : 'Check that the whole package and label are visible.'}
               </div>
             )}
             {photoGenerating ? (

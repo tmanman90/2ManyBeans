@@ -245,7 +245,10 @@ export async function searchWeb(query) {
 export async function generateProductShot(photo, beanId, signal) {
   const data = await fetchWithRetry({
     url: ruphusApiUrl('/api/product-shot'),
-    body: { action: 'preview', previewFormat: 'webp', photo: { base64: photo.base64, mimeType: photo.mediaType }, beanId },
+    body: {
+      action: 'preview', previewFormat: 'webp', previewStyle: 'studio',
+      photo: { base64: photo.base64, mimeType: photo.mediaType }, beanId,
+    },
     serviceName: 'Product Shot',
     signal,
     retries: 0,

@@ -342,7 +342,8 @@ export default withCorsAuth(async (req, res, decodedToken) => {
   try {
     const { buffer } = await decodePhoto(photo);
     const transparent = action === 'preview' && req.body.previewFormat === 'webp';
-    const bytes = await createProductShot(buffer, { transparent });
+    const studio = transparent && req.body.previewStyle === 'studio';
+    const { bytes, treatment } = await createProductShot(buffer, { transparent, studio });
     if (action === 'preview') {
       if (req.aborted || res.destroyed) {
         await releaseFreeProductShot(uid, quotaReservationId);
@@ -351,7 +352,10 @@ export default withCorsAuth(async (req, res, decodedToken) => {
       await finalizeFreeProductShot(uid, quotaReservationId);
       res.setHeader('Cache-Control', 'private, no-store');
       return res.status(200).json({
-        preview: { base64: bytes.toString('base64'), mediaType: transparent ? 'image/webp' : 'image/jpeg' },
+        preview: {
+          base64: bytes.toString('base64'), mediaType: transparent ? 'image/webp' : 'image/jpeg',
+          ...(studio ? { treatment } : {}),
+        },
       });
     }
 

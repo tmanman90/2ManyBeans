@@ -66,16 +66,21 @@ export function packageOutline(scores) {
     regions[i] = -1;
     return true;
   };
-  let edge = 0, bottom = 0, confident = 0;
+  let edge = 0, top = 0, bottom = 0, confident = 0;
   for (let i = 0; i < SIDE; i++) {
     for (const p of [i, i * SIDE, (i + 1) * SIDE - 1, AREA - SIDE + i]) {
       if (regions[p] === best) {
-        if (p >= AREA - SIDE) bottom++;
+        if (p < SIDE) top++;
+        else if (p >= AREA - SIDE) bottom++;
         else edge++;
       } else flood(p, queue, exterior);
     }
   }
-  if (edge > SIDE * 0.04 || bottom > SIDE * 0.4) throw unclearPackage();
+  if (edge + top > SIDE * 0.04 || bottom > SIDE * 0.4) {
+    const error = unclearPackage();
+    error.topOnly = !edge && !bottom && top > 0;
+    throw error;
+  }
 
   const mask = Buffer.alloc(AREA);
   let x0 = SIDE, x1 = 0, y0 = SIDE, y1 = 0;
@@ -96,29 +101,105 @@ export function packageOutline(scores) {
   return mask;
 }
 
-export async function packageMask(data, raw) {
-  const rgb = await sharp(data, { raw }).resize(SIDE, SIDE, { fit: 'fill' }).raw().toBuffer();
+async function detect(rgb, gamma) {
   const input = new Float32Array(3 * AREA);
-  // Lift shadows on the detection thumbnail only. On dark backgrounds a
-  // black box can otherwise disappear, leaving only a white shipping label.
-  const dark = rgb.reduce((sum, v) => sum + v, 0) / rgb.length < 76 &&
-    rgb.reduce((count, v) => count + (v < 30), 0) > rgb.length * 0.1;
   const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
   for (let c = 0; c < 3; c++) {
     for (let i = 0; i < AREA; i++) {
       const value = rgb[i * 3 + c] / 255;
-      input[c * AREA + i] = ((dark ? Math.sqrt(value) : value) - mean[c]) / std[c];
+      input[c * AREA + i] = (value ** gamma - mean[c]) / std[c];
     }
   }
   session ??= loadModel().catch(err => { session = null; throw err; });
   const { net, Tensor } = await session;
   const output = net.outputNames[0];
   const result = await net.run({ [net.inputNames[0]]: new Tensor('float32', input, [1, 3, SIDE, SIDE]) }, [output]);
-  const mask = packageOutline(result[output].data);
+  return packageOutline(result[output].data);
+}
+
+// A narrow, off-centre extension above a jar can be another object behind
+// its lid. Never trim to an arbitrary height or remove a centred bag clip.
+function topProfile(mask) {
+  const start = Math.floor(mask.findIndex(Boolean) / SIDE);
+  const end = Math.floor(mask.findLastIndex(Boolean) / SIDE);
+  const row = ratio => {
+    const y = Math.round(start + ratio * (end - start));
+    const line = mask.subarray(y * SIDE, (y + 1) * SIDE);
+    const a = line.findIndex(Boolean), b = line.findLastIndex(Boolean);
+    return { width: b - a, center: (a + b) / 2, start: y * SIDE + a };
+  };
+  const tip = row(.08), body = row(.48);
+  const protrusion = tip.width < body.width * .55 && Math.abs(tip.center - body.center) > body.width * .14;
+  return { tip, body, protrusion, split: Math.round(start + .26 * (end - start)) * SIDE };
+}
+
+function darkTop(rgb, mask) {
+  const { tip, body } = topProfile(mask);
+  if (tip.width < body.width * .8 || Math.abs(tip.center - body.center) > body.width * .15) return false;
+  let dark = 0;
+  for (let x = 0; x < tip.width; x++) {
+    const i = 3 * (tip.start + x);
+    if (Math.max(rgb[i], rgb[i + 1], rgb[i + 2]) < 128) dark++;
+  }
+  return dark > tip.width * .75;
+}
+
+async function separateTop(rgb, first) {
+  const { protrusion, split } = topProfile(first);
+  if (!protrusion) return first;
+  let other;
+  try {
+    other = await detect(rgb, 1.55);
+  } catch (error) {
+    if (error.statusCode === 422) return first;
+    throw error;
+  }
+  // The new outline must agree on the body, including the printed face.
+  if (!darkTop(rgb, other) || other.findIndex(Boolean) >= split) return first;
+  let union = 0, intersection = 0;
+  for (let i = split; i < AREA; i++) {
+    if (first[i] || other[i]) union++;
+    if (first[i] && other[i]) intersection++;
+  }
+  if (intersection <= .93 * union) return first;
+
+  // The darker exposure can miss the lit rim. Restore only columns where
+  // both contours are already close, never the tall object behind the lid.
+  const top = Math.floor(other.findIndex(Boolean) / SIDE);
+  const tolerance = Math.ceil((Math.floor(other.findLastIndex(Boolean) / SIDE) - top) * .035);
+  for (let x = 0; x < SIDE; x++) {
+    let a = x, b = x;
+    while (a < split && !first[a]) a += SIDE;
+    while (b < split && !other[b]) b += SIDE;
+    if (b >= split || b - a > tolerance * SIDE) continue;
+    for (let i = Math.max(a, top * SIDE + x); i < b; i += SIDE) other[i] = first[i];
+  }
+  return other;
+}
+
+export async function packageMask(data, raw, studio) {
+  const rgb = await sharp(data, { raw }).resize(SIDE, SIDE, { fit: 'fill' }).raw().toBuffer();
+  // Lift shadows on the detection thumbnail only. On dark backgrounds a
+  // black box can otherwise disappear, leaving only a white shipping label.
+  const dark = rgb.reduce((sum, v) => sum + v, 0) / rgb.length < 76 &&
+    rgb.reduce((count, v) => count + (v < 30), 0) > rgb.length * 0.1;
+  let mask, needsPouch = false;
+  try {
+    mask = await detect(rgb, dark ? .5 : 1);
+  } catch (error) {
+    // A bright object behind a dark pouch can connect it to the top edge.
+    // Never override a multiple-subject rejection or accept a bare sticker.
+    if (!studio || !error.topOnly || dark) throw error;
+    mask = await detect(rgb, .45);
+    if (!darkTop(rgb, mask)) throw error;
+    needsPouch = true;
+  }
+  if (studio && !needsPouch) mask = await separateTop(rgb, mask);
 
   // Smooth only the perimeter. The interior stays completely opaque.
   const shape = { width: SIDE, height: SIDE, channels: 1 };
   const smooth = await sharp(mask, { raw: shape }).blur(1.25).greyscale().raw().toBuffer();
-  return sharp(smooth, { raw: shape }).resize(raw.width, raw.height, { fit: 'fill' })
+  const alpha = await sharp(smooth, { raw: shape }).resize(raw.width, raw.height, { fit: 'fill' })
     .greyscale().linear(7, -770).raw().toBuffer();
+  return { alpha, needsPouch };
 }
