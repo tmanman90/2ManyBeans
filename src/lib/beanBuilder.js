@@ -1,10 +1,12 @@
+import { bagGrams, normalizeComponents } from './beanAutofill.js';
+import { drinkingWindow, windowTiming } from './beanDates.js';
 import { getProfileForRoaster } from './roasterProfiles';
 import { parseShelfLifeDays } from './peakStatus';
 import { ENRICHABLE_FIELDS } from './beanFields';
 import { buildSourceContextHash, normalizeSourceInsights } from './sourceInsights';
 
 export function buildNewBeanData(fields, { aidenData, story } = {}) {
-  const profile = getProfileForRoaster(fields.roaster);
+  const profile = getProfileForRoaster(fields.roaster, fields);
   const shelfDays = parseShelfLifeDays(fields.shelfLife);
   const peakEnd = shelfDays && shelfDays > profile.peakEnd ? shelfDays : profile.peakEnd;
 
@@ -13,9 +15,9 @@ export function buildNewBeanData(fields, { aidenData, story } = {}) {
     name: (fields.name || '').trim(),
     origin: (fields.origin || '').trim(),
     variety: (fields.variety || '').trim(),
-    process: fields.process || 'Washed',
+    process: fields.process || '',
     roastDate: fields.roastDate || '',
-    bagSize: Number(fields.bagSize) || 100,
+    bagSize: bagGrams(fields.bagSize),
     status: 'SEALED',
     jarSlot: null,
     openDate: null,
@@ -29,8 +31,18 @@ export function buildNewBeanData(fields, { aidenData, story } = {}) {
     guidance: profile.guidance,
   };
 
-  for (const key of ENRICHABLE_FIELDS) {
-    const val = (fields[key] || '').trim();
+  const window = drinkingWindow(fields.drinkingWindow);
+  if (window) {
+    data.drinkingWindow = window;
+    Object.assign(data, windowTiming(window, profile));
+  }
+  const components = normalizeComponents(fields.components);
+  if (components.length > 1) data.components = components;
+  if (fields.scanEvidence) data.scanEvidence = fields.scanEvidence;
+  if (fields.webEvidence) data.webEvidence = fields.webEvidence;
+
+  for (const key of ['brand', 'edition', ...ENRICHABLE_FIELDS]) {
+    const val = typeof fields[key] === 'string' ? fields[key].trim() : '';
     if (val) data[key] = val;
   }
 

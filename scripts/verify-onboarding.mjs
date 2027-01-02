@@ -485,7 +485,7 @@ try {
       answers: { goal: 'v60', pain: 'inconsistent', cameraPermission: 'granted' },
       adapter: {
         captureFixture: { base64: 'ZmFrZQ==', mediaType: 'image/jpeg' },
-        scanFixture: { name: 'Kirinyaga AA', roaster: 'Test Roasters', origin: 'Kenya', process: 'Washed', bagNotes: 'Blackcurrant / Tomato / Wine' },
+        scanFixture: { name: 'Kirinyaga AA', roaster: 'Test Roasters', origin: 'Kenya', process: 'Washed', brand: 'Fixture', bagSize: 250, scanEvidence: { frontPhotoIndex: 0, date: { choices: ['2026-12-16'] } }, bagNotes: 'Blackcurrant / Tomato / Wine' },
       },
     });
     await page.goto(URL, { waitUntil: 'networkidle' });
@@ -509,6 +509,10 @@ try {
     const state = await readState(page);
     if (state?.answers?.pendingScanBean?.name !== 'Kirinyaga AA') throw new Error('pendingScanBean not held in state: ' + JSON.stringify(state?.answers?.pendingScanBean));
 
+    const held = state.answers.pendingScanBean;
+    if (held.brand !== 'Fixture' || held.bagSize !== 250 || held.roastDate || held.scanEvidence?.date?.choices?.[0] !== '2026-12-16') {
+      throw new Error('Held scan lost its brand, weight or unconfirmed roast date');
+    }
     await clickBtn(page, 'Keep going', 400);
     // R11ValueDelivery.jsx's hasHeldScan (pendingScanBean truthy, which is now
     // true since the scan just succeeded) overrides the canScan label — CTA

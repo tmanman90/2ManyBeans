@@ -67,7 +67,7 @@ export const getPeakStatus = (bean) => {
   if (days < bean.degasMin) return { label: "Degassing", phase: "degassing", color: C.purple, bg: C.purpleBg, days };
   if (days < bean.peakStart) return { label: "Resting", phase: "resting", color: C.amber, bg: C.amberBg, days };
   if (days <= peak) {
-    const pct = Math.round(((days - bean.peakStart) / (peak - bean.peakStart)) * 100);
+    const pct = Math.round(((days - bean.peakStart) / Math.max(1, peak - bean.peakStart)) * 100);
     return { label: `In Peak (${pct}%)`, phase: "peak", color: C.green, bg: C.greenBg, days };
   }
   const over = days - peak;

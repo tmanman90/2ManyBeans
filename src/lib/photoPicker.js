@@ -1,3 +1,4 @@
+import { SCAN_EDGE } from './scanImages';
 import { compressImage } from './claude';
 
 const PHOTO_PERMISSION_OK = new Set(['granted', 'limited']);
@@ -53,7 +54,7 @@ export async function galleryPhotosToScanPhotos(galleryPhotos, { limit = 3 } = {
     const fileLike = typeof File === 'function'
       ? new File([blob], `selected-photo-${idx + 1}.jpg`, { type })
       : new Blob([blob], { type });
-    return compressImage(fileLike);
+    return compressImage(fileLike, SCAN_EDGE);
   }));
   return converted;
 }

@@ -1,3 +1,4 @@
+import { componentSummary } from './beanAutofill.js';
 // Professor Ruphus: story generation (Claude Sonnet 5.5) + tasting score conversion (GPT-5.4 Mini)
 import { callOpenAI } from './openai';
 import { callClaude } from './claude';
@@ -17,6 +18,8 @@ function sanitizeField(str, maxLen = 200) {
 export async function generateRuphusStory(bean, { useWebSearch: _useWebSearch = false, enrichment = null } = {}) {
   const beanContext = [
     bean.roaster && `Roaster: ${bean.roaster}`,
+    bean.brand && `Label brand: ${sanitizeField(bean.brand)}`,
+    bean.components?.length && `Blend lots: ${sanitizeField(componentSummary(bean.components), 600)}`,
     bean.name && `Name: ${bean.name}`,
     bean.origin && `Origin: ${bean.origin}`,
     bean.variety && `Variety: ${bean.variety}`,

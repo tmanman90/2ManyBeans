@@ -1,17 +1,18 @@
-import { useState, useRef } from 'react';
+import { SCAN_EDGE } from '../lib/scanImages';
+import { useState, useRef, useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { X, Search, Camera, Image } from 'lucide-react';
 import { m, fadeUp, popIn } from '../lib/motion';
 import { C, fonts, type, shadows, radius, glass } from '../styles/theme';
 import { compressImage } from '../lib/claude';
-import { scanBeanLabel, researchBeanOnline, generateProductShot, deleteProductShot } from '../lib/gemini';
+import { scanBeanLabel, researchBeanOnline } from '../lib/gemini';
 import { ensurePhotoLibraryAccess, galleryPhotosToScanPhotos, isPhotoPickerCancel } from '../lib/photoPicker';
 import { uploadOriginalPhoto } from '../lib/storage';
 import { generateRuphusStory } from '../lib/professorRuphus';
 import { buildNewBeanData } from '../lib/beanBuilder';
 import { buildSourceContextHash } from '../lib/sourceInsights';
 import { handlePaywallError } from '../lib/paywallHelpers';
-import { ENRICHABLE_FIELDS } from '../lib/beanFields';
+import { enrichmentPatch } from '../lib/beanAutofill';
 import { collection, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Modal } from './Modal';
@@ -23,7 +24,10 @@ import { FREE_LIMITS } from '../lib/subscriptionConfig';
 import { haptic } from '../lib/haptics';
 
 export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, addBean, updateBean }) => {
-  const { hasPro, freeUsage } = useSubscription();
+  const { hasPro, freeUsage, planKnown } = useSubscription();
+  // Unmetered follow-ups are Pro-only. While the plan is loading the
+  // server has the authoritative answer. Never spend another free scan.
+  const canEnrich = !planKnown || hasPro;
   const { openPaywall, requirePlan } = usePaywall();
 
   const [photos, setPhotos] = useState([]);
@@ -32,21 +36,19 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
   const scanErrorRef = useMessageInView(scanError);
   const fileRef = useRef(null);
   const genCounter = useRef(0);
-  const pendingBeanIdRef = useRef(null);
+
+  useEffect(() => () => { genCounter.current++; }, [open]);
 
   const reset = () => {
     photos.forEach(p => { if (p.previewUrl) URL.revokeObjectURL(p.previewUrl); });
-    if (pendingBeanIdRef.current) {
-      deleteProductShot(pendingBeanIdRef.current).catch(() => {});
-    }
     setPhotos([]);
     setStep('photo');
     setScanError(null);
-    pendingBeanIdRef.current = null;
     genCounter.current++;
   };
 
   const handleClose = () => {
+    if (step === 'saving') return;
     reset();
     onClose();
   };
@@ -66,8 +68,8 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
         quality: 85,
         resultType: CameraResultType.DataUrl,
         source: CameraSource.Camera,
-        width: 1200,
-        height: 1200,
+        width: SCAN_EDGE,
+        height: SCAN_EDGE,
       });
       const mediaType = 'image/jpeg';
       const base64 = image.dataUrl.split(',')[1];
@@ -92,8 +94,8 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
       }
       const result = await Camera.pickImages({
         quality: 85,
-        width: 1200,
-        height: 1200,
+        width: SCAN_EDGE,
+        height: SCAN_EDGE,
         limit: remaining,
       });
       const converted = await galleryPhotosToScanPhotos(result.photos, { limit: remaining });
@@ -114,7 +116,7 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
     const files = Array.from(e.target.files || []).slice(0, remaining);
     if (files.length === 0) return;
     try {
-      const compressed = await Promise.all(files.map(file => compressImage(file)));
+      const compressed = await Promise.all(files.map(file => compressImage(file, SCAN_EDGE)));
       setPhotos(prev => [...prev, ...compressed].slice(0, 3));
       setScanError(null);
     } catch (err) {
@@ -133,61 +135,31 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
   };
 
   const handleScan = async () => {
-    if (photos.length === 0) return;
+    if (photos.length === 0 || step !== 'photo') return;
+    const thisGen = ++genCounter.current;
     if (!hasPro && (freeUsage?.aiScans ?? 0) >= FREE_LIMITS.aiScans
       && !(await requirePlan({ feature: 'scan_cap', promote: 'pro' }))) return;
+    if (thisGen !== genCounter.current) return;
     setScanError(null);
     setStep('scanning');
 
-    const thisGen = ++genCounter.current;
-
     try {
-      const parsed = await scanBeanLabel(photos);
+      const scanData = await scanBeanLabel(photos);
       if (thisGen !== genCounter.current) return;
 
-      const scanData = {
-        roaster: parsed.roaster || '',
-        name: parsed.name || '',
-        origin: parsed.origin || '',
-        variety: parsed.variety || '',
-        process: parsed.process || '',
-        roastDate: parsed.roastDate || '',
-        bagSize: parsed.bagSize || 100,
-        bagNotes: parsed.bagNotes || '',
-        producer: parsed.producer || '',
-        region: parsed.region || '',
-        altitude: parsed.altitude || '',
-        farm: parsed.farm || '',
-        roastLevel: parsed.roastLevel || '',
-        cupScore: parsed.cupScore || '',
-        brewingRec: parsed.brewingRec || '',
-        sourcedBy: parsed.sourcedBy || '',
-        shelfLife: parsed.shelfLife || '',
-        roastedIn: parsed.roastedIn || '',
-        sourceInsights: parsed.sourceInsights || null,
-      };
-
-      // Pre-allocate Firestore doc ID for photo upload
-      if (uid) {
-        pendingBeanIdRef.current = doc(collection(db, 'users', uid, 'beans')).id;
-      }
-
       // Research online (non-blocking failure)
-      setStep('researching');
       let enrichedData = scanData;
       let researchResult = null;
-      try {
-        const research = await researchBeanOnline(scanData);
-        if (thisGen !== genCounter.current) return;
-        researchResult = research;
-        const merged = { ...scanData };
-        for (const field of ENRICHABLE_FIELDS) {
-          if (!merged[field] && research[field]) merged[field] = research[field];
+      if (canEnrich) {
+        setStep('researching');
+        try {
+          const research = await researchBeanOnline(scanData);
+          if (thisGen !== genCounter.current) return;
+          researchResult = enrichmentPatch(scanData, research);
+          enrichedData = { ...scanData, ...researchResult };
+        } catch {
+          // Offline or unverified product. Save the package facts alone.
         }
-        enrichedData = merged;
-        enrichedData.enrichedAt = new Date().toISOString();
-      } catch (researchErr) {
-        console.log('Research skipped/failed:', researchErr.message);
       }
       if (thisGen !== genCounter.current) return;
 
@@ -196,28 +168,25 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
       const beanData = buildNewBeanData(enrichedData, {
         story: null,
       });
-      if (updateBean) {
+      if (updateBean && canEnrich) {
         beanData.storyStatus = 'pending';
       }
-      const preAllocId = pendingBeanIdRef.current;
-      const beanId = await addBean(beanData, preAllocId || null);
+      const preAllocId = uid ? doc(collection(db, 'users', uid, 'beans')).id : null;
+      const beanId = await addBean(beanData, preAllocId);
+      if (thisGen !== genCounter.current) return;
 
       // Upload original photo (fire-and-forget, server writes photoUrl directly)
-      const scanPhoto = photos[0];
-      if (scanPhoto && preAllocId) {
-        uploadOriginalPhoto(preAllocId, scanPhoto, { writeMode: 'if-empty' })
-          .catch(err => console.warn('Original photo upload failed:', err.message));
-      }
-
-      // Clear refs before callback (we're saving, not canceling)
-      pendingBeanIdRef.current = null;
+      const scanPhoto = photos[scanData.scanEvidence?.frontPhotoIndex] || photos[0];
+      const scanUpload = scanPhoto && preAllocId
+        ? uploadOriginalPhoto(preAllocId, scanPhoto, { writeMode: 'if-empty' }).catch(() => null)
+        : null;
 
       // Capture photos before reset clears them
       const scanPhotos = [...photos];
-      const savedBean = { id: beanId, ...beanData, _scanPhotos: scanPhotos };
+      const savedBean = { id: beanId, ...beanData, _scanPhotos: scanPhotos, _scanUpload: scanUpload };
 
-      if (updateBean) {
-        const storyBean = { ...savedBean };
+      if (updateBean && canEnrich) {
+        const storyBean = { id: beanId, ...beanData };
         generateRuphusStory(storyBean, { enrichment: researchResult })
           .then(story => {
             const storyContextHash = buildSourceContextHash(storyBean);
@@ -227,14 +196,14 @@ export const ScanSheet = ({ open, onClose, onBeanCreated, onManualEntry, uid, ad
               storyGeneratedAt: story.generatedAt || new Date().toISOString(),
               storyContextHash,
               sourceContextHash: storyContextHash,
-            });
+            }, { ifUnchanged: storyBean });
           })
           .catch(err => {
             console.log('Background story gen skipped:', err.message);
             updateBean(beanId, {
               storyStatus: 'failed',
-              storyError: (err.message || 'Story generation failed').slice(0, 180),
-            }).catch(() => {});
+              storyError: 'Story generation failed',
+            }, { ifUnchanged: storyBean }).catch(() => {});
           });
       }
 

@@ -8,9 +8,8 @@
 // read them on the client.
 
 export const FREE_LIMITS = {
-  // AI bean scans (Gemini vision). Used by the bean scan flow only.
-  // AI Fill (research enrichment) and chat image analysis do NOT count
-  // against this — those calls don't set `metered: true` in the request.
+  // Label scan or standalone AI Fill. The Pro-only post-scan lookup
+  // does not make a second metered request.
   aiScans: 3,
 
   // AI tasting coach sessions (Claude). Counts the START of a coaching

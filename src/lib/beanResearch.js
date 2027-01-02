@@ -1,3 +1,4 @@
+import { componentSummary } from './beanAutofill.js';
 // Bean research helpers — shared by Aiden and Hand Brew
 // Extracted from aiden.js because researchBean() is grinder/brewer agnostic.
 
@@ -97,6 +98,8 @@ export function buildBeanDescription(bean) {
   return {
     text: [
       `Roaster: ${sanitize(bean.roaster)}`,
+      bean.brand && `Label brand: ${sanitize(bean.brand)}`,
+      bean.components?.length && `Blend lots: ${sanitize(componentSummary(bean.components), 600)}`,
       `Name: ${sanitize(bean.name)}`,
       `Origin: ${sanitize(bean.origin)}`,
       bean.variety ? `Variety: ${sanitize(bean.variety)}` : null,

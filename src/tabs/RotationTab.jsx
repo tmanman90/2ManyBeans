@@ -24,6 +24,7 @@ import { FinishBagPrompt } from '../components/FinishBagPrompt';
 import { saveErrorMessage } from '../lib/confirmWrite';
 import { Toast } from '../components/Toast';
 import { useToast } from '../hooks/useToast';
+import { uploadOriginalPhoto } from '../lib/storage';
 import { QuickRecipeFlow } from '../components/QuickRecipeFlow';
 import { QuickRecipeActionMenu } from '../components/QuickRecipeActionMenu';
 import { EditBeanModal } from '../components/EditBeanModal';
@@ -197,7 +198,7 @@ export const RotationTab = ({ beanLaunch, onOpenBrews, uid, beans, tastings, onF
   // Saving writes the full inventory bean over that same record, so the
   // Archive entry and any rating on it become this one inventory bean.
   const handleSaveToInventory = async (data) => {
-    const { recordedBeanId, aidenRecipe, aidenLink, aidenGrind, handBrewRecipe, handBrewRecipes, handBrewIcedRecipes, espressoRecipe, photo, ...fields } = data;
+    const { recordedBeanId, aidenRecipe, aidenLink, aidenGrind, handBrewRecipe, handBrewRecipes, handBrewIcedRecipes, espressoRecipe, photo, scanPhotos, ...fields } = data;
     const aidenData = aidenRecipe ? { aidenRecipe, aidenLink, aidenGrind } : undefined;
     const beanData = buildNewBeanData(fields, { aidenData });
     if (handBrewRecipe) beanData.handBrewRecipe = handBrewRecipe;
@@ -226,6 +227,10 @@ export const RotationTab = ({ beanLaunch, onOpenBrews, uid, beans, tastings, onF
           console.error('Scanned espresso recipe attach failed:', recipeError);
           showError('Bean saved, but its espresso recipe could not be attached. Open the bean and save again.');
         }
+      }
+      if (photo && uid && !isDemo) {
+        savedBean._scanPhotos = scanPhotos || [photo];
+        savedBean._scanUpload = uploadOriginalPhoto(beanId, photo, { writeMode: 'if-empty' }).catch(() => null);
       }
       setNewBeanEntry(savedBean);
     } catch (err) {
@@ -316,11 +321,11 @@ export const RotationTab = ({ beanLaunch, onOpenBrews, uid, beans, tastings, onF
     try {
       const activeDesc = slots.filter(Boolean).map(b => {
         const ps = getPeakStatus(b);
-        return `Jar #${b.jarSlot}: ${b.roaster} ${b.name} (${b.origin}, ${b.variety} ${b.process}) — ${ps.days}d post-roast, ${ps.label}`;
+        return `Jar #${b.jarSlot}: ${b.roaster || b.brand || ''} ${b.name} (${b.origin}, ${b.variety} ${b.process}) | ${ps.days == null ? 'roast date unknown' : ps.days+'d post-roast'}, ${ps.label}`;
       }).join('\n');
 
       const recDesc = recs.map((r, i) =>
-        `${i + 1}. ${r.bean.roaster} ${r.bean.name} (${r.bean.origin}, ${r.bean.variety} ${r.bean.process}) — ${r.peakStatus.days}d post-roast, ${r.peakStatus.label}, ${r.bean.bagSize}g. Notes: ${r.bean.bagNotes || 'none'}`
+        `${i + 1}. ${r.bean.roaster || r.bean.brand || ''} ${r.bean.name} (${r.bean.origin}, ${r.bean.variety} ${r.bean.process}) | ${r.peakStatus.days == null ? 'roast date unknown' : r.peakStatus.days+'d post-roast'}, ${r.peakStatus.label}, ${r.bean.bagSize ? r.bean.bagSize+'g' : 'weight unknown'}. Notes: ${r.bean.bagNotes || 'none'}`
       ).join('\n');
 
       const blurb = await getRecBlurb(activeDesc, recDesc);
@@ -592,8 +597,8 @@ export const RotationTab = ({ beanLaunch, onOpenBrews, uid, beans, tastings, onF
                       </div>
                       <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                         <Badge color={r.peakStatus.color} bg={r.peakStatus.bg}>{r.peakStatus.label}</Badge>
-                        <Badge color={C.textMuted} bg={C.bgDeep}>{r.bean.bagSize}g</Badge>
-                        <Badge color={C.textMuted} bg={C.bgDeep}>{r.peakStatus.days}d post-roast</Badge>
+                        {r.bean.bagSize ? <Badge color={C.textMuted} bg={C.bgDeep}>{r.bean.bagSize}g</Badge> : null}
+                        {r.peakStatus.days != null && <Badge color={C.textMuted} bg={C.bgDeep}>{r.peakStatus.days}d post-roast</Badge>}
                       </div>
                       {r.bean.bagNotes && r.bean.bagNotes !== '(not logged)' && (
                         <div style={{ ...type.caption, color: C.textLight, fontStyle: 'italic', marginTop: 8 }}>

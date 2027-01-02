@@ -1,3 +1,4 @@
+import { SCAN_EDGE } from '../lib/scanImages';
 // Quick Recipe Flow — scan a coffee bag, pick any brewer, and get a recipe.
 // The bean is kept in the Archive once a recipe loads; Save to Inventory moves it to inventory.
 import { useState, useRef, useEffect, useCallback } from 'react';
@@ -8,7 +9,12 @@ import { m } from '../lib/motion';
 import { fadeUp, popIn, spring } from '../lib/motion';
 import { compressImage } from '../lib/claude';
 import { scanBeanLabel, researchBeanOnline } from '../lib/gemini';
-import { ENRICHABLE_FIELDS } from '../lib/beanFields';
+import { bagGrams, enrichmentPatch } from '../lib/beanAutofill';
+import { useSubscription } from '../contexts/SubscriptionContext';
+import { usePaywall } from '../hooks/usePaywall';
+import { FREE_LIMITS } from '../lib/subscriptionConfig';
+import { handlePaywallError } from '../lib/paywallHelpers';
+import { RoastDateCheck } from './RoastDateCheck';
 import { haptic } from '../lib/haptics';
 import { ensurePhotoLibraryAccess, galleryPhotosToScanPhotos, isPhotoPickerCancel } from '../lib/photoPicker';
 import { useAidenBrew } from '../hooks/useAidenBrew';
@@ -34,16 +40,12 @@ import { keepsFlatRecipe } from '../lib/brewSlots';
 
 const noop = () => {};
 
-const toEphemeralBean = (data) => {
-  const bean = { ...data };
-  if (typeof bean.bagSize === 'string') {
-    bean.bagSize = parseInt(bean.bagSize, 10) || 100;
-  }
-  return bean;
-};
+const toEphemeralBean = data => ({ ...data, bagSize: bagGrams(data?.bagSize) });
 
 export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, addTasting, onStartTastingSession }) => {
   const { preferences } = usePreferences();
+  const { hasPro, freeUsage, planKnown } = useSubscription();
+  const { requirePlan, openPaywall } = usePaywall();
   const startBrewer = quickRecipeStartBrewer(preferences.brewMethod);
 
   const [step, setStep] = useState('photo'); // photo | scanning | enriching | bagSize | brewing
@@ -59,6 +61,8 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
   const fileRef = useRef(null);
   const savingRef = useRef(null); // guards against double-tap race on auto-save
   const photosRef = useRef([]);
+  const scanNumber = useRef(0);
+  useEffect(() => () => { scanNumber.current++; }, []);
 
   useEffect(() => {
     photosRef.current = photos;
@@ -81,6 +85,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
   // Reset on close + revoke blob URL
   useEffect(() => {
     if (!open) {
+      scanNumber.current++;
       clearPhotos();
       setStep('photo');
       setScanData(null);
@@ -109,8 +114,8 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
         quality: 85,
         resultType: CameraResultType.DataUrl,
         source: CameraSource.Camera,
-        width: 1200,
-        height: 1200,
+        width: SCAN_EDGE,
+        height: SCAN_EDGE,
       });
       const mediaType = 'image/jpeg';
       const base64 = image.dataUrl.split(',')[1];
@@ -132,8 +137,8 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
       }
       const result = await Camera.pickImages({
         quality: 85,
-        width: 1200,
-        height: 1200,
+        width: SCAN_EDGE,
+        height: SCAN_EDGE,
         limit: 3,
       });
       const converted = await galleryPhotosToScanPhotos(result.photos, { limit: 3 });
@@ -151,7 +156,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
     const files = Array.from(e.target.files || []).slice(0, 3);
     if (files.length === 0) return;
     try {
-      const compressed = await Promise.all(files.map(file => compressImage(file)));
+      const compressed = await Promise.all(files.map(file => compressImage(file, SCAN_EDGE)));
       handlePhotosReady(compressed);
     } catch (err) {
       setScanError('Failed to process photo. Try another.');
@@ -160,6 +165,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
   };
 
   const handlePhotosReady = async (photoObjs) => {
+    const id = ++scanNumber.current;
     const nextPhotos = photoObjs.slice(0, 3);
     photosRef.current.forEach(p => {
       if (p?.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
@@ -170,65 +176,54 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
     setStep('scanning');
 
     try {
-      const parsed = await scanBeanLabel(nextPhotos);
-      const scanResult = {
-        roaster: parsed.roaster || '',
-        name: parsed.name || '',
-        origin: parsed.origin || '',
-        variety: parsed.variety || '',
-        process: parsed.process || '',
-        roastDate: parsed.roastDate || '',
-        bagSize: parsed.bagSize || '',
-        bagNotes: parsed.bagNotes || '',
-        producer: parsed.producer || '',
-        region: parsed.region || '',
-        altitude: parsed.altitude || '',
-        farm: parsed.farm || '',
-        roastLevel: parsed.roastLevel || '',
-        cupScore: parsed.cupScore || '',
-        brewingRec: parsed.brewingRec || '',
-        sourcedBy: parsed.sourcedBy || '',
-        shelfLife: parsed.shelfLife || '',
-        roastedIn: parsed.roastedIn || '',
-        sourceInsights: parsed.sourceInsights || null,
-      };
+      if (!hasPro && (freeUsage?.aiScans ?? 0) >= FREE_LIMITS.aiScans
+        && !(await requirePlan({ feature: 'scan_cap', promote: 'pro' }))) {
+        if (id === scanNumber.current) setStep('photo');
+        return;
+      }
+      if (id !== scanNumber.current) return;
+      const scanResult = await scanBeanLabel(nextPhotos);
+      if (id !== scanNumber.current) return;
 
       // Set scan data immediately so enriching step can show bean name/roaster
       setScanData(scanResult);
 
       // Enrich via web search (merge into a new copy, don't mutate scanResult)
-      setStep('enriching');
       let enriched = scanResult;
-      try {
-        const research = await researchBeanOnline(scanResult);
-        const merged = { ...scanResult };
-        for (const field of ENRICHABLE_FIELDS) {
-          if (!merged[field] && research[field]) {
-            merged[field] = research[field];
-          }
+      if (hasPro || !planKnown) {
+        setStep('enriching');
+        try {
+          const research = await researchBeanOnline(scanResult);
+          if (id !== scanNumber.current) return;
+          enriched = { ...scanResult, ...enrichmentPatch(scanResult, research) };
+          setScanData(enriched);
+        } catch {
+          if (id !== scanNumber.current) return;
         }
-        enriched = merged;
-        setScanData(merged);
-      } catch (researchErr) {
-        console.log('Quick recipe research skipped:', researchErr.message);
       }
 
-      // Check if we have bag size
-      if (!enriched.bagSize) {
+      if (!bagGrams(enriched.bagSize) || enriched.scanEvidence?.date?.choices?.length) {
+        setBagSizeInput(bagGrams(enriched.bagSize) || '');
         setStep('bagSize');
       } else {
         startBrew(enriched);
       }
     } catch (err) {
-      setScanError(err.message || "Couldn't read the label. Try a clearer photo.");
+      if (id !== scanNumber.current) return;
+      if (!handlePaywallError(err, openPaywall, 'scan_cap')) {
+        setScanError(err.message || "Couldn't read the label. Try a clearer photo.");
+      }
       setStep('photo');
     }
   };
 
   const handleBagSizeSubmit = () => {
-    const grams = parseInt(bagSizeInput, 10);
+    const grams = bagGrams(bagSizeInput);
     if (!grams || grams < 1) return;
     const updated = { ...scanData, bagSize: grams };
+    if (scanData.scanEvidence?.date?.choices?.length) {
+      updated.scanEvidence = { ...scanData.scanEvidence, date: { ...scanData.scanEvidence.date, choices: [] } };
+    }
     setScanData(updated);
     startBrew(updated);
   };
@@ -258,6 +253,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
   };
 
   const handleRetryPhoto = () => {
+    scanNumber.current++;
     clearPhotos();
     setScanData(null);
     setScanError(null);
@@ -301,7 +297,7 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
       ...(handBrewForSave ? { handBrewRecipes: { [handBrewForSave.device || 'v60']: handBrewForSave } } : {}),
       ...(icedForSave ? { handBrewIcedRecipes: { [icedForSave.device || 'v60']: icedForSave } } : {}),
       ...(espressoForSave ? { espressoRecipe: espressoForSave } : {}),
-      photo: photos[0] || null,
+      photo: photos[scanData.scanEvidence?.frontPhotoIndex] || photos[0] || null,
       scanPhotos: photos,
     };
     onClose();
@@ -765,6 +761,10 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
           )}
           {!scanData?.roaster && <div style={{ marginBottom: 20 }} />}
 
+          <RoastDateCheck
+            bean={scanData} photos={photos}
+            onChoose={date => setScanData(prev => ({ ...prev, roastDate: date }))}
+          />
           <div style={{ ...type.bodyL, color: C.text, marginBottom: 12 }}>
             How many grams do you have?
           </div>
@@ -775,13 +775,14 @@ export const QuickRecipeFlow = ({ open, onClose, onSaveToInventory, addBean, add
             onChange={e => setBagSizeInput(e.target.value)}
             placeholder="e.g. 200"
             style={{ ...inputStyle, maxWidth: 160, margin: '0 auto 16px', display: 'block' }}
-            autoFocus
+            autoFocus={!scanData?.bagSize}
+            aria-label="Bag weight in grams"
           />
           <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
             <Btn variant="ghost" onClick={handleRetryPhoto}>
               <RotateCcw size={12} /> Retake
             </Btn>
-            <Btn variant="primary" onClick={handleBagSizeSubmit} disabled={!bagSizeInput || parseInt(bagSizeInput, 10) < 1}>
+            <Btn variant="primary" onClick={handleBagSizeSubmit} disabled={!bagGrams(bagSizeInput)}>
               <Search size={14} /> Get Recipe
             </Btn>
           </div>
